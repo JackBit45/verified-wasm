@@ -2,8 +2,11 @@
 --   1. Exact deterministic fuel monotonicity (`fuel == 0` -> `Trap.OutOfFuel`; every instruction `suc f -> f`)
 --   2. Canonical NaN determinism (`0x7FC00000` for f32, `0x7FF8000000000000` for f64)
 --   3. Linear-memory bounds safety (exact mathematical `toNat addr + offset + width <= length mem`, zero UB)
+from X86.Arith.FloatArith use FloatOp-apply
 from X86.Arith.Lanes use leadingZeros, trailingZeros
 from X86.Arith.Scalar use ShiftOp-apply, negateIf
+use X86.State.Mxcsr
+from X86.Syntax.Simd use FloatOp, Precision
 use X86.Base.Bits
 from X86.Base.Bits use Bits, Byte
 from X86.Base.Prelude use compareNat, ◌≤ᵇ◌
@@ -13,11 +16,12 @@ from X86.Init use
     suc, true, zero, if◌then◌else◌, ◌!=◌, ◌#◌, ◌%◌, ◌&&&◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌,
     ◌<◌, ◌==◌, ◌^^^◌, ◌^◌, ◌∷◌, ◌≡◌, ◌|||◌, ◌||◌
 from X86.Proofs.Basics use by_cases
+use X86.Proofs.Unfold
 use X86.Std.BitVec
 use X86.Std.List
 from X86.Syntax.General use ShiftOp
 from VerifiedWasmSpec.Syntax use
-    I32BinOp, I32RelOp, I32UnOp, I64BinOp, I64RelOp, I64UnOp,
+    FloatBinOp, I32BinOp, I32RelOp, I32UnOp, I64BinOp, I64RelOp, I64UnOp,
     Instr, InstrSeq, MemArg, MemWidth, SimdOp, U32, U64, V128, ValType, WasmModule
 from VerifiedWasmSpec.Validation use resolve_block_type
 pub data WasmVal : Type 0 where
@@ -65,6 +69,40 @@ canonicalize_f32_idempotent x = by_cases (is_nan_f32 x) (λ h. rw (h, canon_f32_
 pub canonicalize_f64_idempotent : (x : U64) → canonicalize_f64 (canonicalize_f64 x) ≡ canonicalize_f64 x
 unfolding canonicalize_f64
 canonicalize_f64_idempotent x = by_cases (is_nan_f64 x) (λ h. rw (h, canon_f64_is_nan)) (λ h. rw (h, h))
+unfoldable pub eval_f32_binop : FloatBinOp → U32 → U32 → U32
+eval_f32_binop FloatBinOp.add a b = canonicalize_f32 (FloatOp-apply Precision.single FloatOp.add Mxcsr.initial (0 # 32) a b).value
+eval_f32_binop FloatBinOp.sub a b = canonicalize_f32 (FloatOp-apply Precision.single FloatOp.sub Mxcsr.initial (0 # 32) a b).value
+eval_f32_binop FloatBinOp.mul a b = canonicalize_f32 (FloatOp-apply Precision.single FloatOp.mul Mxcsr.initial (0 # 32) a b).value
+eval_f32_binop FloatBinOp.div a b = canonicalize_f32 (FloatOp-apply Precision.single FloatOp.div Mxcsr.initial (0 # 32) a b).value
+eval_f32_binop FloatBinOp.min a b =
+    if is_nan_f32 a || is_nan_f32 b then CANON_F32_NAN
+    else if ((a == 0x80000000 # 32) && (b == 0 # 32)) || ((a == 0 # 32) && (b == 0x80000000 # 32)) then 0x80000000 # 32
+    else canonicalize_f32 (FloatOp-apply Precision.single FloatOp.min Mxcsr.initial (0 # 32) a b).value
+eval_f32_binop FloatBinOp.max a b =
+    if is_nan_f32 a || is_nan_f32 b then CANON_F32_NAN
+    else if ((a == 0x80000000 # 32) && (b == 0 # 32)) || ((a == 0 # 32) && (b == 0x80000000 # 32)) then 0 # 32
+    else canonicalize_f32 (FloatOp-apply Precision.single FloatOp.max Mxcsr.initial (0 # 32) a b).value
+eval_f32_binop FloatBinOp.copysign a b = (a &&& (0x7FFFFFFF # 32)) ||| (b &&& (0x80000000 # 32))
+unfoldable pub eval_f64_binop : FloatBinOp → U64 → U64 → U64
+eval_f64_binop FloatBinOp.add a b = canonicalize_f64 (FloatOp-apply Precision.double FloatOp.add Mxcsr.initial (0 # 64) a b).value
+eval_f64_binop FloatBinOp.sub a b = canonicalize_f64 (FloatOp-apply Precision.double FloatOp.sub Mxcsr.initial (0 # 64) a b).value
+eval_f64_binop FloatBinOp.mul a b = canonicalize_f64 (FloatOp-apply Precision.double FloatOp.mul Mxcsr.initial (0 # 64) a b).value
+eval_f64_binop FloatBinOp.div a b = canonicalize_f64 (FloatOp-apply Precision.double FloatOp.div Mxcsr.initial (0 # 64) a b).value
+eval_f64_binop FloatBinOp.min a b =
+    if is_nan_f64 a || is_nan_f64 b then CANON_F64_NAN
+    else if ((a == 0x8000000000000000 # 64) && (b == 0 # 64)) || ((a == 0 # 64) && (b == 0x8000000000000000 # 64)) then 0x8000000000000000 # 64
+    else canonicalize_f64 (FloatOp-apply Precision.double FloatOp.min Mxcsr.initial (0 # 64) a b).value
+eval_f64_binop FloatBinOp.max a b =
+    if is_nan_f64 a || is_nan_f64 b then CANON_F64_NAN
+    else if ((a == 0x8000000000000000 # 64) && (b == 0 # 64)) || ((a == 0 # 64) && (b == 0x8000000000000000 # 64)) then 0 # 64
+    else canonicalize_f64 (FloatOp-apply Precision.double FloatOp.max Mxcsr.initial (0 # 64) a b).value
+eval_f64_binop FloatBinOp.copysign a b = (a &&& (0x7FFFFFFFFFFFFFFF # 64)) ||| (b &&& (0x8000000000000000 # 64))
+pub f32_copysign_exact : eval_f32_binop FloatBinOp.copysign (0x3F800000 # 32) (0xC0000000 # 32) ≡ (0xBF800000 # 32)
+unfolding Unfold.all eval_f32_binop
+f32_copysign_exact = refl
+pub f32_add_one_plus_two : eval_f32_binop FloatBinOp.add (0x3F800000 # 32) (0x40000000 # 32) ≡ (0x40400000 # 32)
+unfolding Unfold.all eval_f32_binop canonicalize_f32 is_nan_f32
+f32_add_one_plus_two = refl
 -- ## 2. Exact W3C Integer & SIMD ALU Semantics
 unfoldable pub popcount_bits : {n : Nat} → Bits n → Nat
 popcount_bits {n} x = List.length (List.filter (Bits.bit x) (List.range n))
@@ -367,16 +405,14 @@ exec_instr _ Instr.i64_extend_i32_s rest s fr =
     elim fr.stack [ WasmVal.v32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v64 (Bits.sext 64 a) ∷ tl }) rest | _ ↦ InstrOutcome.Fail s Trap.InvalidModule ]
 exec_instr _ Instr.i64_extend_i32_u rest s fr =
     elim fr.stack [ WasmVal.v32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v64 (Bits.zext 64 a) ∷ tl }) rest | _ ↦ InstrOutcome.Fail s Trap.InvalidModule ]
-exec_instr _ (Instr.f32_binop _) rest s fr =
+exec_instr _ (Instr.f32_binop op) rest s fr =
     elim fr.stack [
-      | WasmVal.vf32 b ∷ WasmVal.vf32 a ∷ tl ↦
-          InstrOutcome.Next s (record fr { stack = WasmVal.vf32 (if is_nan_f32 a || is_nan_f32 b then CANON_F32_NAN else canonicalize_f32 a) ∷ tl }) rest
+      | WasmVal.vf32 b ∷ WasmVal.vf32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.vf32 (eval_f32_binop op a b) ∷ tl }) rest
       | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
     ]
-exec_instr _ (Instr.f64_binop _) rest s fr =
+exec_instr _ (Instr.f64_binop op) rest s fr =
     elim fr.stack [
-      | WasmVal.vf64 b ∷ WasmVal.vf64 a ∷ tl ↦
-          InstrOutcome.Next s (record fr { stack = WasmVal.vf64 (if is_nan_f64 a || is_nan_f64 b then CANON_F64_NAN else canonicalize_f64 a) ∷ tl }) rest
+      | WasmVal.vf64 b ∷ WasmVal.vf64 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.vf64 (eval_f64_binop op a b) ∷ tl }) rest
       | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
     ]
 exec_instr _ (Instr.simd_binop op) rest s fr =

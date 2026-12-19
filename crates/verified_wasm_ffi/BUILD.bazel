@@ -15,7 +15,6 @@ rattle_library(
     proved = False,
     deps = [
         "//crates/verified_wasm_core",
-        "@rattle//library/access",
         "@rattle//library/std",
     ],
 )

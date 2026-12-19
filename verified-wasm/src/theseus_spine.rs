@@ -17,6 +17,7 @@ pub fn stub_code_to_socket_id(stub_id: u16) -> &'static str {
         112 => "socket::s1-datacount-section",
         135 => "socket::s1-typecheck-br-table-indirect",
         136 => "socket::s2-ctrl-br-table",
+        220 => "socket::s2-i32-unops",
         224 => "socket::s2-f32-canon-nan",
         225 => "socket::s2-f64-canon-nan",
         236 => "socket::s2-tables-call-indirect",

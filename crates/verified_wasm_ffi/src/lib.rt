@@ -1,7 +1,12 @@
 //! C-ABI Shared Library Wrapper (`libverified_wasm.so`) over `verified_wasm_core`.
-//! Exports pure standard W3C WebAssembly C-ABI (`verified_wasm_*`) with strict `W^X` JIT execution.
+//! Exports pure standard W3C WebAssembly C-ABI (`verified_wasm_*`) with:
+//!   - Strict `W^X` native x86-64 JIT execution (`mmap` RW -> `mprotect` RX)
+//!   - Thread-safe cross-thread global handle registry (`Instance: Send`) with 32-bit ABA generation IDs
+//!   - Demand-paged 4 GiB (`65,536`-page) linear-memory arena + 64 KiB `PROT_NONE` hardware guard page
+//!   - Dynamically sized demand-paged JIT scratch arena matching `MAX_CALL_DEPTH` across up to 4,096 locals
 
 use std::alloc::Heap;
+use std::sync::Mutex;
 use verified_wasm_core::{
     CompiledJitImage, EngineConfig, TrapCode, ValType, VerifiedInstance, WASM_PAGE_BYTES,
     compile_module_x86_64, decode_and_validate_module, exec_func_metered,
@@ -12,15 +17,19 @@ use verified_wasm_core::{
 static HEAP: Heap = Heap;
 
 unsafe extern "C" {
+    safe fn vw_arena_map_guarded(rw_bytes: usize, out_map_len: *mut usize) -> usize;
+    safe fn vw_arena_unmap(addr: usize, map_len: usize) -> i32;
+    safe fn vw_arena_write_u64(base_addr: usize, slot_idx: usize, val: u64);
+    safe fn vw_arena_copy(dst_addr: usize, src_addr: usize, len: usize) -> i32;
     safe fn vw_wx_map_rx(code_ptr: *const u8, code_len: usize, out_map_len: *mut usize) -> usize;
     safe fn vw_wx_unmap(rx_addr: usize, map_len: usize) -> i32;
     safe fn vw_wx_invoke(
         rx_addr: usize,
         entry_offset: u32,
-        mem_base: *mut u8,
+        mem_base_addr: usize,
         mem_len: u64,
         mem_cap_pages: u64,
-        scratch_base: *mut u64,
+        scratch_base_addr: usize,
         scratch_byte_cap: u64,
         globals_base: *mut u64,
         initial_fuel: u64,
@@ -49,43 +58,162 @@ unsafe extern "C" {
     ) -> i32;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemOwner {
+    BothSynced,
+    InterpDirty,
+    JitDirty,
+}
+
 #[derive(Drop)]
 struct LiveHandle {
     inst: VerifiedInstance,
     logical_mem_len: usize,
-    prealloc_pages: u32,
+    mem_owner: MemOwner,
+    jit_mem_addr: usize,
+    jit_mem_map_len: usize,
+    scratch_addr: usize,
+    scratch_byte_cap: usize,
+    scratch_map_len: usize,
     jit: CompiledJitImage,
     rx_addr: usize,
     rx_map_len: usize,
-    scratch: Vec<u64>,
+}
+
+impl LiveHandle {
+    fn release_mappings(&mut self) {
+        if self.rx_addr != 0 {
+            let _ = vw_wx_unmap(self.rx_addr, self.rx_map_len);
+            self.rx_addr = 0;
+            self.rx_map_len = 0;
+        }
+        if self.jit_mem_addr != 0 {
+            let _ = vw_arena_unmap(self.jit_mem_addr, self.jit_mem_map_len);
+            self.jit_mem_addr = 0;
+            self.jit_mem_map_len = 0;
+        }
+        if self.scratch_addr != 0 {
+            let _ = vw_arena_unmap(self.scratch_addr, self.scratch_map_len);
+            self.scratch_addr = 0;
+            self.scratch_map_len = 0;
+        }
+    }
+
+    fn ensure_interp_synced(&mut self) {
+        if self.mem_owner == MemOwner::JitDirty && self.inst.module.memory.is_some() {
+            if self.inst.memory.len() != self.logical_mem_len {
+                self.inst.memory.resize(self.logical_mem_len, 0u8);
+            }
+            if self.logical_mem_len > 0 && self.jit_mem_addr != 0 {
+                let _ = vw_c_copy_in_u8(
+                    self.jit_mem_addr,
+                    self.inst.memory.as_mut_ptr(),
+                    self.logical_mem_len,
+                );
+            }
+            self.mem_owner = MemOwner::BothSynced;
+        }
+    }
+
+    fn ensure_jit_synced(&mut self) {
+        if self.mem_owner == MemOwner::InterpDirty && self.inst.module.memory.is_some() {
+            if self.logical_mem_len > 0 && self.jit_mem_addr != 0 && self.inst.memory.len() >= self.logical_mem_len {
+                let _ = vw_c_copy_out_u8(
+                    self.inst.memory.as_ptr(),
+                    self.jit_mem_addr,
+                    self.logical_mem_len,
+                );
+            }
+            self.mem_owner = MemOwner::BothSynced;
+        }
+    }
 }
 
 #[derive(Drop)]
-struct FfiState {
-    slots: Vec<Option<LiveHandle>>,
-    wasm_buf: Vec<u8>,
-    name_buf: Vec<u8>,
-    args_buf: Vec<u64>,
+struct RegistrySlot {
+    generation: u32,
+    busy: bool,
+    live: Option<Box<LiveHandle>>,
 }
 
-access::thread_local! {
-    #[uses(std::alloc::Global)]
-    static STATE: Option<Box<FfiState>> = None;
+#[derive(Drop)]
+struct HandleRegistry {
+    slots: Vec<RegistrySlot>,
 }
 
-fn with_state<R, F: FnOnce(&mut FfiState) -> R>(f: F) -> R {
-    let mut boxed = match STATE.replace(None) {
-        Some(s) => s,
-        None => Box::new(FfiState {
-            slots: Vec::new(),
-            wasm_buf: Vec::with_capacity(65536),
-            name_buf: Vec::with_capacity(128),
-            args_buf: Vec::with_capacity(16),
-        }),
+static REGISTRY: Mutex<Option<HandleRegistry>> = Mutex::new(None);
+
+fn encode_handle(slot_idx: usize, generation: u32) -> u64 {
+    ((generation as u64) << 32) | (((slot_idx + 1) as u32) as u64)
+}
+
+fn decode_handle(raw: u64) -> Option<(usize, u32)> {
+    let low = (raw & 0xFFFF_FFFF) as u32;
+    let generation = (raw >> 32) as u32;
+    if low == 0 || generation == 0 {
+        return None;
+    }
+    Some(((low - 1) as usize, generation))
+}
+
+fn insert_handle(live: LiveHandle) -> u64 {
+    let mut guard = REGISTRY.lock();
+    if guard.is_none() {
+        *guard = Some(HandleRegistry { slots: Vec::new() });
+    }
+    let Some(ref mut reg) = *guard else {
+        return 0;
     };
-    let out = f(&mut boxed);
-    STATE.replace(Some(boxed));
-    out
+    let boxed = Box::new(live);
+    let mut idx: usize = 0;
+    while idx < reg.slots.len() {
+        if !reg.slots[idx].busy && reg.slots[idx].live.is_none() {
+            let next_gen = reg.slots[idx].generation.wrapping_add(1);
+            let g_id = if next_gen == 0 { 1 } else { next_gen };
+            reg.slots[idx].generation = g_id;
+            reg.slots[idx].live = Some(boxed);
+            return encode_handle(idx, g_id);
+        }
+        idx += 1;
+    }
+    let slot_idx = reg.slots.len();
+    reg.slots.push(RegistrySlot {
+        generation: 1,
+        busy: false,
+        live: Some(boxed),
+    });
+    encode_handle(slot_idx, 1)
+}
+
+fn checkout_handle(raw_handle: u64) -> Result<(usize, u32, Box<LiveHandle>), i32> {
+    let Some((slot_idx, g_id)) = decode_handle(raw_handle) else {
+        return Err(-1);
+    };
+    let mut guard = REGISTRY.lock();
+    let Some(ref mut reg) = *guard else {
+        return Err(-2);
+    };
+    if slot_idx >= reg.slots.len() || reg.slots[slot_idx].generation != g_id {
+        return Err(-2);
+    }
+    if reg.slots[slot_idx].busy {
+        return Err(-8);
+    }
+    let Some(boxed) = reg.slots[slot_idx].live.take() else {
+        return Err(-2);
+    };
+    reg.slots[slot_idx].busy = true;
+    Ok((slot_idx, g_id, boxed))
+}
+
+fn checkin_handle(slot_idx: usize, g_id: u32, live: Box<LiveHandle>) {
+    let mut guard = REGISTRY.lock();
+    if let Some(ref mut reg) = *guard {
+        if slot_idx < reg.slots.len() && reg.slots[slot_idx].generation == g_id {
+            reg.slots[slot_idx].live = Some(live);
+            reg.slots[slot_idx].busy = false;
+        }
+    }
 }
 
 fn read_cfg(cfg_addr: usize) -> EngineConfig {
@@ -118,16 +246,15 @@ pub extern "C" fn verified_wasm_validate(
         return -1;
     }
     let cfg = read_cfg(cfg_addr);
-    with_state(|st| {
-        st.wasm_buf.resize(wasm_len, 0u8);
-        if wasm_len > 0 && vw_c_copy_in_u8(wasm_addr, st.wasm_buf.as_mut_ptr(), wasm_len) != 0 {
-            return -1;
-        }
-        match decode_and_validate_module(&st.wasm_buf, cfg) {
-            Ok(_) => 0,
-            Err(e) => e.to_code(),
-        }
-    })
+    let mut wasm_buf: Vec<u8> = Vec::new();
+    wasm_buf.resize(wasm_len, 0u8);
+    if wasm_len > 0 && vw_c_copy_in_u8(wasm_addr, wasm_buf.as_mut_ptr(), wasm_len) != 0 {
+        return -1;
+    }
+    match decode_and_validate_module(&wasm_buf, cfg) {
+        Ok(_) => 0,
+        Err(e) => e.to_code(),
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -142,80 +269,103 @@ pub extern "C" fn verified_wasm_instantiate(
         return 0;
     }
     let cfg = read_cfg(cfg_addr);
-    with_state(|st| {
-        st.wasm_buf.resize(wasm_len, 0u8);
-        if wasm_len > 0 && vw_c_copy_in_u8(wasm_addr, st.wasm_buf.as_mut_ptr(), wasm_len) != 0 {
-            vw_c_write_i32(out_err_addr, -1);
+    let mut wasm_buf: Vec<u8> = Vec::new();
+    wasm_buf.resize(wasm_len, 0u8);
+    if wasm_len > 0 && vw_c_copy_in_u8(wasm_addr, wasm_buf.as_mut_ptr(), wasm_len) != 0 {
+        vw_c_write_i32(out_err_addr, -1);
+        return 0;
+    }
+    let module = match decode_and_validate_module(&wasm_buf, cfg) {
+        Ok(m) => m,
+        Err(e) => {
+            vw_c_write_i32(out_err_addr, e.to_code());
             return 0;
         }
-        let module = match decode_and_validate_module(&st.wasm_buf, cfg) {
-            Ok(m) => m,
-            Err(e) => {
-                vw_c_write_i32(out_err_addr, e.to_code());
-                return 0;
-            }
-        };
-        let Some(jit) = compile_module_x86_64(&module) else {
-            vw_c_write_i32(out_err_addr, -50);
-            return 0;
-        };
-        let mut inst = match instantiate_verified_module(module) {
-            Ok(i) => i,
-            Err(t) => {
-                vw_c_write_i32(out_err_addr, -(100 + (t.to_u32() as i32)));
-                return 0;
-            }
-        };
-
-        let logical_mem_len = inst.memory.len();
-        let cur_pages = (logical_mem_len / WASM_PAGE_BYTES) as u32;
-        let prealloc_pages = if inst.max_pages >= cur_pages {
-            if inst.max_pages <= 512 { inst.max_pages } else { 512 }
-        } else {
-            cur_pages
-        };
-        if inst.max_pages > prealloc_pages {
-            inst.max_pages = prealloc_pages;
-        }
-        if inst.module.memory.is_some() {
-            let cap_bytes = (prealloc_pages as usize) * WASM_PAGE_BYTES;
-            if cap_bytes > inst.memory.len() {
-                inst.memory.resize(cap_bytes, 0u8);
-            }
-        }
-
-        let mut rx_map_len: usize = 0;
-        let rx_addr = vw_wx_map_rx(jit.code.as_ptr(), jit.code.len(), &mut rx_map_len);
-        if rx_addr == 0 {
-            vw_c_write_i32(out_err_addr, -51);
+    };
+    let Some(jit) = compile_module_x86_64(&module) else {
+        vw_c_write_i32(out_err_addr, -50);
+        return 0;
+    };
+    let inst = match instantiate_verified_module(module) {
+        Ok(i) => i,
+        Err(t) => {
+            vw_c_write_i32(out_err_addr, -(100 + (t.to_u32() as i32)));
             return 0;
         }
+    };
 
-        let mut scratch = Vec::new();
-        scratch.resize(16384, 0u64); // 128 KiB scratch arena for locals + virtual operand stack
-
-        let live = LiveHandle {
-            inst,
-            logical_mem_len,
-            prealloc_pages,
-            jit,
-            rx_addr,
-            rx_map_len,
-            scratch,
-        };
-
-        vw_c_write_i32(out_err_addr, 0);
-        let mut idx: usize = 0;
-        while idx < st.slots.len() {
-            if st.slots[idx].is_none() {
-                st.slots[idx] = Some(live);
-                return (idx + 1) as u64;
-            }
-            idx += 1;
+    let logical_mem_len = inst.memory.len();
+    let mut jit_mem_addr: usize = 0;
+    let mut jit_mem_map_len: usize = 0;
+    if inst.module.memory.is_some() {
+        let max_bytes = (inst.max_pages as usize) * WASM_PAGE_BYTES;
+        jit_mem_addr = vw_arena_map_guarded(max_bytes, &mut jit_mem_map_len);
+        if jit_mem_addr == 0 {
+            vw_c_write_i32(out_err_addr, -52);
+            return 0;
         }
-        st.slots.push(Some(live));
-        st.slots.len() as u64
-    })
+        // Only copy active data segments into demand-paged zeroed `jit_mem_addr` (`O(datas)` instead of `O(min_pages)`!)
+        let mut di: usize = 0;
+        while di < inst.module.datas.len() {
+            let seg = &inst.module.datas[di];
+            if !seg.bytes.is_empty() {
+                let dst = jit_mem_addr + (seg.offset as usize);
+                let _ = vw_c_copy_out_u8(seg.bytes.as_ptr(), dst, seg.bytes.len());
+            }
+            di += 1;
+        }
+    }
+
+    // Dynamically size demand-paged scratch arena for up to `MAX_CALL_DEPTH` (64) frames across up to 4,096 locals!
+    let mut max_frame_slots: usize = 256;
+    let mut fi: usize = 0;
+    while fi < inst.module.funcs.len() {
+        let f_slots = (inst.module.funcs[fi].total_locals as usize)
+            + (inst.module.funcs[fi].max_stack as usize)
+            + 8;
+        if f_slots > max_frame_slots {
+            max_frame_slots = f_slots;
+        }
+        fi += 1;
+    }
+    let scratch_byte_cap = max_frame_slots * 68 * 8;
+    let mut scratch_map_len: usize = 0;
+    let scratch_addr = vw_arena_map_guarded(scratch_byte_cap, &mut scratch_map_len);
+    if scratch_addr == 0 {
+        if jit_mem_addr != 0 {
+            let _ = vw_arena_unmap(jit_mem_addr, jit_mem_map_len);
+        }
+        vw_c_write_i32(out_err_addr, -53);
+        return 0;
+    }
+
+    let mut rx_map_len: usize = 0;
+    let rx_addr = vw_wx_map_rx(jit.code.as_ptr(), jit.code.len(), &mut rx_map_len);
+    if rx_addr == 0 {
+        let _ = vw_arena_unmap(scratch_addr, scratch_map_len);
+        if jit_mem_addr != 0 {
+            let _ = vw_arena_unmap(jit_mem_addr, jit_mem_map_len);
+        }
+        vw_c_write_i32(out_err_addr, -51);
+        return 0;
+    }
+
+    let live = LiveHandle {
+        inst,
+        logical_mem_len,
+        mem_owner: MemOwner::BothSynced,
+        jit_mem_addr,
+        jit_mem_map_len,
+        scratch_addr,
+        scratch_byte_cap,
+        scratch_map_len,
+        jit,
+        rx_addr,
+        rx_map_len,
+    };
+
+    vw_c_write_i32(out_err_addr, 0);
+    insert_handle(live)
 }
 
 #[unsafe(no_mangle)]
@@ -231,51 +381,45 @@ pub extern "C" fn verified_wasm_call_metered(
     if handle == 0 || name_len > 4096 || args_len > 128 {
         return -1;
     }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() || st.slots[slot_idx].is_none() {
-            return -2;
-        }
-        st.name_buf.resize(name_len, 0u8);
-        if name_len > 0 && vw_c_copy_in_u8(name_addr, st.name_buf.as_mut_ptr(), name_len) != 0 {
-            return -3;
-        }
-        st.args_buf.resize(args_len, 0u64);
-        if args_len > 0 && vw_c_copy_in_u64(args_addr, st.args_buf.as_mut_ptr(), args_len) != 0 {
-            return -4;
-        }
+    let mut name_buf: Vec<u8> = Vec::new();
+    name_buf.resize(name_len, 0u8);
+    if name_len > 0 && vw_c_copy_in_u8(name_addr, name_buf.as_mut_ptr(), name_len) != 0 {
+        return -3;
+    }
+    let mut args_buf: Vec<u64> = Vec::new();
+    args_buf.resize(args_len, 0u64);
+    if args_len > 0 && vw_c_copy_in_u64(args_addr, args_buf.as_mut_ptr(), args_len) != 0 {
+        return -4;
+    }
 
-        let Some(ref mut h) = st.slots[slot_idx] else {
-            return -2;
-        };
-        let Some(func_idx) = resolve_exported_func(&h.inst.module, &st.name_buf) else {
-            return -5;
-        };
+    let (slot_idx, g_id, mut h) = match checkout_handle(handle) {
+        Ok(t) => t,
+        Err(rc) => return rc,
+    };
 
-        // Match logical memory length before running Stage 2 interpreter
-        let saved_cap_pages = h.prealloc_pages;
-        h.inst.memory.truncate(h.logical_mem_len);
-        let rec = exec_func_metered(&mut h.inst, func_idx, &st.args_buf, initial_fuel);
-        h.logical_mem_len = h.inst.memory.len();
-        if h.inst.module.memory.is_some() {
-            let cap_bytes = (saved_cap_pages as usize) * WASM_PAGE_BYTES;
-            if cap_bytes > h.inst.memory.len() {
-                h.inst.memory.resize(cap_bytes, 0u8);
-            } else {
-                h.prealloc_pages = (h.logical_mem_len / WASM_PAGE_BYTES) as u32;
-            }
-        }
+    let Some(func_idx) = resolve_exported_func(&h.inst.module, &name_buf) else {
+        checkin_handle(slot_idx, g_id, h);
+        return -5;
+    };
 
-        vw_c_write_receipt(
-            out_receipt_addr,
-            rec.trap.to_u32(),
-            if rec.has_value { 1 } else { 0 },
-            rec.value_bits,
-            valtype_to_u32(rec.result_type),
-            rec.fuel_remaining,
-            rec.fuel_consumed,
-        )
-    })
+    h.ensure_interp_synced();
+    let rec = exec_func_metered(&mut h.inst, func_idx, &args_buf, initial_fuel);
+    h.logical_mem_len = h.inst.memory.len();
+    if h.inst.module.memory.is_some() {
+        h.mem_owner = MemOwner::InterpDirty;
+    }
+
+    let write_rc = vw_c_write_receipt(
+        out_receipt_addr,
+        rec.trap.to_u32(),
+        if rec.has_value { 1 } else { 0 },
+        rec.value_bits,
+        valtype_to_u32(rec.result_type),
+        rec.fuel_remaining,
+        rec.fuel_consumed,
+    );
+    checkin_handle(slot_idx, g_id, h);
+    write_rc
 }
 
 #[unsafe(no_mangle)]
@@ -291,125 +435,129 @@ pub extern "C" fn verified_wasm_call_jit_metered(
     if handle == 0 || name_len > 4096 || args_len > 128 {
         return -1;
     }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() || st.slots[slot_idx].is_none() {
-            return -2;
-        }
-        st.name_buf.resize(name_len, 0u8);
-        if name_len > 0 && vw_c_copy_in_u8(name_addr, st.name_buf.as_mut_ptr(), name_len) != 0 {
-            return -3;
-        }
-        st.args_buf.resize(args_len, 0u64);
-        if args_len > 0 && vw_c_copy_in_u64(args_addr, st.args_buf.as_mut_ptr(), args_len) != 0 {
-            return -4;
-        }
+    let mut name_buf: Vec<u8> = Vec::new();
+    name_buf.resize(name_len, 0u8);
+    if name_len > 0 && vw_c_copy_in_u8(name_addr, name_buf.as_mut_ptr(), name_len) != 0 {
+        return -3;
+    }
+    let mut args_buf: Vec<u64> = Vec::new();
+    args_buf.resize(args_len, 0u64);
+    if args_len > 0 && vw_c_copy_in_u64(args_addr, args_buf.as_mut_ptr(), args_len) != 0 {
+        return -4;
+    }
 
-        let Some(ref mut h) = st.slots[slot_idx] else {
-            return -2;
-        };
-        let Some(func_idx) = resolve_exported_func(&h.inst.module, &st.name_buf) else {
-            return -5;
-        };
-        if func_idx >= h.jit.trampoline_offsets.len() {
-            return -6;
-        }
+    let (slot_idx, g_id, mut h) = match checkout_handle(handle) {
+        Ok(t) => t,
+        Err(rc) => return rc,
+    };
 
-        let vf = &h.inst.module.funcs[func_idx];
-        if args_len != (vf.num_params as usize) {
-            return -7;
-        }
-        let tidx = vf.type_idx as usize;
-        let num_results = vf.num_results;
-        let res_ty = if num_results == 1
-            && tidx < h.inst.module.types.len()
-            && !h.inst.module.types[tidx].results.is_empty()
-        {
-            h.inst.module.types[tidx].results[0]
-        } else {
-            ValType::I32
-        };
+    let Some(func_idx) = resolve_exported_func(&h.inst.module, &name_buf) else {
+        checkin_handle(slot_idx, g_id, h);
+        return -5;
+    };
+    if func_idx >= h.jit.trampoline_offsets.len() {
+        checkin_handle(slot_idx, g_id, h);
+        return -6;
+    }
 
-        let mut ai: usize = 0;
-        while ai < args_len {
-            h.scratch[ai] = st.args_buf[ai];
-            ai += 1;
-        }
+    let num_params = h.inst.module.funcs[func_idx].num_params as usize;
+    if args_len != num_params {
+        checkin_handle(slot_idx, g_id, h);
+        return -7;
+    }
+    let tidx = h.inst.module.funcs[func_idx].type_idx as usize;
+    let num_results = h.inst.module.funcs[func_idx].num_results;
+    let res_ty = if num_results == 1
+        && tidx < h.inst.module.types.len()
+        && !h.inst.module.types[tidx].results.is_empty()
+    {
+        h.inst.module.types[tidx].results[0]
+    } else {
+        ValType::I32
+    };
 
-        let entry_off = h.jit.trampoline_offsets[func_idx];
-        let mem_ptr = if h.inst.memory.is_empty() {
-            core::ptr::null_mut()
-        } else {
-            h.inst.memory.as_mut_ptr()
-        };
-        let globals_ptr = if h.inst.globals.is_empty() {
-            core::ptr::null_mut()
-        } else {
-            h.inst.globals.as_mut_ptr()
-        };
-        let scratch_byte_cap = (h.scratch.len() * 8) as u64;
-
-        let mut ret_val: u64 = 0;
-        let mut rem_fuel: u64 = initial_fuel;
-        let mut new_mem_len: u64 = h.logical_mem_len as u64;
-
-        let trap_u32 = vw_wx_invoke(
-            h.rx_addr,
-            entry_off,
-            mem_ptr,
-            h.logical_mem_len as u64,
-            h.prealloc_pages as u64,
-            h.scratch.as_mut_ptr(),
-            scratch_byte_cap,
-            globals_ptr,
-            initial_fuel,
-            &mut ret_val,
-            &mut rem_fuel,
-            &mut new_mem_len,
-        );
-
-        if (new_mem_len as usize) <= h.inst.memory.len() {
-            h.logical_mem_len = new_mem_len as usize;
-        }
-
-        let trap = TrapCode::from_u32(trap_u32);
-        let has_val = trap == TrapCode::None && num_results == 1;
-        let clean_val = if !has_val {
-            0
-        } else {
-            match res_ty {
-                ValType::I32 | ValType::F32 => (ret_val as u32) as u64,
-                _ => ret_val,
+    let mut ai: usize = 0;
+    while ai < args_len {
+        let raw_arg = args_buf[ai];
+        let norm_arg = if tidx < h.inst.module.types.len() && ai < h.inst.module.types[tidx].params.len() {
+            match h.inst.module.types[tidx].params[ai] {
+                ValType::I32 | ValType::F32 => (raw_arg & 0xFFFF_FFFF) as u64,
+                _ => raw_arg,
             }
+        } else {
+            raw_arg
         };
+        vw_arena_write_u64(h.scratch_addr, ai, norm_arg);
+        ai += 1;
+    }
 
-        vw_c_write_receipt(
-            out_receipt_addr,
-            trap.to_u32(),
-            if has_val { 1 } else { 0 },
-            clean_val,
-            valtype_to_u32(res_ty),
-            rem_fuel,
-            initial_fuel.wrapping_sub(rem_fuel),
-        )
-    })
+    h.ensure_jit_synced();
+    let entry_off = h.jit.trampoline_offsets[func_idx];
+    let globals_ptr = if h.inst.globals.is_empty() {
+        core::ptr::null_mut()
+    } else {
+        h.inst.globals.as_mut_ptr()
+    };
+
+    let mut ret_val: u64 = 0;
+    let mut rem_fuel: u64 = initial_fuel;
+    let mut new_mem_len: u64 = h.logical_mem_len as u64;
+    let max_bytes = (h.inst.max_pages as usize) * WASM_PAGE_BYTES;
+
+    let trap_u32 = vw_wx_invoke(
+        h.rx_addr,
+        entry_off,
+        h.jit_mem_addr,
+        h.logical_mem_len as u64,
+        h.inst.max_pages as u64,
+        h.scratch_addr,
+        h.scratch_byte_cap as u64,
+        globals_ptr,
+        initial_fuel,
+        &mut ret_val,
+        &mut rem_fuel,
+        &mut new_mem_len,
+    );
+
+    if (new_mem_len as usize) <= max_bytes {
+        h.logical_mem_len = new_mem_len as usize;
+    }
+    if h.inst.module.memory.is_some() {
+        h.mem_owner = MemOwner::JitDirty;
+    }
+
+    let trap = TrapCode::from_u32(trap_u32);
+    let has_val = trap == TrapCode::None && num_results == 1;
+    let clean_val = if !has_val {
+        0
+    } else {
+        match res_ty {
+            ValType::I32 | ValType::F32 => (ret_val & 0xFFFF_FFFF) as u64,
+            _ => ret_val,
+        }
+    };
+
+    let write_rc = vw_c_write_receipt(
+        out_receipt_addr,
+        trap.to_u32(),
+        if has_val { 1 } else { 0 },
+        clean_val,
+        valtype_to_u32(res_ty),
+        rem_fuel,
+        initial_fuel.wrapping_sub(rem_fuel),
+    );
+    checkin_handle(slot_idx, g_id, h);
+    write_rc
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn verified_wasm_memory_len(handle: u64) -> usize {
-    if handle == 0 {
+    let Ok((slot_idx, g_id, h)) = checkout_handle(handle) else {
         return 0;
-    }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() {
-            return 0;
-        }
-        match st.slots[slot_idx] {
-            Some(ref h) => h.logical_mem_len,
-            None => 0,
-        }
-    })
+    };
+    let len = h.logical_mem_len;
+    checkin_handle(slot_idx, g_id, h);
+    len
 }
 
 #[unsafe(no_mangle)]
@@ -419,29 +567,30 @@ pub extern "C" fn verified_wasm_read_memory(
     dst_addr: usize,
     len: usize,
 ) -> i32 {
-    if handle == 0 {
-        return -1;
+    let (slot_idx, g_id, h) = match checkout_handle(handle) {
+        Ok(t) => t,
+        Err(rc) => return rc,
+    };
+    let off = offset as usize;
+    let Some(end) = off.checked_add(len) else {
+        checkin_handle(slot_idx, g_id, h);
+        return -3;
+    };
+    if end > h.logical_mem_len {
+        checkin_handle(slot_idx, g_id, h);
+        return -3;
     }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() {
-            return -2;
-        }
-        let Some(ref h) = st.slots[slot_idx] else {
-            return -2;
-        };
-        let off = offset as usize;
-        let Some(end) = off.checked_add(len) else {
-            return -3;
-        };
-        if end > h.logical_mem_len {
-            return -3;
-        }
-        if len == 0 {
-            return 0;
-        }
+    if len == 0 {
+        checkin_handle(slot_idx, g_id, h);
+        return 0;
+    }
+    let rc = if h.mem_owner == MemOwner::InterpDirty {
         vw_c_copy_out_u8(h.inst.memory[off..end].as_ptr(), dst_addr, len)
-    })
+    } else {
+        vw_arena_copy(dst_addr, h.jit_mem_addr + off, len)
+    };
+    checkin_handle(slot_idx, g_id, h);
+    rc
 }
 
 #[unsafe(no_mangle)]
@@ -451,46 +600,44 @@ pub extern "C" fn verified_wasm_write_memory(
     src_addr: usize,
     len: usize,
 ) -> i32 {
-    if handle == 0 {
-        return -1;
+    let (slot_idx, g_id, mut h) = match checkout_handle(handle) {
+        Ok(t) => t,
+        Err(rc) => return rc,
+    };
+    let off = offset as usize;
+    let Some(end) = off.checked_add(len) else {
+        checkin_handle(slot_idx, g_id, h);
+        return -3;
+    };
+    if end > h.logical_mem_len {
+        checkin_handle(slot_idx, g_id, h);
+        return -3;
     }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() {
-            return -2;
-        }
-        let Some(ref mut h) = st.slots[slot_idx] else {
-            return -2;
-        };
-        let off = offset as usize;
-        let Some(end) = off.checked_add(len) else {
-            return -3;
-        };
-        if end > h.logical_mem_len {
-            return -3;
-        }
-        if len == 0 {
-            return 0;
-        }
-        vw_c_copy_in_u8(src_addr, h.inst.memory[off..end].as_mut_ptr(), len)
-    })
+    if len == 0 {
+        checkin_handle(slot_idx, g_id, h);
+        return 0;
+    }
+    let rc = if h.mem_owner == MemOwner::InterpDirty {
+        let r = vw_c_copy_in_u8(src_addr, h.inst.memory[off..end].as_mut_ptr(), len);
+        h.mem_owner = MemOwner::InterpDirty;
+        r
+    } else {
+        let r = vw_arena_copy(h.jit_mem_addr + off, src_addr, len);
+        h.mem_owner = MemOwner::JitDirty;
+        r
+    };
+    checkin_handle(slot_idx, g_id, h);
+    rc
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn verified_wasm_jit_code_len(handle: u64) -> usize {
-    if handle == 0 {
+    let Ok((slot_idx, g_id, h)) = checkout_handle(handle) else {
         return 0;
-    }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() {
-            return 0;
-        }
-        match st.slots[slot_idx] {
-            Some(ref h) => h.jit.code.len(),
-            None => 0,
-        }
-    })
+    };
+    let len = h.jit.code.len();
+    checkin_handle(slot_idx, g_id, h);
+    len
 }
 
 #[unsafe(no_mangle)]
@@ -499,27 +646,22 @@ pub extern "C" fn verified_wasm_copy_jit_code(
     dst_addr: usize,
     max_len: usize,
 ) -> i32 {
-    if handle == 0 {
-        return -1;
-    }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() {
-            return -2;
-        }
-        let Some(ref h) = st.slots[slot_idx] else {
-            return -2;
-        };
-        let n = if h.jit.code.len() < max_len {
-            h.jit.code.len()
-        } else {
-            max_len
-        };
-        if vw_c_copy_out_u8(h.jit.code.as_ptr(), dst_addr, n) != 0 {
-            return -3;
-        }
+    let (slot_idx, g_id, h) = match checkout_handle(handle) {
+        Ok(t) => t,
+        Err(rc) => return rc,
+    };
+    let n = if h.jit.code.len() < max_len {
+        h.jit.code.len()
+    } else {
+        max_len
+    };
+    let rc = if vw_c_copy_out_u8(h.jit.code.as_ptr(), dst_addr, n) != 0 {
+        -3
+    } else {
         n as i32
-    })
+    };
+    checkin_handle(slot_idx, g_id, h);
+    rc
 }
 
 #[unsafe(no_mangle)]
@@ -532,16 +674,26 @@ pub extern "C" fn verified_wasm_destroy(handle: u64) -> i32 {
     if handle == 0 {
         return 0;
     }
-    with_state(|st| {
-        let slot_idx = (handle - 1) as usize;
-        if slot_idx >= st.slots.len() {
+    let Some((slot_idx, g_id)) = decode_handle(handle) else {
+        return -1;
+    };
+    let taken = {
+        let mut guard = REGISTRY.lock();
+        let Some(ref mut reg) = *guard else {
+            return -1;
+        };
+        if slot_idx >= reg.slots.len()
+            || reg.slots[slot_idx].generation != g_id
+            || reg.slots[slot_idx].busy
+        {
             return -1;
         }
-        if let Some(live) = st.slots[slot_idx].take() {
-            let _ = vw_wx_unmap(live.rx_addr, live.rx_map_len);
-            0
-        } else {
-            -1
-        }
-    })
+        reg.slots[slot_idx].live.take()
+    };
+    if let Some(mut live) = taken {
+        live.release_mappings();
+        0
+    } else {
+        -1
+    }
 }

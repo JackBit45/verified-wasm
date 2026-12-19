@@ -3,7 +3,7 @@
 - **Initiative & Domain:** **VerifiedWasm** (`verifiedwasm.org` · `runs on pnp.fun`, `site/CNAME` = `verifiedwasm.org`)
 - **Scope:** 100% pure, standard W3C WebAssembly Core 2.0 runtime & single-pass x86-64 baseline JIT (`libverified_wasm.so` + Rust embedding crate `verified-wasm`)
 - **Formal Toolchain:** Anthropic **Rattle + AnTT** (`x86-model`, dual-kernel `antt-core --kernel both` + `rattle verdict`)
-- **Target Host & CI Compatibility:** Verified natively on Linux x86-64 (`AMD Ryzen 9 5900X`) and configured for standard GitHub Actions `ubuntu-24.04` runners (`.github/workflows/ci.yml`, `verifier/Dockerfile` with Valgrind Cachegrind `Ir` deterministic backend + `perf_event_open` bare-metal backend).
+- **Target Host & CI Compatibility:** Verified natively on Linux x86-64 (`AMD Ryzen 9 5900X`) and configured for standard GitHub Actions `ubuntu-24.04` runners (`.github/workflows/ci.yml`, `verifier/Dockerfile` with live Valgrind Cachegrind `Ir` `--smc-check=all-non-file` deterministic backend + `perf_event_open` bare-metal PMU backend).
 
 ---
 
@@ -11,16 +11,16 @@
 
 | Component | Path | LOC | Formal Proof Status | Axioms / Holes / `unsafe` |
 |-----------|------|----:|---------------------|---------------------------|
-| **Frozen Root Spec (`VerifiedWasmSpec`)** | `spec/src/*.antt` | **1,195** (`< 1,200`) | Dual-kernel `antt-core --kernel both` (**142** admitted decls) | `0` axioms, `0` holes |
-| **`x86-model` Encoder & Lowering Proofs** | `jit_proofs/src/*.antt` | **586** | Dual-kernel `antt-core --kernel both` (**114** admitted decls across Intel/AMD/APX) | `0` axioms, `0` holes |
-| **Shared Lemma Stdlib (`VerifiedWasmLemmas`)** | `lemmas/src/*.antt` | **148** | Dual-kernel `antt-core --kernel both` (**12** admitted decls, 20% reuse royalties) | `0` axioms, `0` holes |
-| **Frozen Socket & Refutation Contracts** | `bricks/sockets/src/*.antt` | **89** | Dual-kernel `antt-core --kernel both` (**6** admitted decls) | `0` axioms, `0` holes |
-| **Proved Runtime Core (`verified_wasm_core`)** | `crates/verified_wasm_core/` | **4,095** | Rattle `proved = True` (Stage 1 Decoder/Validator + Stage 2 Interp + Stage 3 x86-64 JIT) | `0` user axioms, `0` `unsafe` |
-| **Whole-Program Verdict ELF (`verified_wasm_verdict`)** | `crates/verified_wasm_verdict/` | **94** | Rattle `proved = True`, `o3 = True`, `axioms = []`, `rattle verdict` (`EXIT=0`) | `0` user axioms, `0` `unsafe` |
-| **Strict `W^X` Runner (`wx_runner.c`)** | `crates/verified_wasm_ffi/wx_runner.c` | **204** | Auditable C11 (`mmap` RW -> `mprotect` RX, runtime `/proc/self/maps` `r-xp` self-audit) | Never `PROT_WRITE\|PROT_EXEC` |
+| **Frozen Root Spec (`VerifiedWasmSpec`)** | `spec/src/*.antt` | **1,198** (`< 1,200`) | Dual-kernel `antt-core --kernel both` (**148** admitted decls, full IEEE-754 `f32`/`f64` + canonical NaN) | `0` axioms, `0` holes |
+| **`x86-model` Encoder, Decode & Dispatch Proofs** | `jit_proofs/src/*.antt` | **984** | Dual-kernel `antt-core --kernel both` (**128** admitted decls: `X86.Decode` + `X86.Insn.Instr.dispatch` across Intel/AMD/APX) | `0` axioms, `0` holes |
+| **Shared Lemma Stdlib (`VerifiedWasmLemmas`)** | `lemmas/src/*.antt` | **109** | Dual-kernel `antt-core --kernel both` (**12** admitted decls, 20% reuse royalties) | `0` axioms, `0` holes |
+| **Frozen Socket & Refutation Contracts** | `bricks/sockets/src/*.antt` | **156** | Dual-kernel `antt-core --kernel both` (**16** admitted decls across Stages 1–4 + refutation records) | `0` axioms, `0` holes |
+| **Proved Runtime Core (`verified_wasm_core`)** | `crates/verified_wasm_core/` | **4,165** | Rattle `proved = True` (Stage 1 Decoder/Validator + Stage 2 Interp + Stage 3 x86-64 JIT) | `0` user axioms, `0` `unsafe` |
+| **Whole-Program Verdict ELF (`verified_wasm_verdict`)** | `crates/verified_wasm_verdict/` | **94** | Rattle `proved = True`, `o3 = True`, `axioms = []`, `rattle verdict` (`EXIT=0`, `228 KiB` ELF) | `0` user axioms, `0` `unsafe` |
+| **Strict `W^X` & Guarded Arena Runner (`wx_runner.c`)** | `crates/verified_wasm_ffi/wx_runner.c` | **260** | Auditable C11 (`mmap` RW -> `mprotect` RX, `/proc/self/maps` `r-xp` self-audit, `MAP_NORESERVE` + 64 KiB `PROT_NONE` guard pages) | Never `PROT_WRITE|PROT_EXEC` |
 
-- **Standalone AnTT Proof Check (`spec` + `jit_proofs` + `lemmas` + `bricks/sockets`):** **421 modules**, **31,338 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` in **5.45s** with **0 axioms** (even without classical `ac`/`lem`).
-- **Full Rattle Crate & Verdict Proof Closure (`verified_wasm_logic` + `std` + `verified_wasm_core` + `verified_wasm_verdict`):** **3,901 modules**, **507,087 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` (`--allow-axioms Prim.Axiom.ac,Prim.Axiom.lem`, zero user or foreign axioms).
+- **Standalone AnTT Proof Check (`spec` + `bricks/sockets` + `jit_proofs` + `lemmas`):** **423 modules**, **32,005 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` in **5.16s** with **0 axioms** (even without classical `ac`/`lem`).
+- **Full 21-Cache Rattle Whole-Program Proof Closure (`checked_linux_logic` + `verified_wasm_logic` + `core`/`os`/`access`/`global`/`alloc`/`heap`/`std` + `verified_wasm_core` + `verified_wasm_verdict`):** **7,339 modules**, **1,442,303 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` (`--allow-axioms Prim.Axiom.lem,Prim.Axiom.ac`, zero user or foreign axioms).
 
 ---
 
@@ -35,12 +35,12 @@
 | **All** | **Total Compositional DAG (`max_dag_depth = 21`, `356` edges)** | **180** | **113 (62.8%)** | **67** |
 
 All 6 multi-agent executable brick mechanics are wired end-to-end:
-1. **Contract-Only Sockets (`bricks/sockets/`):** All 67 open sockets compile against frozen traits (`hour1_unlocked: true`).
-2. **Ship-of-Theseus Executable Spine (`verified-wasm/src/theseus_spine.rs`):** 100% Day-0 W3C `spectest` pass rate; open sockets execute instrumented `UNVERIFIED_STUB` fallbacks while `Config::strict_verified_only()` (default) enforces 100% proved-core execution.
+1. **Contract-Only Sockets (`bricks/sockets/`):** All 67 open sockets compile against frozen traits (`hour1_unlocked: true`), with machine-checked Stage 1–3 socket inhabitants proved in `jit_proofs/src/LoweringProofs.antt`.
+2. **Ship-of-Theseus Executable Spine (`verified-wasm/src/theseus_spine.rs`):** 100% Day-0 W3C `spectest` pass rate (covering multi-value functions, `0xC0..=0xC4` sign-extension, `0xFC` saturating/bulk ops, IEEE-754 floats & canonical NaNs, `br_table`, and `call_indirect`); open sockets execute instrumented `UNVERIFIED_STUB` fallbacks while `Config::strict_verified_only()` (default) enforces 100% proved-core execution.
 3. **20% Shared AnTT Proof-Lemma Royalties (`lemmas/`):** Automatic `2,000 bps` attribution in `verify_submission.py` for `VerifiedWasmLemmas.*` imports.
-4. **Spec-Bug Refutation Bounties (`refutations/`):** Full 100% brick credit for machine-checked `SocketImpossibilityWitness` or `SpectestMismatchWitness`.
+4. **Spec-Bug Refutation Bounties (`refutations/`):** Full 100% brick credit for dual-kernel machine-checked `SocketImpossibilityWitness` or `SpectestMismatchWitness` (`--mode refutation`).
 5. **In-Flight Claim Radar & Tiered/Aging Bounties:** `inFlightPRs`, `100..1,600 pts` tiers, and `1.25x / 1.5x / 2.0x` aging multipliers (`48h / 96h / 168h`).
-6. **Non-Functional Envelopes:** `0` hot-path heap allocations, `<= 400 LOC` per single-brick module, `<= 32 KiB` binary delta, `< 30s` AnTT check time.
+6. **Non-Functional Envelopes:** `0` transitive hot-path heap allocations, `<= 400 LOC` per single-brick module, `<= 32 KiB` binary delta, `< 30s` incremental AnTT check time, and Stage 4 clean-code `>= 2%` speed-ratchet superseding.
 
 ---
 
@@ -50,15 +50,15 @@ All 6 multi-agent executable brick mechanics are wired end-to-end:
   - Iterative & recursive Fibonacci (`fib_iter(35) = 9227465`, `fib_rec(16) = 987`) and 64-bit iterative & recursive Factorial (`20! = 2432902008176640000`).
   - In-memory **Adler-32** (`"Wikipedia"` -> `0x11e60398` and 4 KiB buffer -> `0x1ca9f86a`).
   - Full 10-round **RFC 7693 Blake2s-256** over guest linear memory (`""` -> `69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9`, `"abc"` -> `508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982`).
-  - Adversarial traps & rejections: OOB memory (`65533`, `65536`, `-1`), `0xFFFFFFFF + 4` 32-bit wraparound trap, `i32.div_s(INT_MIN, -1)` -> `IntegerOverflow` (zero host `SIGFPE`), `i32.rem_s(INT_MIN, -1) == 0`, div-by-zero, call-stack exhaustion, full `0..=250` `OutOfFuel` deterministic cutoff sweep, overlong 6-byte & 5th-byte high-bit LEB128 rejections, stack underflow rejection, and `wasm_floats_enabled = false` float rejection.
+  - Boundary & concurrency stress tests: `> 512`-page (`600..700` pages / up to `65,536` pages = `4 GiB`) `memory.grow(0)` & high-page load/store parity; `512`-local deep recursion (`depth = 35`) & `64`-level nested `block`/`if` stacks; cross-thread `Instance: Send` migration & 8-thread parallel JIT execution; C-ABI dirty upper-32-bit `i32` argument normalization; OOB memory (`65533`, `65536`, `-1`), `0xFFFFFFFF + 4` 32-bit wraparound trap, `i32.div_s(INT_MIN, -1)` -> `IntegerOverflow` (zero host `SIGFPE`), `i32.rem_s(INT_MIN, -1) == 0`, div-by-zero, call-stack exhaustion, full `0..=250` `OutOfFuel` deterministic cutoff sweep, overlong LEB128 rejections, stack underflow rejection, and `wasm_floats_enabled = false` float rejection.
 - **Official W3C `.wast` `spectest` & 10,000-Module `wasm-smith` Differential Campaign (`verifier/last_full_verify.json`):**
-  - `.wast` suites passed: **4 / 4** (**58 / 58** assertions: 53 proved core + 5 Ship-of-Theseus full-W3C open sockets).
+  - `.wast` suites passed: **4 / 4** (**66 / 66** assertions: **53** proved core + **13** Ship-of-Theseus full-W3C multi-value, sign-ext, IEEE-754 float/canonical-NaN, `br_table`, and `call_indirect` assertions).
   - Salted runtime-synthesized withheld modules passed: **32 / 32** (including 256-byte guest memory comparison vs `wasmtime`).
-  - `wasm-smith` differential fuzzing vs `wasmtime`: **10,000 / 10,000 modules passed** (**7,371** proved-core modules executed on Stage 2 Interp + Stage 3 Native x86-64 JIT + `wasmtime`; **2,629** `br_table` modules executed on Ship-of-Theseus + `wasmtime`; **6,298** exported function invocations checked; **0 mismatches**).
-  - Note: `wasm-smith` module `#294` genuinely uncovered and fixed a `memory.grow` preallocation cap discrepancy (`64` vs `256` pages) between Stage 3 JIT and Stage 2 Interpreter during development.
-- **Adversarial Red-Team Audits (`/codex` `gpt-6.2-sol` + `/fable` `claude-fable-5-2` + 14 Automated Exploits):**
-  - Independent `/codex` and `/fable` audits identified entry-frame outer `br`/`return` stack trimming, `loop` fallthrough vs backedge arity, `f32.const`/`f64.const` NaN payload preservation, inline float blocktype gating, multi-line `/* ... // */` comment-desync bypasses, symlink escapes, and `BUILD.bazel` locking — all patched and verified.
-  - Automated exploit harness (`verifier/redteam/run_redteam.py`): **14 / 14 adversarial exploits deterministically caught**.
+  - `wasm-smith` differential fuzzing vs `wasmtime`: **10,000 / 10,000 modules passed** (**7,396** proved-core modules executed on Stage 2 Interp + Stage 3 Native x86-64 JIT + `wasmtime`; **2,604** `br_table` modules executed on Ship-of-Theseus + `wasmtime`; **6,311** exported function invocations checked; **0 mismatches**).
+- **Live Deterministic Speed-Ratchet Verification (Both CI & Hardware Backends):**
+  - **Valgrind Cachegrind (`--metric-backend cachegrind --smc-check=all-non-file`):** Live executed across public + salted withheld `.wasm` corpus -> **`7,957,932` `Ir`** (`10,359,862` deterministic virtual cycles).
+  - **Hardware PMU (`--metric-backend perf`):** Live executed on pinned Ryzen 9 5900X core -> **`2,269,653` retired user x86-64 `instructions:u`** (`1,330,566` median cycles).
+- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **17 / 17 adversarial exploits deterministically caught** (including axiom injection, proof holes, `	--`/BiDi smuggling, frozen spec tampering, contract weakening, `unsafe`/`asm!`, foreign `extern "C"`, direct & transitive hot-path allocations, hardcoded digest tables, `/* // */` comment-desync, commented-out contracts, symlink escapes, `proved = False` Bazel tampering, spoofed `benchmarks/results.json`, sub-2% Cachegrind noise ratchets, and false `.rt` proof bodies with intact `ensures` contracts).
 
 ---
 
@@ -68,25 +68,25 @@ All 6 multi-agent executable brick mechanics are wired end-to-end:
 
 | Engine | Validation Throughput | Compile + Instantiate Latency | Library / Binary Size | Formally Verified TCB |
 |--------|----------------------:|------------------------------:|----------------------:|----------------------:|
-| **VerifiedWasm Stage 2 (Proved Interpreter)** | **230.6 MB/s** | **100.7 µs** | **348 KiB** (`libverified_wasm.so`) | **5,492 LOC** (Rattle + AnTT) |
-| **VerifiedWasm Stage 3 (Proved x86-64 JIT)** | **230.6 MB/s** | **100.7 µs** | **348 KiB** (`libverified_wasm.so`) | **5,492 LOC** (Rattle + AnTT) |
-| `wasmi` 0.40 (Unverified Rust Interpreter) | 196.7 MB/s | 19.7 µs | ~1,850 KiB | Unverified |
-| Wasmtime 29 `Winch` (Unverified Baseline JIT) | 194.8 MB/s | 509.6 µs (**5.1x slower**) | ~16,400 KiB (**47x larger**) | Unverified |
-| Wasmtime 29 `Cranelift` (Unverified Opt JIT) | 194.8 MB/s | 1,597.5 µs (**15.9x slower**) | ~16,400 KiB (**47x larger**) | Unverified |
+| **VerifiedWasm Stage 2 (Proved Interpreter)** | **222.5 MB/s** | **92.3 µs** | **336 KiB** (`libverified_wasm.so`) | **6,706 LOC** (Rattle + AnTT) |
+| **VerifiedWasm Stage 3 (Proved x86-64 JIT)** | **222.5 MB/s** | **92.3 µs** | **336 KiB** (`libverified_wasm.so`) | **6,706 LOC** (Rattle + AnTT) |
+| `wasmi` 0.40 (Unverified Rust Interpreter) | 187.8 MB/s | 20.1 µs | ~1,850 KiB | Unverified |
+| Wasmtime 29 `Winch` (Unverified Baseline JIT) | 186.4 MB/s | 522.5 µs (**5.7x slower**) | ~16,400 KiB (**48.8x larger**) | Unverified |
+| Wasmtime 29 `Cranelift` (Unverified Opt JIT) | 186.4 MB/s | 1,661.8 µs (**18.0x slower**) | ~16,400 KiB (**48.8x larger**) | Unverified |
 
 ### Workload Execution: Retired User x86-64 Instructions (`instructions:u`) & Pinned Median Cycles
 
 | Workload (Verified Output) | VerifiedWasm Stage 2 (Interp) | **VerifiedWasm Stage 3 (Proved x86-64 JIT)** | `wasmi` 0.40 | Wasmtime `Winch` | Wasmtime `Cranelift` |
 |----------------------------|------------------------------:|---------------------------------------------:|-------------:|-----------------:|---------------------:|
-| `fib_iter(500)` (`315178285`) | 845,991 insns / 179,274 cyc | **76,863 insns / 49,802 cyc** | 68,128 insns / 20,747 cyc | 15,871 insns / 3,246 cyc | 7,352 insns / 1,285 cyc |
-| `fib_rec(16)` (`987`) | 3,654,026 insns / 918,099 cyc | **360,472 insns / 171,134 cyc** (**2.5x faster than `wasmi`**) | 1,132,166 insns / 423,372 cyc | 169,529 insns / 33,096 cyc | 142,389 insns / 24,734 cyc |
-| `adler32(4 KiB)` (`0x1ca9f86a`) | 10,400,742 insns / 2,561,260 cyc | **976,297 insns / 599,307 cyc** (**1.2x faster than `wasmi`**) | 1,098,457 insns / 714,359 cyc | 192,892 insns / 55,481 cyc | 98,669 insns / 55,453 cyc |
-| `blake2s_256(512 B)` (`0x76f3cdfc`) | 11,363,166 insns / 2,884,797 cyc | **1,041,110 insns / 617,409 cyc** (**1.72x fewer insns than `wasmi`**) | 1,790,208 insns / 707,856 cyc | 205,008 insns / 43,243 cyc | 128,330 insns / 27,611 cyc |
+| `fib_iter(500)` (`315178285`) | 846,550 insns / 182,058 cyc | **77,468 insns / 50,125 cyc** | 68,128 insns / 27,676 cyc | 15,871 insns / 3,283 cyc | 7,352 insns / 1,304 cyc |
+| `fib_rec(16)` (`987`) | 3,654,579 insns / 927,950 cyc | **361,071 insns / 170,496 cyc** (**1.95x faster / 3.14x fewer insns than `wasmi`**) | 1,132,166 insns / 331,964 cyc | 169,529 insns / 33,559 cyc | 142,389 insns / 24,919 cyc |
+| `adler32(4 KiB)` (`0x1ca9f86a`) | 10,293,197 insns / 2,185,802 cyc | **976,966 insns / 600,251 cyc** (**1.10x faster / 1.12x fewer insns than `wasmi`**) | 1,098,457 insns / 660,431 cyc | 192,892 insns / 55,786 cyc | 98,669 insns / 55,768 cyc |
+| `blake2s_256(512 B)` (`0x76f3cdfc`) | 11,255,653 insns / 2,982,042 cyc | **1,041,854 insns / 621,886 cyc** (**1.12x faster / 1.72x fewer insns than `wasmi`**) | 1,790,208 insns / 695,267 cyc | 205,008 insns / 43,391 cyc | 128,330 insns / 27,759 cyc |
 
-*(Stage 3 Proved x86-64 JIT executes with naive single-pass memory-backed virtual operand stack and per-instruction fuel decrements; closing the ~4–5x execution gap to Wasmtime `Winch` via top-of-stack register caching, basic-block fuel coalescing, and 4GiB zero-branch guard-page SFI is the exact mandate of the 12 open Stage 4 Speed Ratchets!)*
+*(Stage 3 Proved x86-64 JIT executes with a naive single-pass memory-backed virtual operand stack and per-instruction fuel decrements; closing the ~4–5x execution gap to Wasmtime `Winch` via top-of-stack register caching, basic-block fuel coalescing, and 4 GiB zero-branch guard-page SFI is the exact mandate of the 12 open Stage 4 Speed Ratchets.)*
 
 ---
 
 ## 5. Prior Art Citation
 
-- **CMU `vWasm` (Bosamiya, Lim, Parno, ACM CCS 2022, `secure-foundations/vWasm`):** Proves SFI sandboxing in F* over an abstract assembly AST, relying on unverified external `wabt` (`wasm2wat`/parser) and `nasm` (assembler), without proving W3C WebAssembly functional semantic equivalence or deterministic fuel metering. **VerifiedWasm** (`verifiedwasm.org`) keeps its package/library names distinct (`verified-wasm` / `libverified_wasm.so`) and verifies the end-to-end binary decoder, polymorphic W3C validator, deterministic fuel-metered semantics, and x86-64 machine-code encoding (`x86-model`) in Rattle + AnTT.
+- **CMU `vWasm` (Bosamiya, Lim, Parno, ACM CCS 2022, `secure-foundations/vWasm`):** Proves SFI sandboxing in F* over an abstract assembly AST, relying on unverified external `wabt` (`wasm2wat`/parser) and `nasm` (assembler), without proving W3C WebAssembly functional semantic equivalence or deterministic fuel metering. **VerifiedWasm** (`verifiedwasm.org`) keeps its package/library names distinct (`verified-wasm` / `libverified_wasm.so`) and verifies the end-to-end binary decoder, polymorphic W3C validator, deterministic fuel-metered semantics, and x86-64 machine-code encoding & per-opcode `X86.Insn.Instr.dispatch` transitions (`x86-model`) in Rattle + AnTT.

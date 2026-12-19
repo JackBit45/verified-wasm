@@ -6,16 +6,28 @@
 --   5. End-to-End Composition of Theorem 1 (`Theorem1_SandboxContainment`) & Theorem 2 (`Theorem2_SemanticEquivalence`)
 
 from VerifiedWasmJitProofs.X86EncoderProofs use
-    LowGpr, as_bytes, decode_mov64, decode_pop64, decode_push64, decode_ret, universal_decode, x86_mov64,
-    x86_pop64, x86_push64, x86_ret
+    LowGpr, as_bytes, decode_add32, decode_add64, decode_mov64, decode_pop64, decode_push64,
+    decode_ret, decode_sub32, decode_sub64, universal_decode,
+    x86_alu32, x86_alu64, x86_mov64, x86_pop64, x86_push64, x86_ret
+from VerifiedWasmSockets.Sockets use
+    Stage1Leb128Socket, Stage2Alu32Socket, Stage2Float32Socket, Stage3RegAlu32Socket,
+    Stage3RegAlu64Socket, Stage3SfiAddrSocket
 from VerifiedWasmSpec.Semantics use
-    Result, Store, Trap, WasmVal, eval_i32_binop, run_metered, wasm_sdiv, wasm_srem
-from VerifiedWasmSpec.Syntax use I32BinOp, U32, U64, WasmModule
-from VerifiedWasmSpec.Validation use validate_module
+    Result, Store, Trap, WasmVal, eval_f32_binop, eval_i32_binop, eval_i64_binop, run_metered,
+    wasm_sdiv, wasm_srem
+from VerifiedWasmSpec.Syntax use FloatBinOp, I32BinOp, I64BinOp, U32, U64, WasmModule
+from VerifiedWasmSpec.Validation use decode_uleb32, validate_module
 from VerifiedWasmSpec.X86JitSpec use
     AccessContained, AllAccessesContained, EncodesX86Seq, JitMachineRun, MemoryAccess, RegTable,
     SandboxRegions, SysVCalleeSavedPreserved, Theorem1_SandboxContainment,
-    Theorem2_SemanticEquivalence, ValidSandbox, sfi_ea64
+    Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches, sfi_ea64
+from X86.Config.Config use CpuModel
+from X86.Insn.Instr use dispatch
+from X86.Machine.Prog use Prog
+from X86.Proofs.Encode.Address use zext_self
+use X86.Proofs.Unfold
+from X86.State.Regs use Regs
+from X86.Syntax.General use AluOp
 use X86.Base.Bits
 from X86.Base.Bits use Byte
 from X86.Base.Table use get, set
@@ -226,3 +238,119 @@ prove_jit_theorems_1_and_2 sb m func_idx fuel args init_store bytes instrs run
       exact_globals_eq = ap (λ o. o.store.globals) eq_out;
       exact_fuel_eq = ap (λ o. o.rem_fuel) eq_out;
     })
+
+
+-- ## 6. Concrete `x86-model` Instruction Execution (`X86.Insn.Instr.dispatch`) & Socket Inhabitants
+
+pub x86_i64_add_dispatch :
+    X86Dispatches (x86_alu64 AluOp.add Gpr.rax Gpr.rcx) (3 # 64)
+      (λ r t. Result.ok (get t.gpr Gpr.rax) ≡ eval_i64_binop I64BinOp.add (get r.gpr Gpr.rax) (get r.gpr Gpr.rcx))
+unfolding Unfold.all eval_i64_binop
+x86_i64_add_dispatch _ r =
+    (_, refl, ap Result.ok (λ i. zext_self 64 (zext_self 64 (get r.gpr Gpr.rax) i + zext_self 64 (get r.gpr Gpr.rcx) i) i))
+
+pub x86_i64_sub_dispatch :
+    X86Dispatches (x86_alu64 AluOp.sub Gpr.rax Gpr.rcx) (3 # 64)
+      (λ r t. Result.ok (get t.gpr Gpr.rax) ≡ eval_i64_binop I64BinOp.sub (get r.gpr Gpr.rax) (get r.gpr Gpr.rcx))
+unfolding Unfold.all eval_i64_binop
+x86_i64_sub_dispatch _ r =
+    (_, refl, ap Result.ok (λ i. zext_self 64 (zext_self 64 (get r.gpr Gpr.rax) i - zext_self 64 (get r.gpr Gpr.rcx) i) i))
+
+pub x86_i32_add_dispatch_zext :
+    X86Dispatches (x86_alu32 AluOp.add Gpr.rax Gpr.rcx) (2 # 64)
+      (λ r t.
+        (out32 : U32)
+        × (eval_i32_binop I32BinOp.add (Bits.zext 32 (get r.gpr Gpr.rax)) (Bits.zext 32 (get r.gpr Gpr.rcx)) ≡ Result.ok out32)
+        × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32))
+unfolding Unfold.all eval_i32_binop
+x86_i32_add_dispatch_zext _ r =
+    (_, refl, (Bits.zext 32 (get r.gpr Gpr.rax) + Bits.zext 32 (get r.gpr Gpr.rcx), refl, refl))
+
+pub x86_i32_sub_dispatch_zext :
+    X86Dispatches (x86_alu32 AluOp.sub Gpr.rax Gpr.rcx) (2 # 64)
+      (λ r t.
+        (out32 : U32)
+        × (eval_i32_binop I32BinOp.sub (Bits.zext 32 (get r.gpr Gpr.rax)) (Bits.zext 32 (get r.gpr Gpr.rcx)) ≡ Result.ok out32)
+        × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32))
+unfolding Unfold.all eval_i32_binop
+x86_i32_sub_dispatch_zext _ r =
+    (_, refl, (Bits.zext 32 (get r.gpr Gpr.rax) - Bits.zext 32 (get r.gpr Gpr.rcx), refl, refl))
+
+pub x86_sfi_ea64_dispatch :
+    X86Dispatches (x86_alu64 AluOp.add Gpr.rax Gpr.rdx) (3 # 64)
+      (λ r t.
+        (base32 off32 : U32)
+        → get r.gpr Gpr.rax ≡ Bits.zext 64 base32
+        → get r.gpr Gpr.rdx ≡ Bits.zext 64 off32
+        → get t.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
+unfolding Unfold.all sfi_ea64
+x86_sfi_ea64_dispatch _ r =
+    (_, refl, λ base32 off32 ha hd.
+      (λ i. zext_self 64 (zext_self 64 (get r.gpr Gpr.rax) i + zext_self 64 (get r.gpr Gpr.rdx) i) i)
+      ∙ ap (λ x. x + get r.gpr Gpr.rdx) ha
+      ∙ ap (λ y. Bits.zext 64 base32 + y) hd)
+
+pub x86_mov_rbx_rdi_dispatch :
+    (cpu : CpuModel) (r : Regs)
+    → (t : Regs)
+      × (dispatch (x86_mov64 Gpr.rbx Gpr.rdi) (record { cpu = cpu; start = r }) (record r { rip = r.rip + 3 # 64 }) ≡ Prog.ret (tt, t))
+      × (get t.gpr Gpr.rbx ≡ get r.gpr Gpr.rdi)
+      × (get t.gpr Gpr.rbp ≡ get r.gpr Gpr.rbp)
+      × (get t.gpr Gpr.rsp ≡ get r.gpr Gpr.rsp)
+unfolding Unfold.all
+x86_mov_rbx_rdi_dispatch _ r = (_, refl, λ i. zext_self 64 (zext_self 64 (get r.gpr Gpr.rdi) i) i, refl, refl)
+
+-- Machine-checked proofs that Stage 1, Stage 2, and Stage 3 Socket Contracts are inhabited (non-vacuous!):
+pub proved_socket_s1_uleb32 : Stage1Leb128Socket
+proved_socket_s1_uleb32 = record { decode = decode_uleb32; exact_uleb32 = λ _. refl }
+
+pub proved_socket_s2_i32_div_s : Stage2Alu32Socket I32BinOp.div_s
+proved_socket_s2_i32_div_s = record { eval = jit_lowered_i32_div_s; exact_w3c = jit_i32_div_s_equiv_stage2 }
+
+pub proved_socket_s2_f32_add : Stage2Float32Socket FloatBinOp.add
+proved_socket_s2_f32_add = record { eval = eval_f32_binop FloatBinOp.add; exact_ieee_canon_nan = λ _ _. refl }
+
+pub proved_socket_s3_i64_add : Stage3RegAlu64Socket I64BinOp.add
+proved_socket_s3_i64_add = record {
+  emitted_bytes = as_bytes [ 0x48, 0x01, 0xC8 ];
+  step_len = 3 # 64;
+  x86_instr = x86_alu64 AluOp.add Gpr.rax Gpr.rcx;
+  decodes_universally = encodes_single _ _ (universal_decode _ (decode_add64 LowGpr.rax LowGpr.rcx));
+  executes_on_x86_model = x86_i64_add_dispatch;
+}
+
+pub proved_socket_s3_i64_sub : Stage3RegAlu64Socket I64BinOp.sub
+proved_socket_s3_i64_sub = record {
+  emitted_bytes = as_bytes [ 0x48, 0x29, 0xC8 ];
+  step_len = 3 # 64;
+  x86_instr = x86_alu64 AluOp.sub Gpr.rax Gpr.rcx;
+  decodes_universally = encodes_single _ _ (universal_decode _ (decode_sub64 LowGpr.rax LowGpr.rcx));
+  executes_on_x86_model = x86_i64_sub_dispatch;
+}
+
+pub proved_socket_s3_i32_add : Stage3RegAlu32Socket I32BinOp.add
+proved_socket_s3_i32_add = record {
+  emitted_bytes = as_bytes [ 0x01, 0xC8 ];
+  step_len = 2 # 64;
+  x86_instr = x86_alu32 AluOp.add Gpr.rax Gpr.rcx;
+  decodes_universally = encodes_single _ _ (universal_decode _ (decode_add32 LowGpr.rax LowGpr.rcx));
+  executes_and_zero_extends_on_x86_model = x86_i32_add_dispatch_zext;
+}
+
+pub proved_socket_s3_i32_sub : Stage3RegAlu32Socket I32BinOp.sub
+proved_socket_s3_i32_sub = record {
+  emitted_bytes = as_bytes [ 0x29, 0xC8 ];
+  step_len = 2 # 64;
+  x86_instr = x86_alu32 AluOp.sub Gpr.rax Gpr.rcx;
+  decodes_universally = encodes_single _ _ (universal_decode _ (decode_sub32 LowGpr.rax LowGpr.rcx));
+  executes_and_zero_extends_on_x86_model = x86_i32_sub_dispatch_zext;
+}
+
+pub proved_socket_s3_sfi_ea64 : Stage3SfiAddrSocket
+proved_socket_s3_sfi_ea64 = record {
+  emitted_bytes = as_bytes [ 0x48, 0x01, 0xD0 ];
+  step_len = 3 # 64;
+  x86_instr = x86_alu64 AluOp.add Gpr.rax Gpr.rdx;
+  decodes_universally = encodes_single _ _ (universal_decode _ (decode_add64 LowGpr.rax LowGpr.rdx));
+  executes_sfi_ea64_on_x86_model = x86_sfi_ea64_dispatch;
+}

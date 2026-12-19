@@ -10,7 +10,7 @@
       "path": "lemmas/src/SfiBounds.antt",
       "author": "day0-core",
       "status": "proved_day0",
-      "exports": ["u32_zero_ext_sum_below_8gib", "sfi_4gib_guard_region_dichotomy", "lemma_guest_sfi_contained", "lemma_scratch_sfi_contained"]
+      "exports": ["u32_zero_ext_sum_below_8gib", "sfi_4gib_guard_window_bound", "lemma_guest_sfi_contained", "lemma_scratch_sfi_contained"]
     },
     {
       "id": "lemma-x86-frame",

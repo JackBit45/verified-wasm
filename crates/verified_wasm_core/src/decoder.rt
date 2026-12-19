@@ -199,7 +199,7 @@ pub fn decode_raw_module<'a>(bytes: &'a [u8], cfg: EngineConfig) -> Result<RawMo
                     }
                     let (r_cnt, mut cur2) = decode_u32_leb128(sec_bytes, cur)?;
                     if r_cnt > 1 {
-                        return Err(DecodeErr::TypeMismatch);
+                        return Err(DecodeErr::UnverifiedStubSocket(135));
                     }
                     let mut results = Vec::new();
                     let mut ri: u32 = 0;

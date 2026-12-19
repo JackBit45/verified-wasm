@@ -1,7 +1,7 @@
 //! VerifiedWasm Differential Conformance & `wasm-smith` 10,000-Module Fuzzing Oracle.
 //! Compares VerifiedWasm (Stage 2 Proved Interpreter, Stage 3 Proved x86-64 Baseline JIT,
 //! and Ship-of-Theseus Full 180-Socket Spine) directly against `wasmtime` across:
-//!   1. Official W3C `.wast` `spectest` suites (`verifier/spectest/*.wast`)
+//!   1. Official W3C `.wast` `spectest` suites (`verifier/spectest/*.wast`, including `i32`, `i64`, `f32`, `f64`, canonical NaN, `br_table`, `call_indirect`, multi-value)
 //!   2. `wasm-smith` generated valid Wasm modules (`--fuzz-count 10000`)
 //!   3. Salted runtime-synthesized withheld modules (defeating hardcoded lookup tables).
 
@@ -11,7 +11,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use verified_wasm::{Config, Engine, ExecMode, Instance, Module, Trap, Value};
-use wast::core::{WastArgCore, WastRetCore};
+use wast::core::{NanPattern, WastArgCore, WastRetCore};
 use wast::{Wast, WastArg, WastDirective, WastExecute, WastRet};
 
 #[derive(Serialize, Debug)]
@@ -62,28 +62,93 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
     h
 }
 
+#[derive(Debug, Clone, Copy)]
+enum ExpectedRet {
+    Void,
+    I32(i32),
+    I64(i64),
+    F32Exact(u32),
+    F32CanonNan,
+    F32ArithNan,
+    F64Exact(u64),
+    F64CanonNan,
+    F64ArithNan,
+}
+
+impl ExpectedRet {
+    fn matches(self, actual: Option<Value>) -> bool {
+        match (self, actual) {
+            (ExpectedRet::Void, None) => true,
+            (ExpectedRet::I32(e), Some(Value::I32(a))) => a == e,
+            (ExpectedRet::I64(e), Some(Value::I64(a))) => a == e,
+            (ExpectedRet::F32Exact(e), Some(Value::F32Bits(a))) => a == e,
+            (ExpectedRet::F32CanonNan, Some(Value::F32Bits(a))) => (a & 0x7FFF_FFFF) == 0x7FC0_0000,
+            (ExpectedRet::F32ArithNan, Some(Value::F32Bits(a))) => (a & 0x7FC0_0000) == 0x7FC0_0000,
+            (ExpectedRet::F64Exact(e), Some(Value::F64Bits(a))) => a == e,
+            (ExpectedRet::F64CanonNan, Some(Value::F64Bits(a))) => {
+                (a & 0x7FFF_FFFF_FFFF_FFFF) == 0x7FF8_0000_0000_0000
+            }
+            (ExpectedRet::F64ArithNan, Some(Value::F64Bits(a))) => {
+                (a & 0x7FF8_0000_0000_0000) == 0x7FF8_0000_0000_0000
+            }
+            _ => false,
+        }
+    }
+}
+
 fn parse_wast_args(args: &[WastArg<'_>]) -> Option<Vec<Value>> {
     let mut out = Vec::with_capacity(args.len());
     for a in args {
         match a {
             WastArg::Core(WastArgCore::I32(v)) => out.push(Value::I32(*v)),
             WastArg::Core(WastArgCore::I64(v)) => out.push(Value::I64(*v)),
+            WastArg::Core(WastArgCore::F32(f)) => out.push(Value::F32Bits(f.bits)),
+            WastArg::Core(WastArgCore::F64(f)) => out.push(Value::F64Bits(f.bits)),
             _ => return None,
         }
     }
     Some(out)
 }
 
-fn parse_wast_expected(rets: &[WastRet<'_>]) -> Option<Option<Value>> {
+fn parse_wast_expected(rets: &[WastRet<'_>]) -> Option<ExpectedRet> {
     if rets.is_empty() {
-        return Some(None);
+        return Some(ExpectedRet::Void);
     }
     if rets.len() > 1 {
         return None;
     }
     match &rets[0] {
-        WastRet::Core(WastRetCore::I32(v)) => Some(Some(Value::I32(*v))),
-        WastRet::Core(WastRetCore::I64(v)) => Some(Some(Value::I64(*v))),
+        WastRet::Core(WastRetCore::I32(v)) => Some(ExpectedRet::I32(*v)),
+        WastRet::Core(WastRetCore::I64(v)) => Some(ExpectedRet::I64(*v)),
+        WastRet::Core(WastRetCore::F32(pat)) => match pat {
+            NanPattern::CanonicalNan => Some(ExpectedRet::F32CanonNan),
+            NanPattern::ArithmeticNan => Some(ExpectedRet::F32ArithNan),
+            NanPattern::Value(f) => Some(ExpectedRet::F32Exact(f.bits)),
+        },
+        WastRet::Core(WastRetCore::F64(pat)) => match pat {
+            NanPattern::CanonicalNan => Some(ExpectedRet::F64CanonNan),
+            NanPattern::ArithmeticNan => Some(ExpectedRet::F64ArithNan),
+            NanPattern::Value(f) => Some(ExpectedRet::F64Exact(f.bits)),
+        },
+        _ => None,
+    }
+}
+
+fn to_wt_val(v: Value) -> wasmtime::Val {
+    match v {
+        Value::I32(x) => wasmtime::Val::I32(x),
+        Value::I64(x) => wasmtime::Val::I64(x),
+        Value::F32Bits(b) => wasmtime::Val::F32(b),
+        Value::F64Bits(b) => wasmtime::Val::F64(b),
+    }
+}
+
+fn from_wt_val(v: &wasmtime::Val) -> Option<Value> {
+    match v {
+        wasmtime::Val::I32(x) => Some(Value::I32(*x)),
+        wasmtime::Val::I64(x) => Some(Value::I64(*x)),
+        wasmtime::Val::F32(b) => Some(Value::F32Bits(*b)),
+        wasmtime::Val::F64(b) => Some(Value::F64Bits(*b)),
         _ => None,
     }
 }
@@ -144,21 +209,17 @@ fn run_wast_file(
                 let expected = parse_wast_expected(&results)
                     .ok_or_else(|| format!("unsupported result in {}", path.display()))?;
 
-                // Oracle check on Wasmtime
                 if let Some((ref mut wts, ref wti)) = cur_wt {
                     wts.set_fuel(5_000_000).unwrap();
                     let f = wti.get_func(&mut *wts, inv.name).ok_or("missing func in wasmtime")?;
-                    let wt_args: Vec<wasmtime::Val> = args
-                        .iter()
-                        .map(|v| match *v {
-                            Value::I32(x) => wasmtime::Val::I32(x),
-                            Value::I64(x) => wasmtime::Val::I64(x),
-                            _ => wasmtime::Val::I32(0),
-                        })
-                        .collect();
+                    let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
                     let mut wt_res = vec![wasmtime::Val::I32(0); results.len()];
                     f.call(&mut *wts, &wt_args, &mut wt_res)
                         .map_err(|e| format!("wasmtime trapped unexpectedly on {}: {e}", inv.name))?;
+                    let wt_val = wt_res.first().and_then(from_wt_val);
+                    if !expected.matches(wt_val) {
+                        return Err(format!("wasmtime disagreed with wast expectation on {}", inv.name));
+                    }
                 }
 
                 if cur_is_proved {
@@ -172,7 +233,7 @@ fn run_wast_file(
                         .unwrap()
                         .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::VerifiedJit)
                         .map_err(|e| e.to_string())?;
-                    if ri.trap.is_some() || ri.value != expected || ri != rj {
+                    if ri.trap.is_some() || !expected.matches(ri.value) || ri != rj {
                         report.mismatches += 1;
                         return Err(format!(
                             "Mismatch in {} invoke `{}`: expected={expected:?}, interp={ri:?}, jit={rj:?}",
@@ -187,7 +248,7 @@ fn run_wast_file(
                         .unwrap()
                         .call_metered(inv.name, &args, Some(5_000_000))
                         .map_err(|e| e.to_string())?;
-                    if rt.trap.is_some() || rt.value != expected || rt.executed_by_proved_core {
+                    if rt.trap.is_some() || !expected.matches(rt.value) || rt.executed_by_proved_core {
                         report.mismatches += 1;
                         return Err(format!(
                             "Theseus stub mismatch in {} invoke `{}`: expected={expected:?}, got={rt:?}",
@@ -243,7 +304,9 @@ fn run_wast_file(
             WastDirective::AssertInvalid { mut module, .. }
             | WastDirective::AssertMalformed { mut module, .. } => {
                 if let Ok(wasm) = module.encode() {
-                    if Module::validate(strict_eng, &wasm).is_ok() {
+                    if Module::validate(strict_eng, &wasm).is_ok()
+                        || Module::validate(theseus_eng, &wasm).is_ok()
+                    {
                         report.mismatches += 1;
                         return Err(format!(
                             "Invalid/malformed module accepted by VerifiedWasm in {}!",
@@ -383,7 +446,6 @@ fn run_wasm_smith_campaign(
             continue;
         };
         let wasm = m.to_bytes();
-        // Skip modules with start section (opcode section 8) so instantiation is pure
         if wasmparser::Parser::new(0).parse_all(&wasm).any(|p| {
             matches!(
                 p,
@@ -406,7 +468,6 @@ fn run_wasm_smith_campaign(
         generated += 1;
         report.fuzz_modules_tested += 1;
 
-        // Collect exported functions with <= 4 i32/i64 params and <= 1 i32/i64 result
         let mut callable_exports: Vec<(String, Vec<Value>, usize)> = Vec::new();
         for exp in wt_mod.exports() {
             if let wasmtime::ExternType::Func(ft) = exp.ty() {
@@ -481,26 +542,14 @@ fn run_wasm_smith_campaign(
                         }
                     }
 
-                    // Compare against Wasmtime whenever execution completed within fuel budget
                     if ri.trap != Some(Trap::OutOfFuel) {
                         wt_store.set_fuel(200_000).unwrap();
                         let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
-                        let wt_args: Vec<wasmtime::Val> = args
-                            .iter()
-                            .map(|v| match *v {
-                                Value::I32(x) => wasmtime::Val::I32(x),
-                                Value::I64(x) => wasmtime::Val::I64(x),
-                                _ => wasmtime::Val::I32(0),
-                            })
-                            .collect();
+                        let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
                         let mut wt_res = vec![wasmtime::Val::I32(0); *res_arity];
                         match wf.call(&mut wt_store, &wt_args, &mut wt_res) {
                             Ok(()) => {
-                                let exp_val = wt_res.first().map(|v| match v {
-                                    wasmtime::Val::I32(x) => Value::I32(*x),
-                                    wasmtime::Val::I64(x) => Value::I64(*x),
-                                    _ => Value::I32(0),
-                                });
+                                let exp_val = wt_res.first().and_then(from_wt_val);
                                 if ri.trap.is_some() || ri.value != exp_val {
                                     report.mismatches += 1;
                                     return Err(format!(

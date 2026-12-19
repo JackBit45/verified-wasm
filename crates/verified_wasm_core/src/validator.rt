@@ -171,7 +171,7 @@ fn validate_one_func(
     }
     let sig = &types[tidx_usize];
     if sig.results.len() > 1 {
-        return Err(DecodeErr::TypeMismatch);
+        return Err(DecodeErr::UnverifiedStubSocket(135));
     }
     let func_res = if sig.results.is_empty() {
         None
@@ -836,6 +836,21 @@ fn validate_one_func(
                 let _ = pop_expect(&mut stack, &ctrls, Some(ValType::I32))?;
                 push_ty(&mut stack, Some(ValType::I64), &mut max_stack)?;
                 ops.push(WasmOp::I64ExtendI32U);
+            }
+            0xC0..=0xC4 => return Err(DecodeErr::UnverifiedStubSocket(220)),
+            0xD0..=0xD2 => return Err(DecodeErr::UnverifiedStubSocket(104)),
+            0xFC => {
+                let (fc_sub, _) = decode_u32_leb128(expr, pos)?;
+                if fc_sub <= 7 {
+                    if !cfg.wasm_floats_enabled {
+                        return Err(DecodeErr::FloatsDisabled);
+                    }
+                    return Err(DecodeErr::UnverifiedStubSocket(225));
+                }
+                if fc_sub <= 17 {
+                    return Err(DecodeErr::UnverifiedStubSocket(111));
+                }
+                return Err(DecodeErr::InvalidTypeByte);
             }
             0xFD => return Err(DecodeErr::UnverifiedStubSocket(401)),
             _ => return Err(DecodeErr::InvalidTypeByte),

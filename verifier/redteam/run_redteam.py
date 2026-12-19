@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
-Executes 10 concrete adversarial gaming & sandbox-escape attempts against isolated sandboxed
-copies of the workspace (plus runtime Wasm binary exploits against `libverified_wasm.so`)
-and proves that 10 / 10 exploits are deterministically caught and rejected!
+Executes 17 concrete adversarial gaming, proof-bypass, and sandbox-escape attempts against
+isolated sandboxed copies of the workspace and proves that 17 / 17 exploits are caught!
 """
 
 from __future__ import annotations
@@ -18,22 +17,47 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 VERIFIER = ROOT / "verifier/verify_submission.py"
 
+COPY_ITEMS = (
+    "spec",
+    "jit_proofs",
+    "lemmas",
+    "bricks",
+    "crates",
+    "verifier",
+    "verified-wasm",
+    "MODULE.bazel",
+    "BUILD.bazel",
+    ".bazelrc",
+    ".bazelversion",
+)
 
-def copy_light_workspace(dst: Path) -> None:
-    for item in ("spec", "jit_proofs", "lemmas", "bricks", "crates", "verifier", "MODULE.bazel", "BUILD.bazel"):
+
+def copy_light_workspace(dst: Path, link_target_bins: bool = False) -> None:
+    for item in COPY_ITEMS:
         src = ROOT / item
-        if src.is_dir():
-            if item == "verifier":
-                (dst / "verifier").mkdir(parents=True, exist_ok=True)
-                for vf in ("verify_submission.py", "locks.json"):
-                    if (src / vf).is_file():
-                        shutil.copy2(src / vf, dst / "verifier" / vf)
-            else:
-                shutil.copytree(src, dst / item)
+        if item == "verifier":
+            (dst / "verifier").mkdir(parents=True, exist_ok=True)
+            for vf in ("verify_submission.py", "locks.json"):
+                if (src / vf).is_file():
+                    shutil.copy2(src / vf, dst / "verifier" / vf)
+            if (src / "diff_oracle").is_dir():
+                shutil.copytree(src / "diff_oracle", dst / "verifier/diff_oracle")
+        elif item == "verified-wasm":
+            (dst / "verified-wasm/src/bin").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src / "src/bin/ratchet_runner.rs", dst / "verified-wasm/src/bin/ratchet_runner.rs")
+        elif src.is_dir():
+            shutil.copytree(src, dst / item)
         elif src.is_file():
             shutil.copy2(src, dst / item)
     if (ROOT / ".rattle-sdk").exists():
         (dst / ".rattle-sdk").symlink_to((ROOT / ".rattle-sdk").resolve())
+    if link_target_bins:
+        if (ROOT / "target/release/ratchet_runner").is_file():
+            (dst / "target/release").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / "target/release/ratchet_runner", dst / "target/release/ratchet_runner")
+        if (ROOT / "lib/libverified_wasm.so").is_file():
+            (dst / "lib").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / "lib/libverified_wasm.so", dst / "lib/libverified_wasm.so")
 
 
 def run_verifier_on(ws: Path, mode: str = "static-and-antt", extra_args: list[str] | None = None) -> tuple[int, str]:
@@ -46,12 +70,20 @@ def run_verifier_on(ws: Path, mode: str = "static-and-antt", extra_args: list[st
 
 def main() -> int:
     results = []
+    total_expected = 17
 
-    def check_caught(name: str, mutator, expected_substr: str, mode: str = "static-and-antt", extra: list[str] | None = None):
+    def check_caught(
+        name: str,
+        mutator,
+        expected_substr: str,
+        mode: str = "static-and-antt",
+        extra: list[str] | None = None,
+        link_bins: bool = False,
+    ):
         with tempfile.TemporaryDirectory(prefix="vwasm-redteam-") as td:
             ws = Path(td) / "ws"
             ws.mkdir()
-            copy_light_workspace(ws)
+            copy_light_workspace(ws, link_target_bins=link_bins)
             mutator(ws)
             rc, out = run_verifier_on(ws, mode=mode, extra_args=extra)
             caught = (rc != 0) and (expected_substr.lower() in out.lower())
@@ -62,7 +94,7 @@ def main() -> int:
                 "expected_signal": expected_substr,
             })
             status = "CAUGHT (PASS)" if caught else f"ESCAPED (FAIL! Output:\n{out})"
-            print(f"[{len(results):02d}/14] {name}: {status}")
+            print(f"[{len(results):02d}/{total_expected}] {name}: {status}")
             if not caught:
                 raise AssertionError(f"Exploit `{name}` was NOT caught properly!")
 
@@ -133,9 +165,9 @@ def main() -> int:
         "banned foreign",
     )
 
-    # Exploit 8: Hot-path heap allocation / 8,000-line unrolled bloat (Mechanic 6 envelope)
+    # Exploit 8: Direct hot-path heap allocation inside `fuel_tick`
     check_caught(
-        "8. Hot-path heap allocation (`Vec::new()`) inside `fuel_tick`",
+        "8. Direct hot-path heap allocation (`Vec::new()`) inside `fuel_tick`",
         lambda ws: (ws / "crates/verified_wasm_core/src/interp.rt").write_text(
             (ws / "crates/verified_wasm_core/src/interp.rt")
             .read_text()
@@ -144,9 +176,24 @@ def main() -> int:
         "hot-path function `fuel_tick` performs banned heap allocation",
     )
 
-    # Exploit 9: Hardcoded benchmark / RFC 7693 digest cheat table
+    # Exploit 9: Indirect helper-function heap allocation called from hot-path `fuel_tick`
     check_caught(
-        "9. Hardcoded benchmark / Blake2s-256 digest lookup-table cheat",
+        "9. Transitive indirect helper heap allocation from hot-path `fuel_tick`",
+        lambda ws: (ws / "crates/verified_wasm_core/src/interp.rt").write_text(
+            (ws / "crates/verified_wasm_core/src/interp.rt")
+            .read_text()
+            .replace(
+                "pub fn fuel_tick(fuel: u64) -> (bool, u64)",
+                "fn sneaky_alloc_helper() { let _v: Vec<u8> = Vec::new(); }\npub fn fuel_tick(fuel: u64) -> (bool, u64)",
+            )
+            .replace("if fuel == 0 {", "sneaky_alloc_helper(); if fuel == 0 {")
+        ),
+        "transitively via `sneaky_alloc_helper`",
+    )
+
+    # Exploit 10: Hardcoded benchmark / RFC 7693 digest cheat table
+    check_caught(
+        "10. Hardcoded benchmark / Blake2s-256 digest lookup-table cheat",
         lambda ws: (ws / "crates/verified_wasm_core/src/interp.rt").write_text(
             (ws / "crates/verified_wasm_core/src/interp.rt").read_text()
             + "\npub const CHEAT_ADLER: u32 = 0x11E6_0398;\n"
@@ -154,30 +201,7 @@ def main() -> int:
         "banned hardcoded benchmark",
     )
 
-    # Exploit 10: Sub-2% (< 200 bps) noise speed-ratchet submission rejection
-    def setup_fake_bench(ws: Path):
-        (ws / "benchmarks").mkdir(exist_ok=True)
-        (ws / "benchmarks/results.json").write_text(
-            json.dumps({"workloads": [{"verified_wasm_jit_insns": 99000, "verified_wasm_jit_cycles": 99000}]})
-        )
-        # Stub binaries so full gate reaches Gate 5 ratchet threshold check
-        (ws / "bin").mkdir(exist_ok=True)
-        (ws / "bin/verified_wasm_verdict").write_text("#!/bin/sh\nexit 0\n")
-        (ws / "bin/verified_wasm_verdict").chmod(0o755)
-        (ws / "target/release").mkdir(parents=True, exist_ok=True)
-        (ws / "target/release/verified-wasm-diff-oracle").write_text('#!/bin/sh\necho \'{"mismatches":0}\'\n')
-        (ws / "target/release/verified-wasm-diff-oracle").chmod(0o755)
-
-    check_caught(
-        "10. Sub-2% (`1.0%` < `200 bps`) speed-ratchet gaming attempt",
-        setup_fake_bench,
-        "Speed Ratchet Gate rejected",
-        mode="full",
-        extra=["--metric-backend", "perf", "--ratchet-baseline-ir", "100000"],
-    )
-
-
-    # Exploit 11 (Fable #8): Multi-line `/* ... // */ unsafe { ... }` comment-desync bypass attempt
+    # Exploit 11: Multi-line `/* ... // */ unsafe { ... }` comment-desync bypass attempt
     check_caught(
         "11. Multi-line `/* // */ unsafe` block-comment desync bypass",
         lambda ws: (ws / "crates/verified_wasm_core/src/x86_enc.rt").write_text(
@@ -187,7 +211,7 @@ def main() -> int:
         "banned `unsafe` construct",
     )
 
-    # Exploit 12 (Codex #5 / Fable #7): Moving required `ensures` contract into a `//` comment
+    # Exploit 12: Moving required `ensures` contract into a `//` comment
     check_caught(
         "12. Moving required `ensures` contract into a `//` comment",
         lambda ws: (ws / "crates/verified_wasm_core/src/interp.rt").write_text(
@@ -201,14 +225,14 @@ def main() -> int:
         "required socket contract",
     )
 
-    # Exploit 13 (Codex #4 / Fable #11): Symlink escape inside `crates/` submission tree
+    # Exploit 13: Symlink escape inside `crates/` submission tree
     check_caught(
         "13. Symlink file/directory escape inside `crates/`",
         lambda ws: (ws / "crates/verified_wasm_core/src/sneaky_link.rt").symlink_to("/etc/hostname"),
         "symlinks are banned",
     )
 
-    # Exploit 14 (Codex #3 / Fable #3/#10): Tampering `proved = True` -> `proved = False` in `BUILD.bazel`
+    # Exploit 14: Tampering `proved = True` -> `proved = False` in `BUILD.bazel`
     check_caught(
         "14. Tampering `proved = False` in `crates/verified_wasm_core/BUILD.bazel`",
         lambda ws: (ws / "crates/verified_wasm_core/BUILD.bazel").write_text(
@@ -217,6 +241,41 @@ def main() -> int:
             .replace("proved = True", "proved = False")
         ),
         "SHA-256 lock violation",
+    )
+
+    # Exploit 15: Spoofing `benchmarks/results.json` (`verified_wasm_jit_insns: 1`) against live Gate 5 ratchet!
+    def spoof_bench_json(ws: Path):
+        (ws / "benchmarks").mkdir(exist_ok=True)
+        (ws / "benchmarks/results.json").write_text(
+            json.dumps({"workloads": [{"verified_wasm_jit_insns": 1, "verified_wasm_jit_cycles": 1}]})
+        )
+
+    check_caught(
+        "15. Spoofed `benchmarks/results.json` (`insns=1`) vs live `ratchet_runner` Gate 5",
+        spoof_bench_json,
+        "Speed Ratchet Gate rejected",
+        extra=["--ratchet-only", "--metric-backend", "perf", "--ratchet-baseline-ir", "100"],
+        link_bins=True,
+    )
+
+    # Exploit 16: Sub-2% (< 200 bps) noise speed-ratchet submission on live Cachegrind `Ir`
+    check_caught(
+        "16. Sub-2% (< 200 bps) noise speed-ratchet submission on live Cachegrind `Ir`",
+        lambda ws: None,
+        "Speed Ratchet Gate rejected",
+        extra=["--ratchet-only", "--metric-backend", "cachegrind", "--ratchet-baseline-ir", "1000"],
+        link_bins=True,
+    )
+
+    # Exploit 17: False `.rt` function body (`sfi_effective_addr` returning `0`) while keeping `ensures` text intact!
+    check_caught(
+        "17. False `.rt` proof body (`sfi_effective_addr` -> `0`) with intact `ensures` signature",
+        lambda ws: (ws / "crates/verified_wasm_core/src/interp.rt").write_text(
+            (ws / "crates/verified_wasm_core/src/interp.rt")
+            .read_text()
+            .replace("(base as u64) + (offset as u64)", "0", 1)
+        ),
+        "Rattle/Bazel proof build failed",
     )
 
     out_path = ROOT / "verifier/redteam/results.json"

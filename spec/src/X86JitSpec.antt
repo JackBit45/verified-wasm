@@ -1,7 +1,5 @@
 -- x86-64 Baseline JIT Correctness & SFI Sandbox Containment Specification
--- Anchored directly to `Anthropic's Rattle x86-model` (`X86`):
---   * Theorem 1 — Sandbox Containment (SFI + W^X + System V AMD64 Callee-Saved & RSP Preservation + Clean Termination)
---   * Theorem 2 — Semantic Equivalence (x86-64 Machine Execution ≡ Stage 2 W3C Reference Semantics `run_metered`)
+-- Anchored directly to Anthropic Rattle `x86-model` (`X86.Decode.Decoder.decode` & `X86.Insn.Instr.dispatch`).
 use X86.Base.Bits
 from X86.Base.Bits use Byte
 from X86.Base.Prelude use compareNat, ◌<ᵇ◌, ◌≤ᵇ◌
@@ -10,12 +8,14 @@ from X86.Config.Config use CpuModel
 from X86.Decode.Decoder use decode
 from X86.Decode.Head use Dialect
 from X86.Init use
-    Bool, List, Nat, [], addBits, addNat, false, some, true, if◌then◌else◌, ◌&&◌, ◌++◌, ◌+◌, ◌<◌, ◌^◌,
-    ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+    Bool, List, Nat, [], addBits, addNat, false, some, true, if◌then◌else◌, ◌&&◌, ◌++◌, ◌+◌, ◌<◌,
+    ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from X86.Insn.Instr use dispatch
+from X86.Machine.Prog use Prog
 from X86.Proofs.Basics use by_cases
 from X86.Proofs.Encode.Feed use Parser-feed
 from X86.State.Mode use Mode
-from X86.State.Regs use Gpr
+from X86.State.Regs use Gpr, Regs
 use X86.Std.BitVec
 from X86.Syntax.Instr use Instr as X86Instr
 from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered
@@ -42,54 +42,35 @@ pub record ValidSandbox (sb : SandboxRegions) : Type 0 where
   pub code_canonical : sb.code_base + sb.code_len < 2 ^ 47
   pub mem_canonical : sb.mem_base + sb.mem_cap < 2 ^ 47
   pub scratch_canonical : sb.scratch_base + sb.scratch_cap < 2 ^ 47
-  pub code_mem_disjoint :
-      (sb.code_base + sb.code_len ≤ sb.mem_base) ⊎ (sb.mem_base + sb.mem_cap ≤ sb.code_base)
-  pub code_scratch_disjoint :
-      (sb.code_base + sb.code_len ≤ sb.scratch_base) ⊎ (sb.scratch_base + sb.scratch_cap ≤ sb.code_base)
-  pub mem_scratch_disjoint :
-      (sb.mem_base + sb.mem_cap ≤ sb.scratch_base) ⊎ (sb.scratch_base + sb.scratch_cap ≤ sb.mem_base)
+  pub code_mem_disjoint : (sb.code_base + sb.code_len ≤ sb.mem_base) ⊎ (sb.mem_base + sb.mem_cap ≤ sb.code_base)
+  pub code_scratch_disjoint : (sb.code_base + sb.code_len ≤ sb.scratch_base) ⊎ (sb.scratch_base + sb.scratch_cap ≤ sb.code_base)
+  pub mem_scratch_disjoint : (sb.mem_base + sb.mem_cap ≤ sb.scratch_base) ⊎ (sb.scratch_base + sb.scratch_cap ≤ sb.mem_base)
 unfoldable pub sandbox_permission : SandboxRegions → (addr : Nat) → MemPerm
 sandbox_permission sb addr =
     if (sb.code_base ≤ᵇ addr) && (addr <ᵇ sb.code_base + sb.code_len) then MemPerm.read_exec
     else if (sb.mem_base ≤ᵇ addr) && (addr <ᵇ sb.mem_base + sb.mem_cap) then MemPerm.read_write
     else if (sb.scratch_base ≤ᵇ addr) && (addr <ᵇ sb.scratch_base + sb.scratch_cap) then MemPerm.read_write
     else MemPerm.unmapped
--- Strict W^X Theorem: NO address in the JIT sandbox is simultaneously writable and executable!
 pub wx_never_writable_and_executable :
     (sb : SandboxRegions) (addr : Nat)
     → (can_write_perm (sandbox_permission sb addr) && can_exec_perm (sandbox_permission sb addr)) ≡ false
 unfolding sandbox_permission can_write_perm can_exec_perm
 wx_never_writable_and_executable sb addr =
-    by_cases ((sb.code_base ≤ᵇ addr) && (addr <ᵇ sb.code_base + sb.code_len))
-      (λ hc. rw hc)
-      (λ hc. rw hc (
-        by_cases ((sb.mem_base ≤ᵇ addr) && (addr <ᵇ sb.mem_base + sb.mem_cap))
-          (λ hm. rw hm)
-          (λ hm. rw hm (
-            by_cases ((sb.scratch_base ≤ᵇ addr) && (addr <ᵇ sb.scratch_base + sb.scratch_cap))
-              (λ hs. rw hs) (λ hs. rw hs)))))
-
--- ## SFI 64-Bit Zero-Extended Address Lowering Soundness
+    by_cases ((sb.code_base ≤ᵇ addr) && (addr <ᵇ sb.code_base + sb.code_len)) (λ hc. rw hc)
+      (λ hc. rw hc (by_cases ((sb.mem_base ≤ᵇ addr) && (addr <ᵇ sb.mem_base + sb.mem_cap)) (λ hm. rw hm)
+        (λ hm. rw hm (by_cases ((sb.scratch_base ≤ᵇ addr) && (addr <ᵇ sb.scratch_base + sb.scratch_cap)) (λ hs. rw hs) (λ hs. rw hs)))))
 unfoldable pub sfi_ea64 : (base32 offset32 : U32) → U64
 sfi_ea64 base32 offset32 = Bits.zext 64 base32 + Bits.zext 64 offset32
-pub sfi_no_u32_wraparound :
-    (base32 offset32 : U32)
-    → Bits.toNat (sfi_ea64 base32 offset32) ≡ Bits.toNat base32 + Bits.toNat offset32
+pub sfi_no_u32_wraparound : (base32 offset32 : U32) → Bits.toNat (sfi_ea64 base32 offset32) ≡ Bits.toNat base32 + Bits.toNat offset32
 unfolding sfi_ea64 Bits.zext BitVec.setWidth BitVec.add
 sfi_no_u32_wraparound base32 offset32 =
-    let hb = BitVec.toNat_lt base32 in
-    let ho = BitVec.toNat_lt offset32 in
-    simp BitVec.toNat_ofNat omega
+    let hb = BitVec.toNat_lt base32 in let ho = BitVec.toNat_lt offset32 in simp BitVec.toNat_ofNat omega
 pub sfi_bounds_guard_sound :
     (sb : SandboxRegions) (valid : ValidSandbox sb) (base32 offset32 : U32) (width k : Nat)
-    → Bits.toNat (sfi_ea64 base32 offset32) + width ≤ sb.mem_len
-    → k < width
+    → Bits.toNat (sfi_ea64 base32 offset32) + width ≤ sb.mem_len → k < width
     → (sb.mem_base ≤ sb.mem_base + Bits.toNat (sfi_ea64 base32 offset32) + k)
       × (sb.mem_base + Bits.toNat (sfi_ea64 base32 offset32) + k < sb.mem_base + sb.mem_cap)
-sfi_bounds_guard_sound sb valid _ _ _ _ guard_ok k_lt =
-    (omega, omega only (valid.mem_bounded, guard_ok, k_lt))
-
--- ## System V AMD64 ABI Register Preservation & `x86-model` Universal Instruction Decoding
+sfi_bounds_guard_sound sb valid _ _ _ _ guard_ok k_lt = (omega, omega only (valid.mem_bounded, guard_ok, k_lt))
 abbrev pub RegTable : Type 0
 RegTable = Table Gpr U64
 pub record SysVCalleeSavedPreserved (before after : RegTable) : Type 0 where
@@ -101,22 +82,18 @@ pub record SysVCalleeSavedPreserved (before after : RegTable) : Type 0 where
   pub r15_eq : get after Gpr.r15 ≡ get before Gpr.r15
   pub rsp_eq : get after Gpr.rsp ≡ get before Gpr.rsp
 abbrev pub x86_64_user_dialect : CpuModel → (has_apx : Bool) → Dialect
-x86_64_user_dialect cpu has_apx = record {
-  cpu = cpu;
-  mode = Mode.long64;
-  apxEnabled = has_apx;
-  allSegments = false;
-}
+x86_64_user_dialect cpu has_apx = record { cpu = cpu; mode = Mode.long64; apxEnabled = has_apx; allSegments = false }
 pub record DecodesX86 (cpu : CpuModel) (bytes : List Byte) (instruction : X86Instr) : Type 0 where
   pub out : (has_apx : Bool) → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) bytes ≡ some (instruction, [])
 abbrev pub EncodesX86Seq : List Byte → List X86Instr → Type 0
 EncodesX86Seq bytes [] = bytes ≡ []
 EncodesX86Seq bytes (ins ∷ rest) =
     (chunk : List Byte) × (tail : List Byte) × (bytes ≡ chunk ++ tail)
-    × ((cpu : CpuModel) → DecodesX86 cpu chunk ins)
-    × EncodesX86Seq tail rest
-
--- ## Theorems 1 & 2 (`Theorem1_SandboxContainment` & `Theorem2_SemanticEquivalence`)
+    × ((cpu : CpuModel) → DecodesX86 cpu chunk ins) × EncodesX86Seq tail rest
+abbrev pub X86Dispatches : X86Instr → U64 → (Regs → Regs → Type 0) → Type 0
+X86Dispatches ins step_bytes post =
+    (cpu : CpuModel) (r : Regs)
+    → (t : Regs) × (dispatch ins (record { cpu = cpu; start = r }) (record r { rip = r.rip + step_bytes }) ≡ Prog.ret (tt, t)) × post r t
 pub record MemoryAccess : Type 0 where
   pub addr : Nat
   pub width : Nat
@@ -134,23 +111,13 @@ pub record JitMachineRun : Type 0 where
   pub accesses : List MemoryAccess
   pub outcome : ExecOutcome
   pub clean_exit : Bool
-pub record Theorem1_SandboxContainment
-    (sb : SandboxRegions)
-    (emitted_bytes : List Byte)
-    (x86_instrs : List X86Instr)
-    (run : JitMachineRun) : Type 0 where
+pub record Theorem1_SandboxContainment (sb : SandboxRegions) (emitted_bytes : List Byte) (x86_instrs : List X86Instr) (run : JitMachineRun) : Type 0 where
   pub valid_sandbox : ValidSandbox sb
   pub decodes_on_x86_model : EncodesX86Seq emitted_bytes x86_instrs
   pub sfi_memory_contained : AllAccessesContained sb run.accesses
   pub abi_callee_saved_and_rsp : SysVCalleeSavedPreserved run.init_regs run.final_regs
   pub clean_termination : run.clean_exit ≡ true
-pub record Theorem2_SemanticEquivalence
-    (m : WasmModule)
-    (func_idx : Nat)
-    (fuel : Nat)
-    (args : List WasmVal)
-    (init_store : Store)
-    (run : JitMachineRun) : Type 0 where
+pub record Theorem2_SemanticEquivalence (m : WasmModule) (func_idx fuel : Nat) (args : List WasmVal) (init_store : Store) (run : JitMachineRun) : Type 0 where
   pub module_validated : validate_module m ≡ true
   pub exact_result_eq : run.outcome.result ≡ (run_metered fuel m func_idx args init_store).result
   pub exact_memory_eq : run.outcome.store.mem ≡ (run_metered fuel m func_idx args init_store).store.mem

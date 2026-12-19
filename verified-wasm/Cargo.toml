@@ -25,3 +25,7 @@ path = "src/bin/gen_corpus.rs"
 name = "bench_compare"
 path = "src/bin/bench_compare.rs"
 required-features = ["bench-engines"]
+
+[[bin]]
+name = "ratchet_runner"
+path = "src/bin/ratchet_runner.rs"

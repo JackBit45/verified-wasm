@@ -13,15 +13,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       git \
+      libc6-dbg \
       python3 \
       valgrind \
+    && curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /usr/local/bin/bazel \
+    && chmod 0755 /usr/local/bin/bazel \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Rust toolchain (for W3C `.wast` + 10,000-module `wasm-smith` differential oracle vs `wasmtime`)
+# Install Rust toolchain (for W3C `.wast` + 10,000-module `wasm-smith` differential oracle & `ratchet_runner`)
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.85.0 --profile minimal
 
 # Stage prebuilt Rattle + AnTT + x86-model SDK under /opt/rattle (read-only)
-# Build via: `./scripts/stage_ci_image.sh` or supply `RATTLE_IMAGE_TAR` in GitHub Actions cache.
 WORKDIR /workspace
 ENTRYPOINT ["python3", "/workspace/verifier/verify_submission.py"]
 CMD ["--mode", "full", "--metric-backend", "cachegrind", "--fuzz-count", "10000"]

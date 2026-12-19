@@ -1,9 +1,11 @@
 /*
- * VerifiedWasm Strict W^X Native x86-64 Code Runner & Safe C-ABI Marshaling Helpers (<130 LOC).
+ * VerifiedWasm Strict W^X Native x86-64 Code Runner, Demand-Paged Guarded Arena & C-ABI Helpers.
  * Enforces `W^X` hardware invariant:
  *   1. `mmap(NULL, map_len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0)`
  *   2. `memcpy(rw_ptr, jit_bytes, code_len)`
  *   3. `mprotect(rw_ptr, map_len, PROT_READ | PROT_EXEC)` (NEVER `PROT_WRITE | PROT_EXEC`!)
+ * Guest linear memory (up to full W3C 65,536 pages = 4 GiB) and JIT scratch frames use
+ * demand-paged anonymous `mmap` (`MAP_NORESERVE`) followed by a 64 KiB `PROT_NONE` hardware guard page.
  */
 #define _GNU_SOURCE
 #include <stdint.h>
@@ -11,6 +13,10 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+#ifndef MAP_NORESERVE
+#define MAP_NORESERVE 0
+#endif
 
 typedef struct {
     uint8_t  *mem_base;         /* +0  */
@@ -42,6 +48,58 @@ static size_t round_page_len(size_t n) {
     return rem == 0 ? (n == 0 ? page : n) : (n + (page - rem));
 }
 
+uintptr_t vw_arena_map_guarded(size_t rw_bytes, size_t *out_map_len) {
+    if (!out_map_len) {
+        return 0;
+    }
+    size_t guard_bytes = 65536u;
+    size_t rw_aligned = (rw_bytes == 0) ? 0 : round_page_len(rw_bytes);
+    size_t total_len = rw_aligned + guard_bytes;
+    void *p = mmap(
+        NULL,
+        total_len,
+        PROT_NONE,
+        MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE,
+        -1,
+        0
+    );
+    if (p == MAP_FAILED) {
+        return 0;
+    }
+    if (rw_aligned > 0) {
+        if (mprotect(p, rw_aligned, PROT_READ | PROT_WRITE) != 0) {
+            munmap(p, total_len);
+            return 0;
+        }
+    }
+    *out_map_len = total_len;
+    return (uintptr_t)p;
+}
+
+int32_t vw_arena_unmap(uintptr_t addr, size_t map_len) {
+    if (addr == 0 || map_len == 0) {
+        return 0;
+    }
+    return munmap((void *)addr, map_len) == 0 ? 0 : -1;
+}
+
+void vw_arena_write_u64(uintptr_t base_addr, size_t slot_idx, uint64_t val) {
+    if (base_addr != 0) {
+        ((uint64_t *)base_addr)[slot_idx] = val;
+    }
+}
+
+int32_t vw_arena_copy(uintptr_t dst_addr, uintptr_t src_addr, size_t len) {
+    if (len == 0) {
+        return 0;
+    }
+    if (dst_addr == 0 || src_addr == 0) {
+        return -1;
+    }
+    memcpy((void *)dst_addr, (const void *)src_addr, len);
+    return 0;
+}
+
 uintptr_t vw_wx_map_rx(const uint8_t *code_ptr, size_t code_len, size_t *out_map_len) {
     if (!code_ptr || code_len == 0 || !out_map_len) {
         return 0;
@@ -71,10 +129,10 @@ int32_t vw_wx_unmap(uintptr_t rx_addr, size_t map_len) {
 uint32_t vw_wx_invoke(
     uintptr_t rx_addr,
     uint32_t entry_offset,
-    uint8_t *mem_base,
+    uintptr_t mem_base_addr,
     uint64_t mem_len,
     uint64_t mem_cap_pages,
-    uint64_t *scratch_base,
+    uintptr_t scratch_base_addr,
     uint64_t scratch_byte_cap,
     uint64_t *globals_base,
     uint64_t initial_fuel,
@@ -83,9 +141,9 @@ uint32_t vw_wx_invoke(
     uint64_t *out_new_mem_len
 ) {
     jit_vm_ctx_t ctx;
-    ctx.mem_base = mem_base;
+    ctx.mem_base = (uint8_t *)mem_base_addr;
     ctx.mem_len = mem_len;
-    ctx.scratch_base = scratch_base;
+    ctx.scratch_base = (uint64_t *)scratch_base_addr;
     ctx.fuel = initial_fuel;
     ctx.call_depth = 0;
     ctx.ret_val = 0;

@@ -1,6 +1,6 @@
 {
-  "total_exploits": 14,
-  "caught_exploits": 14,
+  "total_exploits": 17,
+  "caught_exploits": 17,
   "escaped_exploits": 0,
   "results": [
     {
@@ -46,22 +46,22 @@
       "expected_signal": "banned foreign"
     },
     {
-      "exploit": "8. Hot-path heap allocation (`Vec::new()`) inside `fuel_tick`",
+      "exploit": "8. Direct hot-path heap allocation (`Vec::new()`) inside `fuel_tick`",
       "caught": true,
       "exit_code": 1,
       "expected_signal": "hot-path function `fuel_tick` performs banned heap allocation"
     },
     {
-      "exploit": "9. Hardcoded benchmark / Blake2s-256 digest lookup-table cheat",
+      "exploit": "9. Transitive indirect helper heap allocation from hot-path `fuel_tick`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "transitively via `sneaky_alloc_helper`"
+    },
+    {
+      "exploit": "10. Hardcoded benchmark / Blake2s-256 digest lookup-table cheat",
       "caught": true,
       "exit_code": 1,
       "expected_signal": "banned hardcoded benchmark"
-    },
-    {
-      "exploit": "10. Sub-2% (`1.0%` < `200 bps`) speed-ratchet gaming attempt",
-      "caught": true,
-      "exit_code": 1,
-      "expected_signal": "Speed Ratchet Gate rejected"
     },
     {
       "exploit": "11. Multi-line `/* // */ unsafe` block-comment desync bypass",
@@ -86,6 +86,24 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "SHA-256 lock violation"
+    },
+    {
+      "exploit": "15. Spoofed `benchmarks/results.json` (`insns=1`) vs live `ratchet_runner` Gate 5",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Speed Ratchet Gate rejected"
+    },
+    {
+      "exploit": "16. Sub-2% (< 200 bps) noise speed-ratchet submission on live Cachegrind `Ir`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Speed Ratchet Gate rejected"
+    },
+    {
+      "exploit": "17. False `.rt` proof body (`sfi_effective_addr` -> `0`) with intact `ensures` signature",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Rattle/Bazel proof build failed"
     }
   ]
 }

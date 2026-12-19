@@ -1,7 +1,7 @@
 -- VerifiedWasm Core Contracts tying Rattle `.rt` functions directly to
 -- `VerifiedWasmSpec`, `VerifiedWasmJitProofs`, `VerifiedWasmLemmas`, and `X86` (`x86-model`).
 from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
-from VerifiedWasmJitProofs.LoweringProofs use epilogue_decodes_on_x86_model, prologue_decodes_on_x86_model
+from VerifiedWasmJitProofs.LoweringProofs use epilogue_decodes_on_x86_model, prologue_decodes_on_x86_model, proved_socket_s3_i32_add, proved_socket_s3_i64_add, proved_socket_s3_sfi_ea64
 from VerifiedWasmLemmas.FuelMonotone use loop_backedge_variant_decreases, two_step_fuel_decrease
 from VerifiedWasmLemmas.Leb128Bits use uleb_1byte_bound, uleb_5byte_u32_bound
 from VerifiedWasmLemmas.SfiBounds use lemma_guest_sfi_contained, lemma_scratch_sfi_contained, sfi_4gib_guard_window_bound, u32_zero_ext_sum_below_8gib

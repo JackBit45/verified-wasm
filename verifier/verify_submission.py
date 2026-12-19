@@ -5,17 +5,27 @@ Designed to run identically on standard GitHub Actions `ubuntu-24.04` CI runners
 hermetic Docker containers (`--network=none --read-only --cap-drop=ALL`), and bare-metal Linux x86-64.
 
 Enforces 5 mandatory gates + Spec-Bug Refutation Mode:
-  1. SHA-256 Cryptographic Locks on `spec/`, `bricks/sockets/`, `verifier/`, and `x86-model` (`model.lock`).
+  1. SHA-256 Cryptographic Locks on `spec/`, `bricks/sockets/`, `verifier/`, `ratchet_runner.rs`, and `x86-model` (`model.lock`).
   2. Static Anti-Gaming & Non-Functional Envelope Gate:
+     - Bans symlinks inside submission trees
      - Bans `axiom`, `sorry`, `admit`, proof holes `?`, `#[trusted]`, `#[unproved]`
      - Bans `\t--` AnTT tab-comment smuggling & Unicode BiDi/homoglyph characters
      - Bans `unsafe {`, `asm!`, `global_asm!`, `extern "C"` in `verified_wasm_core` / `verified_wasm_verdict`
      - Bans hardcoded benchmark/digest magic constants in `verified_wasm_core`
-     - Enforces Non-Functional CI Envelopes (`max_hot_path_allocs == 0`, `max_brick_loc <= 400`, `< 30s` AnTT check)
+     - Enforces Non-Functional CI Envelopes (`max_hot_path_allocs == 0` transitively across intra-crate helper calls,
+       `max_brick_loc <= 400`, `< 30s` incremental AnTT check)
      - Extracts 20% (`2,000 bps`) Shared AnTT Lemma upstream royalty attribution (`VerifiedWasmLemmas.*`).
-  3. Hermetic Rattle + Dual-Kernel AnTT (`antt-core --kernel both`) Proof Gate (`0` axioms, `0` holes).
-  4. Differential Conformance & Fuzzing Gate (W3C `.wast` `spectest` + `wasm-smith` + salted withheld corpus vs `wasmtime`).
-  5. Deterministic Speed Ratchet Gate (`>= 2%` / `200 bps` retired-instruction improvement via Cachegrind `Ir` on GitHub CI VMs or `perf_event_open` `instructions:u` on bare metal).
+  3. Hermetic Rattle + Dual-Kernel AnTT (`antt-core --kernel both`) Proof Gate:
+     - Checks `spec`, `sockets`, `jit_proofs`, `lemmas` in `antt-core --kernel both` (`0` axioms, `0` holes)
+     - Runs `bazel build //crates/verified_wasm_core` (plus `//bricks/sockets`, `//crates/verified_wasm_verdict`,
+       `//crates/verified_wasm_ffi:libverified_wasm.so` in `--mode full`) whenever in `--mode full`, `--check-rattle`,
+       or whenever any `.rt` file differs from the verified Day-0 snapshot, and verifies the full Rattle `.oantt`
+       theorem closure in `antt-core --kernel both`.
+  4. Differential Conformance & Fuzzing Gate (W3C `.wast` `spectest` + `wasm-smith` + salted withheld corpus vs `wasmtime`),
+     freshly built via `cargo build --release` from SHA-256-locked oracle source.
+  5. Live Deterministic Speed Ratchet Gate (`>= 2%` / `200 bps` retired-instruction improvement via live
+     `valgrind --tool=cachegrind --smc-check=all-non-file` `Ir` on GitHub CI VMs or live `perf_event_open`
+     `instructions:u` on bare metal — NEVER reading static committed JSON!).
 """
 
 from __future__ import annotations
@@ -63,56 +73,23 @@ BANNED_CORE_RT_PATTERNS = [
     ),
 ]
 
-HOT_FUNCTIONS = ("eval_i32_bin", "eval_i64_bin", "eval_i32_rel", "eval_i64_rel", "mem_load", "mem_store", "fuel_tick")
-ALLOC_RE = re.compile(r"(?:\bVec\s*::|\bBox\s*::|\bvec!\s*[\[\(]|\.to_vec\s*\()")
+HOT_FUNCTIONS = (
+    "eval_i32_bin",
+    "eval_i64_bin",
+    "eval_i32_rel",
+    "eval_i64_rel",
+    "mem_load",
+    "mem_store",
+    "fuel_tick",
+    "sfi_effective_addr",
+)
+ALLOC_RE = re.compile(r"(?:\bVec\s*::|\bBox\s*::|\bvec!\s*[\[\(]|\.to_vec\s*\(|\bString\s*::)")
 LEMMA_IMPORT_RE = re.compile(r"(?m)^\s*(?:from|use)\s+(VerifiedWasmLemmas\.[A-Za-z0-9_.]+)")
-
-
-def sha256_file(p: Path) -> str:
-    return hashlib.sha256(p.read_bytes()).hexdigest()
-
-
-def find_rattle_root(repo_root: Path) -> Path:
-    env_rattle = os.environ.get("RATTLE_HOME")
-    if env_rattle and (Path(env_rattle) / "MODULE.bazel").exists():
-        return Path(env_rattle).resolve()
-    for cand in (Path("/opt/rattle/rattle"), Path("/opt/rattle"), Path.home() / "Dev/rattle/rattle"):
-        if (cand / "MODULE.bazel").exists():
-            return cand.resolve()
-    link = repo_root / ".rattle-sdk"
-    if link.exists() and (link.resolve() / "MODULE.bazel").exists():
-        return link.resolve()
-    raise RuntimeError("Could not locate trusted Rattle SDK (RATTLE_HOME, /opt/rattle, or ~/Dev/rattle/rattle)")
-
-
-def find_antt_bins(rattle_sdk: Path) -> tuple[Path, Path]:
-    candidates = [
-        rattle_sdk.parent / "antt/target/release",
-        rattle_sdk / "build/cargo/release",
-        Path("/opt/rattle/bin"),
-    ]
-    antt_bin = None
-    antt_core_bin = None
-    for d in candidates:
-        if antt_bin is None and (d / "antt").is_file():
-            antt_bin = d / "antt"
-        if antt_core_bin is None and (d / "antt-core").is_file():
-            antt_core_bin = d / "antt-core"
-    if antt_bin is None or antt_core_bin is None:
-        w_antt = shutil.which("antt")
-        w_core = shutil.which("antt-core")
-        if w_antt:
-            antt_bin = antt_bin or Path(w_antt)
-        if w_core:
-            antt_core_bin = antt_core_bin or Path(w_core)
-    if antt_bin is None or antt_core_bin is None:
-        raise RuntimeError("Could not locate `antt` and `antt-core` binaries")
-    return antt_bin, antt_core_bin
-
 
 REQUIRED_LOCK_FILES = [
     "MODULE.bazel",
     "BUILD.bazel",
+    ".bazelrc",
     "spec/BUILD.bazel",
     "spec/antt-project.json",
     "spec/src/Lib.antt",
@@ -132,8 +109,93 @@ REQUIRED_LOCK_FILES = [
     "crates/verified_wasm_core/BUILD.bazel",
     "crates/verified_wasm_core/specs/Contracts.antt",
     "crates/verified_wasm_verdict/BUILD.bazel",
+    "verifier/diff_oracle/Cargo.toml",
+    "verifier/diff_oracle/src/main.rs",
+    "verified-wasm/src/bin/ratchet_runner.rs",
     "verifier/verify_submission.py",
 ]
+
+
+def sha256_file(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def tool_env() -> dict[str, str]:
+    env = os.environ.copy()
+    extra_paths = [
+        str(Path.home() / ".local/bin"),
+        str(Path.home() / ".cargo/bin"),
+        "/opt/rattle/bin",
+        "/usr/local/bin",
+    ]
+    env["PATH"] = ":".join(extra_paths + [env.get("PATH", "")])
+    return env
+
+
+def find_bin(name: str, env: dict[str, str]) -> str | None:
+    return shutil.which(name, path=env.get("PATH"))
+
+
+def find_valgrind(env: dict[str, str]) -> tuple[str | None, dict[str, str]]:
+    vg = find_bin("valgrind", env)
+    if vg:
+        return vg, env
+    fallback_root = Path("/mnt/data/tools/valgrind_root")
+    fallback_bin = fallback_root / "usr/bin/valgrind"
+    if fallback_bin.is_file():
+        env2 = env.copy()
+        env2["VALGRIND_LIB"] = str(fallback_root / "usr/libexec/valgrind")
+        return str(fallback_bin), env2
+    return None, env
+
+
+def find_rattle_root(repo_root: Path) -> Path:
+    env_rattle = os.environ.get("RATTLE_HOME")
+    if env_rattle and (Path(env_rattle) / "MODULE.bazel").exists():
+        return Path(env_rattle).resolve()
+    link = repo_root / ".rattle-sdk"
+    if link.exists() and (link.resolve() / "MODULE.bazel").exists():
+        return link.resolve()
+    for cand in (Path("/opt/rattle/rattle"), Path("/opt/rattle"), Path.home() / "Dev/rattle/rattle"):
+        if (cand / "MODULE.bazel").exists():
+            return cand.resolve()
+    raise RuntimeError("Could not locate trusted Rattle SDK (RATTLE_HOME, /opt/rattle, or ~/Dev/rattle/rattle)")
+
+
+def find_antt_bins(rattle_sdk: Path, env: dict[str, str]) -> tuple[Path, Path]:
+    candidates = [
+        rattle_sdk.parent / "antt/target/release",
+        rattle_sdk / "build/cargo/release",
+        Path("/opt/rattle/bin"),
+    ]
+    antt_bin = None
+    antt_core_bin = None
+    for d in candidates:
+        if antt_bin is None and (d / "antt").is_file():
+            antt_bin = d / "antt"
+        if antt_core_bin is None and (d / "antt-core").is_file():
+            antt_core_bin = d / "antt-core"
+    if antt_bin is None or antt_core_bin is None:
+        w_antt = find_bin("antt", env)
+        w_core = find_bin("antt-core", env)
+        if w_antt:
+            antt_bin = antt_bin or Path(w_antt)
+        if w_core:
+            antt_core_bin = antt_core_bin or Path(w_core)
+    if antt_bin is None or antt_core_bin is None:
+        raise RuntimeError("Could not locate `antt` and `antt-core` binaries")
+    return antt_bin, antt_core_bin
+
+
+def compute_core_rt_hashes(repo_root: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for sub in ("crates/verified_wasm_core", "crates/verified_wasm_verdict"):
+        base = repo_root / sub
+        if base.is_dir():
+            for p in sorted(base.rglob("*.rt")):
+                if p.is_file() and not p.is_symlink():
+                    out[p.relative_to(repo_root).as_posix()] = sha256_file(p)
+    return out
 
 
 def compute_lock_map(repo_root: Path, rattle_sdk: Path) -> dict[str, str]:
@@ -150,11 +212,12 @@ def compute_lock_map(repo_root: Path, rattle_sdk: Path) -> dict[str, str]:
     return locked
 
 
-def check_locks(repo_root: Path, rattle_sdk: Path) -> list[str]:
+def check_locks(repo_root: Path, rattle_sdk: Path) -> tuple[list[str], bool]:
     lock_file = repo_root / "verifier/locks.json"
     if not lock_file.is_file():
-        return ["missing verifier/locks.json immutable lock manifest"]
-    expected = json.loads(lock_file.read_text()).get("locked_sha256", {})
+        return ["missing verifier/locks.json immutable lock manifest"], True
+    lock_doc = json.loads(lock_file.read_text())
+    expected = lock_doc.get("locked_sha256", {})
     actual = compute_lock_map(repo_root, rattle_sdk)
     errors = []
     for req in REQUIRED_LOCK_FILES:
@@ -164,17 +227,19 @@ def check_locks(repo_root: Path, rattle_sdk: Path) -> list[str]:
         act_hash = actual.get(k)
         if act_hash != exp_hash:
             errors.append(f"SHA-256 lock violation on `{k}`: expected {exp_hash[:16]}.., got {str(act_hash)[:16]}..")
-    # Reject any unexpected extra `.antt` files injected into frozen `spec/src/`
-    expected_spec_files = {Path(p).name for p in REQUIRED_LOCK_FILES if p.startswith("spec/src/")}
-    if (repo_root / "spec/src").is_dir():
-        for f in (repo_root / "spec/src").iterdir():
-            if f.name not in expected_spec_files:
-                errors.append(f"unauthorized extra file `{f.name}` inside frozen `spec/src/`")
-    return errors
+    for frozen_dir, prefix in (("spec/src", "spec/src/"), ("bricks/sockets/src", "bricks/sockets/src/")):
+        expected_names = {Path(p).name for p in REQUIRED_LOCK_FILES if p.startswith(prefix)}
+        if (repo_root / frozen_dir).is_dir():
+            for f in (repo_root / frozen_dir).iterdir():
+                if f.name not in expected_names:
+                    errors.append(f"unauthorized extra file `{f.name}` inside frozen `{frozen_dir}/`")
+    day0_rt = lock_doc.get("day0_verified_rt_sha256", {})
+    cur_rt = compute_core_rt_hashes(repo_root)
+    rt_modified = (not day0_rt) or (cur_rt != day0_rt)
+    return errors, rt_modified
 
 
 def strip_antt_comments(text: str) -> str:
-    """Lexer-accurate AnTT comment & string stripper handling nested `{- ... -}` block comments, `--` line comments, and `"..."` strings."""
     out = []
     i = 0
     n = len(text)
@@ -201,13 +266,13 @@ def strip_antt_comments(text: str) -> str:
             if ch == "\\" and i + 1 < n:
                 i += 2
                 continue
-            if ch == '"':
+            if ch == "\"":
                 in_str = False
             i += 1
             continue
-        if ch == '"':
+        if ch == "\"":
             in_str = True
-            out.append('""')
+            out.append("\"\"")
             i += 1
             continue
         if ch == "{" and nxt == "-":
@@ -224,7 +289,6 @@ def strip_antt_comments(text: str) -> str:
 
 
 def strip_rt_comments_and_strings(text: str) -> str:
-    """Lexer-accurate Rust/Rattle stripper handling nested `/* ... */` block comments, `//` line comments, and `"..."` string literals."""
     out = []
     i = 0
     n = len(text)
@@ -251,13 +315,13 @@ def strip_rt_comments_and_strings(text: str) -> str:
             if ch == "\\" and i + 1 < n:
                 i += 2
                 continue
-            if ch == '"':
+            if ch == "\"":
                 in_str = False
             i += 1
             continue
-        if ch == '"':
+        if ch == "\"":
             in_str = True
-            out.append('""')
+            out.append("\"\"")
             i += 1
             continue
         if ch == "/" and nxt == "*":
@@ -273,12 +337,45 @@ def strip_rt_comments_and_strings(text: str) -> str:
     return "".join(out)
 
 
+def extract_rt_fn_bodies(clean: str) -> dict[str, str]:
+    bodies: dict[str, str] = {}
+    for m in re.finditer(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\(", clean):
+        fn_name = m.group(1)
+        pos = m.end()
+        pdepth = 1
+        while pos < len(clean) and pdepth > 0:
+            if clean[pos] == "(":
+                pdepth += 1
+            elif clean[pos] == ")":
+                pdepth -= 1
+            pos += 1
+        while pos < len(clean):
+            brace = clean.find("{", pos)
+            semi = clean.find(";", pos)
+            if brace < 0 or (0 <= semi < brace):
+                break
+            header_seg = clean[pos:brace]
+            depth = 1
+            idx = brace + 1
+            while idx < len(clean) and depth > 0:
+                if clean[idx] == "{":
+                    depth += 1
+                elif clean[idx] == "}":
+                    depth -= 1
+                idx += 1
+            if re.search(r"\b(?:requires|ensures|panics_only_if)\b", header_seg):
+                pos = idx
+                continue
+            bodies[fn_name] = clean[brace + 1 : idx]
+            break
+    return bodies
+
+
 def check_static_and_envelopes(repo_root: Path) -> tuple[list[str], dict[str, Any]]:
     errors: list[str] = []
     lemma_royalties: dict[str, list[str]] = {}
     brick_loc_stats: dict[str, int] = {}
 
-    # 0. Ban symlinks anywhere inside source/spec/proof/crate trees (prevents scan-vs-compile divergence!)
     for sub in ("spec", "jit_proofs", "lemmas", "bricks", "crates", "verifier"):
         base = repo_root / sub
         if base.is_symlink():
@@ -288,7 +385,6 @@ def check_static_and_envelopes(repo_root: Path) -> tuple[list[str], dict[str, An
                 if entry.is_symlink():
                     errors.append(f"{entry.relative_to(repo_root).as_posix()}: symlinks are banned inside submission directories")
 
-    # 1. Check all `.antt` files across `spec/`, `jit_proofs/`, `lemmas/`, `bricks/sockets/`, `crates/`
     for sub in ("spec", "jit_proofs", "lemmas", "bricks/sockets", "crates"):
         base = repo_root / sub
         if not base.exists():
@@ -312,8 +408,8 @@ def check_static_and_envelopes(repo_root: Path) -> tuple[list[str], dict[str, An
                 if not rel.startswith("lemmas/"):
                     lemma_royalties.setdefault(mod, []).append(rel)
 
-    # 2. Check all `.rt` files across `crates/`
     crates_dir = repo_root / "crates"
+    all_core_fn_bodies: dict[str, tuple[str, str]] = {}
     if crates_dir.exists():
         for p in sorted(crates_dir.rglob("*.rt")):
             rel = p.relative_to(repo_root).as_posix()
@@ -323,7 +419,6 @@ def check_static_and_envelopes(repo_root: Path) -> tuple[list[str], dict[str, An
             for ch in BIDI_CHARS:
                 if ch in raw:
                     errors.append(f"{rel}: banned Unicode BiDi/invisible character U+{ord(ch):04X}")
-            # Strip `//` line comments for token scanning
             clean = strip_rt_comments_and_strings(raw)
             for regex, msg in BANNED_RT_ALL_PATTERNS:
                 if regex.search(clean):
@@ -332,47 +427,35 @@ def check_static_and_envelopes(repo_root: Path) -> tuple[list[str], dict[str, An
                 for regex, msg in BANNED_CORE_RT_PATTERNS:
                     if regex.search(clean):
                         errors.append(f"{rel}: {msg}")
-            # Mechanic 6: Per-module LOC envelope (<= 900 LOC for composite Day-0 files, <= 400 LOC per single-brick file)
             limit = 1050 if p.name in ("validator.rt", "interp.rt", "jit.rt", "lib.rt") else 400
             if loc > limit:
                 errors.append(f"{rel}: exceeds non-functional LOC envelope ({loc} > {limit} LOC)")
 
-            # Mechanic 6: Zero heap allocation inside hot per-opcode functions (skipping requires/ensures contract braces!)
-            for fn_name in HOT_FUNCTIONS:
-                m = re.search(rf"\bfn\s+{fn_name}\s*\(", clean)
-                if m:
-                    pos = m.end()
-                    # Advance past parameter list `)`
-                    pdepth = 1
-                    while pos < len(clean) and pdepth > 0:
-                        if clean[pos] == "(":
-                            pdepth += 1
-                        elif clean[pos] == ")":
-                            pdepth -= 1
-                        pos += 1
-                    # Skip optional return type and any `requires { ... }` / `ensures ... { ... }` clauses
-                    while pos < len(clean):
-                        brace = clean.find("{", pos)
-                        if brace < 0:
-                            break
-                        header_seg = clean[pos:brace]
-                        depth = 1
-                        idx = brace + 1
-                        while idx < len(clean) and depth > 0:
-                            if clean[idx] == "{":
-                                depth += 1
-                            elif clean[idx] == "}":
-                                depth -= 1
-                            idx += 1
-                        if re.search(r"\b(?:requires|ensures)\b", header_seg):
-                            pos = idx
-                            continue
-                        body = clean[brace + 1 : idx]
-                        if ALLOC_RE.search(body):
-                            errors.append(f"{rel}: hot-path function `{fn_name}` performs banned heap allocation")
-                        break
+            if rel.startswith("crates/verified_wasm_core/"):
+                for fn_name, body in extract_rt_fn_bodies(clean).items():
+                    all_core_fn_bodies[fn_name] = (rel, body)
 
-    # 3. Verify core contract signatures in `crates/verified_wasm_core/specs/Contracts.antt` & `.rt` are not weakened
+    # Transitive hot-path zero-allocation analysis across intra-crate helper calls
+    for root_hot in HOT_FUNCTIONS:
+        if root_hot not in all_core_fn_bodies:
+            continue
+        visited = set()
+        stack = [root_hot]
+        while stack:
+            cur_fn = stack.pop()
+            if cur_fn in visited or cur_fn not in all_core_fn_bodies:
+                continue
+            visited.add(cur_fn)
+            fn_rel, body = all_core_fn_bodies[cur_fn]
+            if ALLOC_RE.search(body):
+                via = "" if cur_fn == root_hot else f" (transitively via `{cur_fn}`)"
+                errors.append(f"{fn_rel}: hot-path function `{root_hot}`{via} performs banned heap allocation")
+                break
+            for callee_m in re.finditer(r"\b([a-z_][a-z0-9_]*)\s*\(", body):
+                callee = callee_m.group(1)
+                if callee in all_core_fn_bodies and callee not in visited:
+                    stack.append(callee)
+
     required_contracts = [
         ("crates/verified_wasm_core/src/leb128.rt", "ensures { Uleb32TerminalValid b4 result }"),
         ("crates/verified_wasm_core/src/interp.rt", "ensures { SfiEffectiveAddrExact base offset result }"),
@@ -392,8 +475,8 @@ def check_static_and_envelopes(repo_root: Path) -> tuple[list[str], dict[str, An
     return errors, meta
 
 
-def run_antt_dual_kernel_gate(repo_root: Path, rattle_sdk: Path) -> tuple[list[str], dict[str, Any]]:
-    antt_bin, antt_core_bin = find_antt_bins(rattle_sdk)
+def run_antt_dual_kernel_gate(repo_root: Path, rattle_sdk: Path, env: dict[str, str], extra_witness_file: Path | None = None) -> tuple[list[str], dict[str, Any]]:
+    antt_bin, antt_core_bin = find_antt_bins(rattle_sdk, env)
     t0 = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="vwasm-antt-verify-") as td:
         tmp = Path(td)
@@ -402,25 +485,55 @@ def run_antt_dual_kernel_gate(repo_root: Path, rattle_sdk: Path) -> tuple[list[s
         tree.mkdir()
         cache.mkdir()
 
-        # Populate hermetic read-only Rattle SDK mounts (works identically on GitHub Actions CI and local pop!)
         for sdk_sub in ("antt", "build", "compiler", "logic"):
             if (rattle_sdk / sdk_sub).exists():
                 os.symlink(rattle_sdk / sdk_sub, tree / sdk_sub)
 
         shutil.copytree(repo_root / "spec", tree / "spec")
+        shutil.copytree(repo_root / "bricks/sockets", tree / "sockets")
         shutil.copytree(repo_root / "jit_proofs", tree / "jit_proofs")
         shutil.copytree(repo_root / "lemmas", tree / "lemmas")
-        shutil.copytree(repo_root / "bricks/sockets", tree / "sockets")
 
-        env = os.environ.copy()
-        env["ANTT_CACHE_DIR"] = str(cache)
+        env_antt = env.copy()
+        env_antt["ANTT_CACHE_DIR"] = str(cache)
+
+        lib_order = ["spec", "sockets", "jit_proofs", "lemmas"]
+        if extra_witness_file is not None:
+            rw_dir = tree / "refutation_witness"
+            (rw_dir / "src").mkdir(parents=True)
+            (rw_dir / "antt-project.json").write_text(
+                json.dumps(
+                    {
+                        "name": "RefutationWitnessCheck",
+                        "src": "src",
+                        "mounts": {
+                            "std": "../antt/lib",
+                            "native": "../antt/lib/native",
+                            "X86": "../compiler/backend/refinement/model/source/x86",
+                            "VerifiedWasmSpec": "../spec",
+                            "VerifiedWasmSockets": "../sockets",
+                            "VerifiedWasmJitProofs": "../jit_proofs",
+                            "VerifiedWasmLemmas": "../lemmas",
+                        },
+                        "native-extensions": ["nat", "char", "string"],
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
+            if (rattle_sdk.parent / "x86-model").exists() and not (tree / "x86-model").exists():
+                os.symlink(rattle_sdk.parent / "x86-model", tree / "x86-model")
+            elif (rattle_sdk / "x86-model").exists() and not (tree / "x86-model").exists():
+                os.symlink(rattle_sdk / "x86-model", tree / "x86-model")
+            shutil.copy2(extra_witness_file, rw_dir / "src/Lib.antt")
+            lib_order.append("refutation_witness")
 
         errors = []
-        for lib_name in ("spec", "jit_proofs", "lemmas", "sockets"):
+        for lib_name in lib_order:
             t_lib = time.monotonic()
             proc = subprocess.run(
                 [str(antt_bin), "check", "-j", "4", str(tree / lib_name / "src")],
-                env=env,
+                env=env_antt,
                 capture_output=True,
                 text=True,
             )
@@ -431,7 +544,6 @@ def run_antt_dual_kernel_gate(repo_root: Path, rattle_sdk: Path) -> tuple[list[s
             if dt > 30.0:
                 errors.append(f"`antt check {lib_name}` exceeded 30.0s CI envelope ({dt:.2f}s)")
 
-        # Dual-kernel (`proved` + `new`) verification with ZERO allowed axioms!
         core_proc = subprocess.run(
             [
                 str(antt_core_bin),
@@ -443,6 +555,7 @@ def run_antt_dual_kernel_gate(repo_root: Path, rattle_sdk: Path) -> tuple[list[s
                 "nat,char,string",
                 str(cache),
             ],
+            env=env,
             capture_output=True,
             text=True,
         )
@@ -454,10 +567,10 @@ def run_antt_dual_kernel_gate(repo_root: Path, rattle_sdk: Path) -> tuple[list[s
 
         total_sec = round(time.monotonic() - t0, 3)
         m_items = re.search(r"checked:\s+(\d+)\s+items", core_proc.stdout)
-        m_mods = re.search(r":\s+(\d+)\s+modules checked", core_proc.stdout)
-        mods_cnt = int(m_mods.group(1)) if m_mods else 0
+        mods_all = [int(x) for x in re.findall(r":\s+(\d+)\s+modules checked", core_proc.stdout)]
+        mods_cnt = sum(mods_all) // 2 if len(mods_all) >= 2 else (mods_all[0] if mods_all else 0)
         items_cnt = int(m_items.group(1)) if m_items else 0
-        if mods_cnt < 415 or items_cnt < 31000:
+        if mods_cnt < 420 or items_cnt < 31500:
             errors.append(f"antt-core kernel item count unexpectedly low (modules={mods_cnt}, items={items_cnt})")
         return errors, {
             "dual_kernel_passed": len(errors) == 0,
@@ -467,26 +580,187 @@ def run_antt_dual_kernel_gate(repo_root: Path, rattle_sdk: Path) -> tuple[list[s
         }
 
 
+def run_rattle_crate_proof_gate(
+    repo_root: Path,
+    rattle_sdk: Path,
+    env: dict[str, str],
+    full_build: bool,
+) -> tuple[list[str], dict[str, Any]]:
+    bazel_bin = find_bin("bazel", env)
+    if not bazel_bin:
+        return ["missing `bazel` binary required for Rattle crate proof verification"], {}
+    _, antt_core_bin = find_antt_bins(rattle_sdk, env)
+
+    t0 = time.monotonic()
+    targets = ["//crates/verified_wasm_core"]
+    if full_build:
+        targets.extend(["//bricks/sockets", "//crates/verified_wasm_verdict", "//crates/verified_wasm_ffi:libverified_wasm.so"])
+
+    bazel_cmd = [bazel_bin]
+    is_main_repo = (repo_root / ".git").exists()
+    shm_base = None
+    if not is_main_repo and Path("/dev/shm").is_dir():
+        shm_base = Path("/dev/shm/vwasm-tmp-bazel") / f"pid-{os.getpid()}"
+        shm_base.mkdir(parents=True, exist_ok=True)
+        bazel_cmd.append(f"--output_base={shm_base}")
+    bazel_cmd.append("build")
+    disk_cache = os.environ.get("VERIFIED_WASM_BAZEL_DISK_CACHE")
+    if not disk_cache and Path("/dev/shm").is_dir():
+        dc = Path("/dev/shm/vwasm-bazel-disk-cache")
+        dc.mkdir(parents=True, exist_ok=True)
+        disk_cache = str(dc)
+    if disk_cache:
+        bazel_cmd.append(f"--disk_cache={disk_cache}")
+    bazel_cmd.extend(targets)
+
+    errors: list[str] = []
+    try:
+        bproc = subprocess.run(bazel_cmd, cwd=str(repo_root), env=env, capture_output=True, text=True)
+        if bproc.returncode != 0:
+            errors.append(
+                f"Rattle/Bazel proof build failed (rc={bproc.returncode}):\n{bproc.stdout[-2000:]}\n{bproc.stderr[-2500:]}"
+            )
+            return errors, {"rattle_proved": False}
+
+        meta: dict[str, Any] = {
+            "rattle_proved": True,
+            "targets_built": targets,
+            "elapsed_sec": round(time.monotonic() - t0, 3),
+        }
+
+        if full_build:
+            bbin = repo_root / "bazel-bin"
+            verdict_out = bbin / "crates/verified_wasm_verdict/verified_wasm_verdict"
+            so_out = bbin / "crates/verified_wasm_ffi/libverified_wasm.so"
+            if not verdict_out.is_file() or not so_out.is_file():
+                errors.append("Bazel succeeded but proved `verified_wasm_verdict` or `libverified_wasm.so` artifact missing")
+                return errors, meta
+
+            verdict_exec = verdict_out
+            env["VERIFIED_WASM_LIB_PATH"] = str(so_out.resolve())
+            if os.access(repo_root, os.W_OK):
+                (repo_root / "bin").mkdir(exist_ok=True)
+                (repo_root / "lib").mkdir(exist_ok=True)
+                dst_v = repo_root / "bin/verified_wasm_verdict"
+                dst_so = repo_root / "lib/libverified_wasm.so"
+                dst_v.unlink(missing_ok=True)
+                dst_so.unlink(missing_ok=True)
+                shutil.copy2(verdict_out, dst_v)
+                dst_v.chmod(0o755)
+                shutil.copy2(so_out, dst_so)
+                dst_so.chmod(0o755)
+                verdict_exec = dst_v
+
+            # Pass caches in exact Rattle `bootstrap/recheck/caches.sh` topological order
+            closure_dirs = [
+                bbin / "external/rattle+/bazel/checked_linux_logic",
+                bbin / "verified_wasm_logic",
+            ]
+            for std_crate in ("core", "os", "access", "global", "alloc", "heap", "std"):
+                for kind in ("contracts", "theorem"):
+                    closure_dirs.append(bbin / f"external/rattle+/library/{std_crate}/{std_crate}.{kind}.cache")
+            closure_dirs.extend([
+                bbin / "crates/verified_wasm_core/verified_wasm_core.contracts.cache",
+                bbin / "crates/verified_wasm_core/verified_wasm_core.theorem.cache",
+                bbin / "crates/verified_wasm_core/verified_wasm_core.typing.cache",
+                bbin / "crates/verified_wasm_verdict/verified_wasm_verdict.theorem.cache",
+                bbin / "crates/verified_wasm_verdict/verified_wasm_verdict.verdict.cache",
+            ])
+            existing_dirs = [str(d) for d in closure_dirs if d.is_dir()]
+            if len(existing_dirs) < 5:
+                errors.append(f"Expected >= 5 Rattle theorem caches in bazel-bin, found {len(existing_dirs)}")
+                return errors, meta
+            cproc = subprocess.run(
+                [
+                    str(antt_core_bin),
+                    "--kernel",
+                    "both",
+                    "-j",
+                    "8",
+                    "--step-limit",
+                    "400000000000",
+                    "--memory-limit",
+                    "32GiB",
+                    "--arena-nodes",
+                    "200000000",
+                    "--allow-native-ext",
+                    "nat,char,string",
+                    "--allow-axioms",
+                    "Prim.Axiom.lem,Prim.Axiom.ac",
+                    *existing_dirs,
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+            if cproc.returncode != 0 or "passed" not in cproc.stdout:
+                errors.append(
+                    f"Dual-kernel `antt-core` Rattle closure check failed:\n{cproc.stdout[-2000:]}\n{cproc.stderr[-2000:]}"
+                )
+                return errors, meta
+            m_it = re.search(r"checked:\s+(\d+)\s+items", cproc.stdout)
+            mods_each = [int(x) for x in re.findall(r":\s+(\d+)\s+modules checked", cproc.stdout)]
+            meta["closure_caches_checked"] = len(existing_dirs)
+            meta["closure_modules_checked"] = sum(mods_each) // 2 if mods_each else 0
+            meta["closure_kernel_items_checked"] = int(m_it.group(1)) if m_it else 0
+
+            vp = subprocess.run([str(verdict_exec)], env=env, capture_output=True, text=True)
+            if vp.returncode != 0:
+                errors.append(f"`verified_wasm_verdict` whole-program self-test failed (rc={vp.returncode})")
+            meta["verdict_elf_exit_code"] = vp.returncode
+
+        return errors, meta
+    finally:
+        if shm_base is not None:
+            subprocess.run([bazel_bin, f"--output_base={shm_base}", "shutdown"], cwd=str(repo_root), env=env, capture_output=True)
+            if shm_base.exists():
+                subprocess.run(["chmod", "-R", "u+w", str(shm_base)], capture_output=True)
+                shutil.rmtree(shm_base, ignore_errors=True)
+
+
+def ensure_rust_harness_binaries(repo_root: Path, env: dict[str, str]) -> list[str]:
+    cargo_bin = find_bin("cargo", env)
+    if not cargo_bin:
+        return ["missing `cargo` binary required to build differential oracle & ratchet runner"]
+    proc = subprocess.run(
+        [
+            cargo_bin,
+            "build",
+            "--release",
+            "--bin",
+            "ratchet_runner",
+            "--bin",
+            "verified-wasm-diff-oracle",
+        ],
+        cwd=str(repo_root),
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        return [f"`cargo build --release` failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}"]
+    return []
+
+
 def run_ratchet_measurement(
     repo_root: Path,
+    env: dict[str, str],
+    salt: str,
     backend: str = "auto",
     baseline_ir: int | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
-    """
-    GitHub-CI-compatible deterministic ratchet measurement:
-    - Uses `valgrind --tool=cachegrind` deterministic `Ir` & virtual cycles whenever `valgrind` is installed
-      (works bit-identically on GitHub Actions `ubuntu-24.04` runners without hardware PMU!).
-    - Uses `bench_compare` (`perf_event_open` `instructions:u` + pinned-core median cycles) on bare-metal Linux.
-    """
     errors: list[str] = []
-    valgrind = shutil.which("valgrind")
+    ratchet_bin = repo_root / "target/release/ratchet_runner"
+    if not ratchet_bin.is_file():
+        return ["missing compiled `target/release/ratchet_runner`"], {}
+
+    valgrind, vg_env = find_valgrind(env)
+    if backend == "cachegrind" and valgrind is None:
+        return ["`--metric-backend cachegrind` requested, but `valgrind` is not installed"], {}
+
     use_cachegrind = (backend == "cachegrind") or (backend == "auto" and valgrind is not None)
 
-    verdict_bin = repo_root / "bin/verified_wasm_verdict"
-    if not verdict_bin.exists():
-        verdict_bin = repo_root / "bazel-bin/crates/verified_wasm_verdict/verified_wasm_verdict"
-
-    if use_cachegrind and valgrind and verdict_bin.is_file():
+    if use_cachegrind and valgrind is not None:
         with tempfile.NamedTemporaryFile(prefix="cg-out-", delete=False) as tf:
             cg_out = Path(tf.name)
         try:
@@ -494,51 +768,82 @@ def run_ratchet_measurement(
                 [
                     valgrind,
                     "--tool=cachegrind",
+                    "--smc-check=all-non-file",
                     "--cache-sim=yes",
                     "--branch-sim=yes",
                     f"--cachegrind-out-file={cg_out}",
-                    str(verdict_bin),
+                    str(ratchet_bin),
+                    "--cachegrind-fast",
+                    "--salt",
+                    salt,
                 ],
+                cwd=str(repo_root),
+                env=vg_env,
                 capture_output=True,
                 text=True,
             )
             if proc.returncode != 0:
-                errors.append(f"Cachegrind execution of verified_wasm_verdict failed (rc={proc.returncode})")
+                errors.append(
+                    f"Cachegrind execution of `ratchet_runner` failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
+                )
                 return errors, {}
-            events = []
-            summary = []
-            for line in cg_out.read_text().splitlines():
-                if line.startswith("events:"):
-                    events = line.split()[1:]
-                elif line.startswith("summary:"):
-                    summary = [int(x) for x in line.split()[1:]]
+            events: list[str] = []
+            summary: list[int] = []
+            if cg_out.is_file():
+                for line in cg_out.read_text().splitlines():
+                    if line.startswith("events:"):
+                        events = line.split()[1:]
+                    elif line.startswith("summary:"):
+                        summary = [int(x) for x in line.split()[1:]]
             ev = dict(zip(events, summary))
             ir = ev.get("Ir", 0)
+            if ir == 0:
+                m_irefs = re.search(r"I\s+refs:\s+([0-9,]+)", proc.stderr)
+                if m_irefs:
+                    ir = int(m_irefs.group(1).replace(",", ""))
+            if ir <= 0:
+                errors.append(f"Cachegrind output contained zero `Ir` retired instructions:\n{proc.stderr}")
+                return errors, {}
             vcycles = (
                 ir
                 + 5 * (ev.get("I1mr", 0) + ev.get("D1mr", 0) + ev.get("D1mw", 0))
                 + 50 * (ev.get("ILmr", 0) + ev.get("DLmr", 0) + ev.get("DLmw", 0))
                 + 10 * (ev.get("Bcm", 0) + ev.get("Bim", 0))
             )
-            res = {"backend": "cachegrind_deterministic", "retired_ir": ir, "virtual_cycles": vcycles}
+            res: dict[str, Any] = {
+                "backend": "cachegrind_deterministic",
+                "live_executed": True,
+                "retired_ir": ir,
+                "virtual_cycles": vcycles,
+            }
         finally:
             cg_out.unlink(missing_ok=True)
     else:
-        bench_json = repo_root / "benchmarks/results.json"
-        if not bench_json.is_file():
-            return [], {"backend": "skipped_no_bench_json"}
-        data = json.loads(bench_json.read_text())
-        jit_insns_total = sum((w.get("verified_wasm_jit_insns") or 0) for w in data.get("workloads", []))
-        jit_cycles_total = sum((w.get("verified_wasm_jit_cycles") or 0) for w in data.get("workloads", []))
+        proc = subprocess.run(
+            [str(ratchet_bin), "--salt", salt],
+            cwd=str(repo_root),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            errors.append(f"Live `ratchet_runner` execution failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
+            return errors, {}
+        live = json.loads(proc.stdout.strip().splitlines()[-1])
+        ir = live.get("jit_retired_insns") or live.get("jit_median_cycles") or 0
+        if ir <= 0:
+            errors.append(f"Live `ratchet_runner` reported invalid metric: {live}")
+            return errors, {}
         res = {
-            "backend": "perf_event_open_or_rdtscp",
-            "retired_ir": jit_insns_total if jit_insns_total > 0 else jit_cycles_total,
-            "pinned_median_cycles": jit_cycles_total,
+            "backend": "perf_event_open_live" if live.get("pmu_available") else "rdtscp_live",
+            "live_executed": True,
+            "retired_ir": int(ir),
+            "pinned_median_cycles": int(live.get("jit_median_cycles", 0)),
+            "salted_withheld_verified": int(live.get("salted_withheld_verified", 0)),
         }
 
     if baseline_ir is not None and baseline_ir > 0:
-        cand_ir = res["retired_ir"]
-        # Require >= 2.00% (200 bps) reduction: cand_ir * 10000 <= baseline_ir * 9800
+        cand_ir = int(res["retired_ir"])
         if cand_ir * 10000 > baseline_ir * 9800:
             errors.append(
                 f"Speed Ratchet Gate rejected: candidate={cand_ir} vs baseline={baseline_ir} (< 2.00% / 200 bps improvement)"
@@ -554,22 +859,36 @@ def main() -> int:
     ap.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
     ap.add_argument("--write-locks", action="store_true", help="Initialize verifier/locks.json (maintainer setup only)")
     ap.add_argument("--mode", choices=["full", "static-and-antt", "refutation"], default="full")
+    ap.add_argument("--check-rattle", action="store_true", help="Force Bazel+Rattle `.rt` proof check in static-and-antt mode")
+    ap.add_argument("--ratchet-only", action="store_true", help="Run Gate 1 + Gate 2 + live Gate 5 speed-ratchet check")
     ap.add_argument("--fuzz-count", type=int, default=10_000)
-    ap.add_argument("--salt", default="0x202612185741534D")
+    ap.add_argument("--salt", default="0x202612195741534D")
     ap.add_argument("--metric-backend", choices=["auto", "cachegrind", "perf"], default="auto")
     ap.add_argument("--ratchet-baseline-ir", type=int, default=None)
-    ap.add_argument("--refutation-manifest", default=None)
+    ap.add_argument("--refutation-manifest", "--manifest", dest="refutation_manifest", default=None)
     ap.add_argument("--json-out", default=None)
     args = ap.parse_args()
 
+    env = tool_env()
     repo_root = Path(args.repo_root).resolve()
     rattle_sdk = find_rattle_root(repo_root)
 
     if args.write_locks:
         locks = compute_lock_map(repo_root, rattle_sdk)
+        day0_rt = compute_core_rt_hashes(repo_root)
         out_p = repo_root / "verifier/locks.json"
-        out_p.write_text(json.dumps({"schema": "verified-wasm-locks-v1", "locked_sha256": locks}, indent=2) + "\n")
-        print(f"Wrote {len(locks)} SHA-256 entries to {out_p}")
+        out_p.write_text(
+            json.dumps(
+                {
+                    "schema": "verified-wasm-locks-v2",
+                    "locked_sha256": locks,
+                    "day0_verified_rt_sha256": day0_rt,
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        print(f"Wrote {len(locks)} immutable SHA-256 locks + {len(day0_rt)} Day-0 .rt proof hashes to {out_p}")
         return 0
 
     all_errors: list[str] = []
@@ -580,12 +899,14 @@ def main() -> int:
         "gates": {},
     }
 
-    # Gate 1: Immutable SHA-256 Locks
-    lock_errs = check_locks(repo_root, rattle_sdk)
-    report["gates"]["sha256_locks"] = {"passed": len(lock_errs) == 0, "errors": lock_errs}
+    lock_errs, rt_modified = check_locks(repo_root, rattle_sdk)
+    report["gates"]["sha256_locks"] = {
+        "passed": len(lock_errs) == 0,
+        "rt_sources_modified_from_day0": rt_modified,
+        "errors": lock_errs,
+    }
     all_errors.extend(lock_errs)
 
-    # Gate 2: Static Anti-Gaming & Non-Functional Envelopes
     static_errs, static_meta = check_static_and_envelopes(repo_root)
     report["gates"]["static_and_envelopes"] = {
         "passed": len(static_errs) == 0,
@@ -599,7 +920,20 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 1
 
-    # Refutation Mode (Mechanic 4: verifies structured refutation manifest + machine-checked witness theorem)
+    if args.ratchet_only:
+        r_errs, r_meta = run_ratchet_measurement(
+            repo_root,
+            env,
+            str(args.salt),
+            args.metric_backend,
+            args.ratchet_baseline_ir,
+        )
+        all_errors.extend(r_errs)
+        report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
+        report["passed"] = len(all_errors) == 0
+        print(json.dumps(report, indent=2))
+        return 0 if report["passed"] else 1
+
     if args.mode == "refutation":
         if not args.refutation_manifest or not Path(args.refutation_manifest).is_file():
             print("error: --refutation-manifest required for --mode refutation", file=sys.stderr)
@@ -610,11 +944,23 @@ def main() -> int:
         if ref_data.get("brick_id") not in bricks_ids or not w_path.is_file():
             print("error: invalid brick_id or missing witness_antt_path in refutation manifest", file=sys.stderr)
             return 1
-        w_code = strip_antt_comments(w_path.read_text())
-        if "SocketImpossibilityWitness" not in w_code and "SpectestMismatchWitness" not in w_code:
-            print("error: witness_antt_path must inhabit SocketImpossibilityWitness or SpectestMismatchWitness", file=sys.stderr)
+        w_raw = w_path.read_text(encoding="utf-8")
+        for ch in BIDI_CHARS:
+            if ch in w_raw:
+                print(f"error: banned Unicode BiDi character in {w_path}", file=sys.stderr)
+                return 1
+        if "\t--" in w_raw:
+            print(f"error: banned tab-comment smuggling in {w_path}", file=sys.stderr)
             return 1
-        antt_errs, antt_meta = run_antt_dual_kernel_gate(repo_root, rattle_sdk)
+        w_code = strip_antt_comments(w_raw)
+        for regex, msg in BANNED_ANTT_PATTERNS:
+            if regex.search(w_code):
+                print(f"error: {w_path}: {msg}", file=sys.stderr)
+                return 1
+        if not re.search(r"\bpub\s+[A-Za-z0-9_'\-]+\s*:\s*(?:SocketImpossibilityWitness|SpectestMismatchWitness)\b", w_code):
+            print("error: witness_antt_path must declare `pub <name> : SocketImpossibilityWitness ...` or `SpectestMismatchWitness ...`", file=sys.stderr)
+            return 1
+        antt_errs, antt_meta = run_antt_dual_kernel_gate(repo_root, rattle_sdk, env, extra_witness_file=w_path)
         report["gates"]["refutation_witness_dual_kernel"] = {
             "passed": len(antt_errs) == 0,
             "errors": antt_errs,
@@ -624,8 +970,7 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 0 if report["passed"] else 1
 
-    # Gate 3: Dual-Kernel AnTT Proof Verification (+ Rattle Verdict Binary Check in full mode)
-    antt_errs, antt_meta = run_antt_dual_kernel_gate(repo_root, rattle_sdk)
+    antt_errs, antt_meta = run_antt_dual_kernel_gate(repo_root, rattle_sdk, env)
     report["gates"]["antt_dual_kernel"] = {
         "passed": len(antt_errs) == 0,
         "errors": antt_errs,
@@ -633,27 +978,27 @@ def main() -> int:
     }
     all_errors.extend(antt_errs)
 
-    if args.mode == "full" and not all_errors:
-        verdict_bin = repo_root / "bin/verified_wasm_verdict"
-        if not verdict_bin.exists():
-            verdict_bin = repo_root / "bazel-bin/crates/verified_wasm_verdict/verified_wasm_verdict"
-        if not verdict_bin.is_file():
-            all_errors.append("missing Rattle whole-program proved ELF `verified_wasm_verdict`")
-        else:
-            vp = subprocess.run([str(verdict_bin)], capture_output=True, text=True)
-            if vp.returncode != 0:
-                all_errors.append(f"`verified_wasm_verdict` self-test failed with exit code {vp.returncode}")
-            report["gates"]["rattle_verdict_binary"] = {
-                "passed": vp.returncode == 0,
-                "path": str(verdict_bin.relative_to(repo_root)),
-                "exit_code": vp.returncode,
-            }
+    if not all_errors and (args.mode == "full" or args.check_rattle or rt_modified):
+        rattle_errs, rattle_meta = run_rattle_crate_proof_gate(
+            repo_root,
+            rattle_sdk,
+            env,
+            full_build=(args.mode == "full"),
+        )
+        report["gates"]["rattle_crate_proofs"] = {
+            "passed": len(rattle_errs) == 0,
+            "errors": rattle_errs,
+            **rattle_meta,
+        }
+        all_errors.extend(rattle_errs)
 
-        # Gate 4: Differential Conformance (.wast) + wasm-smith Fuzzing + Salted Withheld Corpus
-        oracle_bin = repo_root / "target/release/verified-wasm-diff-oracle"
-        if not oracle_bin.is_file():
-            all_errors.append("missing compiled `target/release/verified-wasm-diff-oracle`")
+    if args.mode == "full" and not all_errors:
+        cargo_errs = ensure_rust_harness_binaries(repo_root, env)
+        if cargo_errs:
+            all_errors.extend(cargo_errs)
+            report["gates"]["differential_oracle"] = {"passed": False, "errors": cargo_errs}
         else:
+            oracle_bin = repo_root / "target/release/verified-wasm-diff-oracle"
             op = subprocess.run(
                 [
                     str(oracle_bin),
@@ -663,6 +1008,7 @@ def main() -> int:
                     str(args.salt),
                 ],
                 cwd=str(repo_root),
+                env=env,
                 capture_output=True,
                 text=True,
             )
@@ -675,10 +1021,15 @@ def main() -> int:
                     "stats": json.loads(op.stdout),
                 }
 
-        # Gate 5: Deterministic Speed Ratchet Gate
-        r_errs, r_meta = run_ratchet_measurement(repo_root, args.metric_backend, args.ratchet_baseline_ir)
-        all_errors.extend(r_errs)
-        report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
+            r_errs, r_meta = run_ratchet_measurement(
+                repo_root,
+                env,
+                str(args.salt),
+                args.metric_backend,
+                args.ratchet_baseline_ir,
+            )
+            all_errors.extend(r_errs)
+            report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
 
     report["passed"] = len(all_errors) == 0
     out_txt = json.dumps(report, indent=2)

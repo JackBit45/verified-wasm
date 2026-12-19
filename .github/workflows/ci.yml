@@ -23,7 +23,7 @@ jobs:
       - name: Install Deterministic CI Dependencies (Valgrind Cachegrind & Bazelisk)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends valgrind build-essential python3
+          sudo apt-get install -y --no-install-recommends valgrind libc6-dbg build-essential python3
           curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /tmp/bazel
           chmod +x /tmp/bazel
           sudo mv /tmp/bazel /usr/local/bin/bazel
@@ -54,6 +54,7 @@ jobs:
       - name: Build & Prove VerifiedWasm Core, Whole-Program Verdict Binary & libverified_wasm.so
         run: |
           bazel build \
+            //bricks/sockets \
             //crates/verified_wasm_core \
             //crates/verified_wasm_verdict \
             //crates/verified_wasm_ffi:libverified_wasm.so
@@ -62,20 +63,20 @@ jobs:
           cp -f bazel-bin/crates/verified_wasm_ffi/libverified_wasm.so lib/libverified_wasm.so
           chmod +x bin/verified_wasm_verdict
 
-      - name: Build Rust `verified-wasm` Crate & Differential Oracle (`wasmtime` + `wasmi` + `wasm-smith`)
+      - name: Build Rust `verified-wasm` Crate, Ratchet Runner & Differential Oracle (`wasmtime` + `wasmi` + `wasm-smith`)
         run: |
           cargo build --release --workspace --features verified-wasm/bench-engines
           ./target/release/gen_corpus
           cargo test --release -p verified-wasm
 
-      - name: Run Full 5-Gate Adversarial Verifier (Cachegrind Deterministic Backend)
+      - name: Run Full 5-Gate Adversarial Verifier (Live Cachegrind Deterministic Backend)
         run: |
           python3 verifier/verify_submission.py \
             --mode full \
             --metric-backend cachegrind \
             --fuzz-count 10000 \
-            --salt "0x${{ github.run_id }}20261218"
+            --salt "0x${{ github.run_id }}20261219"
 
-      - name: Run 14-Exploit Adversarial Red-Team Self-Test
+      - name: Run 17-Exploit Adversarial Red-Team Self-Test
         run: |
           python3 verifier/redteam/run_redteam.py

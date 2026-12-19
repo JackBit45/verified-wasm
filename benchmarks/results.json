@@ -5,36 +5,36 @@
   "engines": [
     {
       "engine": "VerifiedWasm Stage 2 (Proved Interpreter)",
-      "validation_mb_per_s": 230.6,
-      "compile_latency_us": 100.7,
-      "binary_or_lib_kb": 348,
-      "verified_tcb_loc": 5492
+      "validation_mb_per_s": 222.5,
+      "compile_latency_us": 92.3,
+      "binary_or_lib_kb": 336,
+      "verified_tcb_loc": 5587
     },
     {
       "engine": "VerifiedWasm Stage 3 (Proved x86-64 JIT)",
-      "validation_mb_per_s": 230.6,
-      "compile_latency_us": 100.7,
-      "binary_or_lib_kb": 348,
-      "verified_tcb_loc": 5492
+      "validation_mb_per_s": 222.5,
+      "compile_latency_us": 92.3,
+      "binary_or_lib_kb": 336,
+      "verified_tcb_loc": 5587
     },
     {
       "engine": "wasmi 0.40 (Unverified Rust Interpreter)",
-      "validation_mb_per_s": 196.7,
-      "compile_latency_us": 19.7,
+      "validation_mb_per_s": 187.8,
+      "compile_latency_us": 20.1,
       "binary_or_lib_kb": 1850,
       "verified_tcb_loc": null
     },
     {
       "engine": "Wasmtime 29 Winch (Unverified Baseline JIT)",
-      "validation_mb_per_s": 194.8,
-      "compile_latency_us": 509.6,
+      "validation_mb_per_s": 186.4,
+      "compile_latency_us": 522.5,
       "binary_or_lib_kb": 16400,
       "verified_tcb_loc": null
     },
     {
       "engine": "Wasmtime 29 Cranelift (Unverified Opt JIT)",
-      "validation_mb_per_s": 194.8,
-      "compile_latency_us": 1597.5,
+      "validation_mb_per_s": 186.4,
+      "compile_latency_us": 1661.8,
       "binary_or_lib_kb": 16400,
       "verified_tcb_loc": null
     }
@@ -43,58 +43,58 @@
     {
       "workload": "fib_iter(500)",
       "expected_result": "315178285",
-      "verified_wasm_interp_insns": 845991,
-      "verified_wasm_interp_cycles": 179274,
-      "verified_wasm_jit_insns": 76863,
-      "verified_wasm_jit_cycles": 49802,
+      "verified_wasm_interp_insns": 846550,
+      "verified_wasm_interp_cycles": 182058,
+      "verified_wasm_jit_insns": 77468,
+      "verified_wasm_jit_cycles": 50125,
       "wasmi_insns": 68128,
-      "wasmi_cycles": 20747,
+      "wasmi_cycles": 27676,
       "wasmtime_winch_insns": 15871,
-      "wasmtime_winch_cycles": 3246,
+      "wasmtime_winch_cycles": 3283,
       "wasmtime_cranelift_insns": 7352,
-      "wasmtime_cranelift_cycles": 1285
+      "wasmtime_cranelift_cycles": 1304
     },
     {
       "workload": "fib_rec(16)",
       "expected_result": "987",
-      "verified_wasm_interp_insns": 3654026,
-      "verified_wasm_interp_cycles": 918099,
-      "verified_wasm_jit_insns": 360472,
-      "verified_wasm_jit_cycles": 171134,
+      "verified_wasm_interp_insns": 3654579,
+      "verified_wasm_interp_cycles": 927950,
+      "verified_wasm_jit_insns": 361071,
+      "verified_wasm_jit_cycles": 170496,
       "wasmi_insns": 1132166,
-      "wasmi_cycles": 423372,
+      "wasmi_cycles": 331964,
       "wasmtime_winch_insns": 169529,
-      "wasmtime_winch_cycles": 33096,
+      "wasmtime_winch_cycles": 33559,
       "wasmtime_cranelift_insns": 142389,
-      "wasmtime_cranelift_cycles": 24734
+      "wasmtime_cranelift_cycles": 24919
     },
     {
       "workload": "adler32(4 KiB)",
       "expected_result": "0x1ca9f86a",
-      "verified_wasm_interp_insns": 10400742,
-      "verified_wasm_interp_cycles": 2561260,
-      "verified_wasm_jit_insns": 976297,
-      "verified_wasm_jit_cycles": 599307,
+      "verified_wasm_interp_insns": 10293197,
+      "verified_wasm_interp_cycles": 2185802,
+      "verified_wasm_jit_insns": 976966,
+      "verified_wasm_jit_cycles": 600251,
       "wasmi_insns": 1098457,
-      "wasmi_cycles": 714359,
+      "wasmi_cycles": 660431,
       "wasmtime_winch_insns": 192892,
-      "wasmtime_winch_cycles": 55481,
+      "wasmtime_winch_cycles": 55786,
       "wasmtime_cranelift_insns": 98669,
-      "wasmtime_cranelift_cycles": 55453
+      "wasmtime_cranelift_cycles": 55768
     },
     {
       "workload": "blake2s_256(512 B)",
       "expected_result": "0x76f3cdfc",
-      "verified_wasm_interp_insns": 11363166,
-      "verified_wasm_interp_cycles": 2884797,
-      "verified_wasm_jit_insns": 1041110,
-      "verified_wasm_jit_cycles": 617409,
+      "verified_wasm_interp_insns": 11255653,
+      "verified_wasm_interp_cycles": 2982042,
+      "verified_wasm_jit_insns": 1041854,
+      "verified_wasm_jit_cycles": 621886,
       "wasmi_insns": 1790208,
-      "wasmi_cycles": 707856,
+      "wasmi_cycles": 695267,
       "wasmtime_winch_insns": 205008,
-      "wasmtime_winch_cycles": 43243,
+      "wasmtime_winch_cycles": 43391,
       "wasmtime_cranelift_insns": 128330,
-      "wasmtime_cranelift_cycles": 27611
+      "wasmtime_cranelift_cycles": 27759
     }
   ]
 }

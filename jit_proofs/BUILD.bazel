@@ -5,6 +5,7 @@ antt_library(
     jobs = 4,
     visibility = ["//visibility:public"],
     deps = [
+        "//bricks/sockets",
         "//spec",
         "@rattle//compiler/backend/refinement/model/source:x86",
     ],

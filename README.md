@@ -42,7 +42,7 @@
 | `crates/verified_wasm_ffi/` | `libverified_wasm.so` C-ABI shared library + strict `W^X` (`mmap` RW -> `mprotect` RX) code runner |
 | `include/verified_wasm.h` | Pure standard W3C WebAssembly C-ABI header |
 | `verified-wasm/` | Generic Rust embedding crate, Ship-of-Theseus spine, real `.wasm` workloads & head-to-head benchmarks |
-| `verifier/` | 5-gate adversarial CI verifier (GitHub Actions `ubuntu-24.04` Cachegrind + `wasm-smith` 10k fuzzer + 10-exploit red-team) |
+| `verifier/` | 5-gate adversarial CI verifier (GitHub Actions `ubuntu-24.04` Cachegrind + `wasm-smith` 10k fuzzer + 17-exploit red-team) |
 | `.open-math/` | `pnp.fun` `schemaVersion: 5` / `Policy v8` track configuration & validator merit rubric |
 | `site/` | Interactive 180-brick DAG explorer & Ship-of-Theseus dashboard (`verifiedwasm.org`, `site/CNAME`) |
 

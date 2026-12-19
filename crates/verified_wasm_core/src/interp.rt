@@ -466,7 +466,16 @@ pub fn exec_func_metered(
     let root_total_locals = inst.module.funcs[func_idx].total_locals as usize;
     let mut ai: usize = 0;
     while ai < args.len() {
-        locals_arena.push(args[ai]);
+        let raw_arg = args[ai];
+        let norm_arg = if root_tidx < inst.module.types.len() && ai < inst.module.types[root_tidx].params.len() {
+            match inst.module.types[root_tidx].params[ai] {
+                ValType::I32 | ValType::F32 => low32(raw_arg) as u64,
+                _ => raw_arg,
+            }
+        } else {
+            raw_arg
+        };
+        locals_arena.push(norm_arg);
         ai += 1;
     }
     while locals_arena.len() < root_total_locals {
@@ -512,10 +521,15 @@ pub fn exec_func_metered(
             locals_arena.truncate(fr.locals_base);
             let _ = frames.pop();
             if frames.is_empty() {
+                let raw_out = ret_val.unwrap_or(0);
+                let clean_out = match root_res_ty {
+                    ValType::I32 | ValType::F32 => low32(raw_out) as u64,
+                    _ => raw_out,
+                };
                 return ExecReceipt {
                     trap: TrapCode::None,
                     has_value: ret_val.is_some(),
-                    value_bits: ret_val.unwrap_or(0),
+                    value_bits: if ret_val.is_some() { clean_out } else { 0 },
                     result_type: root_res_ty,
                     fuel_remaining: fuel,
                     fuel_consumed: initial_fuel.wrapping_sub(fuel),
@@ -891,10 +905,15 @@ pub fn exec_func_metered(
                 locals_arena.truncate(fr.locals_base);
                 let _ = frames.pop();
                 if frames.is_empty() {
+                    let raw_out = ret_val.unwrap_or(0);
+                    let clean_out = match root_res_ty {
+                        ValType::I32 | ValType::F32 => low32(raw_out) as u64,
+                        _ => raw_out,
+                    };
                     return ExecReceipt {
                         trap: TrapCode::None,
                         has_value: ret_val.is_some(),
-                        value_bits: ret_val.unwrap_or(0),
+                        value_bits: if ret_val.is_some() { clean_out } else { 0 },
                         result_type: root_res_ty,
                         fuel_remaining: fuel,
                         fuel_consumed: initial_fuel.wrapping_sub(fuel),
