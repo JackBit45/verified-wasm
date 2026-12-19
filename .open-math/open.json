@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 5,
+  "slug": "verified-wasm",
+  "title": "VerifiedWasm \u2014 Formally Verified W3C WebAssembly Runtime & x86-64 Baseline JIT",
+  "domain": "https://verifiedwasm.org",
+  "lockup": "verifiedwasm \u00b7 runs on pnp.fun",
+  "repository": "MuncleUscles/verified-wasm",
+  "toolchain": {
+    "language": "Rattle + AnTT",
+    "machineModel": "x86-model",
+    "dualKernelCheck": "antt-core --kernel both",
+    "differentialOracle": "W3C spectest (.wast) + 10,000 wasm-smith modules vs wasmtime",
+    "deterministicMetric": "Cachegrind Ir & virtual cycles (GitHub Actions ubuntu-24.04 compatible) + perf instructions:u"
+  },
+  "bricksManifest": "bricks/manifest.json",
+  "lemmasManifest": "lemmas/manifest.json",
+  "refutationsDir": "refutations/",
+  "policy": {
+    "path": ".open-math/open-policy.json",
+    "version": 8,
+    "sha256": "7282c8eef0a64a983391517013be6b24710b6b46b851ac2fa731adaf7c80d512"
+  }
+}

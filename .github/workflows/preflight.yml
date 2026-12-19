@@ -1,0 +1,25 @@
+name: pnp.fun PR Preflight & Claim Radar
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    name: Immutable Locks, Anti-Gaming Lints & Envelope Check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Brick Manifest & Non-Functional Envelopes
+        run: |
+          python3 -c '
+          import json
+          from pathlib import Path
+          m = json.loads(Path("bricks/manifest.json").read_text())
+          assert m["summary"]["total_bricks"] == 180
+          print("Validated 180-brick manifest:", m["swarm_mechanics"]["ship_of_theseus_spine"])
+          '

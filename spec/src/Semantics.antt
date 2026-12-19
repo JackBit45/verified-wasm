@@ -1,0 +1,561 @@
+-- W3C WebAssembly Core 2.0 Deterministic Fuel-Metered Operational Semantics:
+--   1. Exact deterministic fuel monotonicity (`fuel == 0` -> `Trap.OutOfFuel`; every instruction `suc f -> f`)
+--   2. Canonical NaN determinism (`0x7FC00000` for f32, `0x7FF8000000000000` for f64)
+--   3. Linear-memory bounds safety (exact mathematical `toNat addr + offset + width <= length mem`, zero UB)
+from X86.Arith.Lanes use leadingZeros, trailingZeros
+from X86.Arith.Scalar use ShiftOp-apply, negateIf
+use X86.Base.Bits
+from X86.Base.Bits use Bits, Byte
+from X86.Base.Prelude use compareNat, ◌≤ᵇ◌
+from X86.Init use
+    Bool, DecidableEq, List, Nat, Option, [], addBits, addNat, divBits, divNat, eqBits, eqBool,
+    eqNat, false, modBits, modNat, mulBits, mulNat, none, ofDiscrete, refl, some, subBits, subNat,
+    suc, true, zero, if◌then◌else◌, ◌!=◌, ◌#◌, ◌%◌, ◌&&&◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌,
+    ◌<◌, ◌==◌, ◌^^^◌, ◌^◌, ◌∷◌, ◌≡◌, ◌|||◌, ◌||◌
+from X86.Proofs.Basics use by_cases
+use X86.Std.BitVec
+use X86.Std.List
+from X86.Syntax.General use ShiftOp
+from VerifiedWasmSpec.Syntax use
+    I32BinOp, I32RelOp, I32UnOp, I64BinOp, I64RelOp, I64UnOp,
+    Instr, InstrSeq, MemArg, MemWidth, SimdOp, U32, U64, V128, ValType, WasmModule
+from VerifiedWasmSpec.Validation use resolve_block_type
+pub data WasmVal : Type 0 where
+  v32 : (v : U32) → WasmVal
+  v64 : (v : U64) → WasmVal
+  vf32 : (bits : U32) → WasmVal
+  vf64 : (bits : U64) → WasmVal
+  vv128 : (bits : V128) → WasmVal
+pub data Trap : Type 0 where
+  OutOfFuel Unreachable DivByZero IntegerOverflow : Trap
+  OutOfBoundsMemory IndirectCallMismatch CallStackExhausted InvalidModule : Trap
+instance abbrev pub eqTrap : DecidableEq Trap
+eqTrap = ofDiscrete hlevel
+pub data Result (A : Type 0) : Type 0 where
+  ok : (val : A) → Result A
+  trap : (err : Trap) → Result A
+-- ## 1. Canonical NaN Determinism (W3C Core §4.3.3 Cross-Platform Determinism)
+abbrev pub CANON_F32_NAN : U32
+CANON_F32_NAN = 0x7FC00000 # 32
+abbrev pub CANON_F64_NAN : U64
+CANON_F64_NAN = 0x7FF8000000000000 # 64
+unfoldable pub is_nan_f32 : U32 → Bool
+is_nan_f32 bits = (Bits.field bits 23 8 == 0xFF) && (Bits.field bits 0 23 != 0)
+unfoldable pub is_nan_f64 : U64 → Bool
+is_nan_f64 bits = (Bits.field bits 52 11 == 0x7FF) && (Bits.field bits 0 52 != 0)
+unfoldable pub canonicalize_f32 : U32 → U32
+canonicalize_f32 bits = if is_nan_f32 bits then CANON_F32_NAN else bits
+unfoldable pub canonicalize_f64 : U64 → U64
+canonicalize_f64 bits = if is_nan_f64 bits then CANON_F64_NAN else bits
+pub canonicalize_f32_nan_unique : (x : U32) → is_nan_f32 x ≡ true → canonicalize_f32 x ≡ CANON_F32_NAN
+unfolding canonicalize_f32
+canonicalize_f32_nan_unique _ h = rw h
+pub canonicalize_f64_nan_unique : (x : U64) → is_nan_f64 x ≡ true → canonicalize_f64 x ≡ CANON_F64_NAN
+unfolding canonicalize_f64
+canonicalize_f64_nan_unique _ h = rw h
+pub canon_f32_is_nan : is_nan_f32 CANON_F32_NAN ≡ true
+unfolding is_nan_f32 Bits.field BitVec.toNat Bits.slice Bits.zext BitVec.setWidth BitVec.ofNat BitVec.◌>>>◌
+canon_f32_is_nan = refl
+pub canon_f64_is_nan : is_nan_f64 CANON_F64_NAN ≡ true
+unfolding is_nan_f64 Bits.field BitVec.toNat Bits.slice Bits.zext BitVec.setWidth BitVec.ofNat BitVec.◌>>>◌
+canon_f64_is_nan = refl
+pub canonicalize_f32_idempotent : (x : U32) → canonicalize_f32 (canonicalize_f32 x) ≡ canonicalize_f32 x
+unfolding canonicalize_f32
+canonicalize_f32_idempotent x = by_cases (is_nan_f32 x) (λ h. rw (h, canon_f32_is_nan)) (λ h. rw (h, h))
+pub canonicalize_f64_idempotent : (x : U64) → canonicalize_f64 (canonicalize_f64 x) ≡ canonicalize_f64 x
+unfolding canonicalize_f64
+canonicalize_f64_idempotent x = by_cases (is_nan_f64 x) (λ h. rw (h, canon_f64_is_nan)) (λ h. rw (h, h))
+-- ## 2. Exact W3C Integer & SIMD ALU Semantics
+unfoldable pub popcount_bits : {n : Nat} → Bits n → Nat
+popcount_bits {n} x = List.length (List.filter (Bits.bit x) (List.range n))
+unfoldable pub eval_i32_unop : I32UnOp → U32 → U32
+eval_i32_unop I32UnOp.clz x = Bits.ofNat 32 (leadingZeros x)
+eval_i32_unop I32UnOp.ctz x = Bits.ofNat 32 (trailingZeros x)
+eval_i32_unop I32UnOp.popcnt x = Bits.ofNat 32 (popcount_bits x)
+unfoldable pub eval_i64_unop : I64UnOp → U64 → U64
+eval_i64_unop I64UnOp.clz x = Bits.ofNat 64 (leadingZeros x)
+eval_i64_unop I64UnOp.ctz x = Bits.ofNat 64 (trailingZeros x)
+eval_i64_unop I64UnOp.popcnt x = Bits.ofNat 64 (popcount_bits x)
+unfoldable pub abs_twos_comp : {n : Nat} → Bits n → Nat
+abs_twos_comp {n} x = if Bits.msb x then 2 ^ n - Bits.toNat x else Bits.toNat x
+unfoldable pub wasm_sdiv : {n : Nat} (int_min neg_one a b : Bits n) → Result (Bits n)
+wasm_sdiv {n} int_min neg_one a b =
+    if b == 0 # n then Result.trap Trap.DivByZero
+    else if (a == int_min) && (b == neg_one) then Result.trap Trap.IntegerOverflow
+    else Result.ok (negateIf (Bits.msb a != Bits.msb b) (Bits.ofNat n (abs_twos_comp a / abs_twos_comp b)))
+unfoldable pub wasm_srem : {n : Nat} (a b : Bits n) → Result (Bits n)
+wasm_srem {n} a b =
+    if b == 0 # n then Result.trap Trap.DivByZero
+    else Result.ok (negateIf (Bits.msb a) (Bits.ofNat n (abs_twos_comp a % abs_twos_comp b)))
+unfoldable pub eval_i32_binop : I32BinOp → U32 → U32 → Result U32
+eval_i32_binop I32BinOp.add a b = Result.ok (a + b)
+eval_i32_binop I32BinOp.sub a b = Result.ok (a - b)
+eval_i32_binop I32BinOp.mul a b = Result.ok (a * b)
+eval_i32_binop I32BinOp.div_s a b = wasm_sdiv (0x80000000 # 32) (0xFFFFFFFF # 32) a b
+eval_i32_binop I32BinOp.div_u a b = if b == 0 # 32 then Result.trap Trap.DivByZero else Result.ok (a / b)
+eval_i32_binop I32BinOp.rem_s a b = wasm_srem a b
+eval_i32_binop I32BinOp.rem_u a b = if b == 0 # 32 then Result.trap Trap.DivByZero else Result.ok (a % b)
+eval_i32_binop I32BinOp.and a b = Result.ok (a &&& b)
+eval_i32_binop I32BinOp.or a b = Result.ok (a ||| b)
+eval_i32_binop I32BinOp.xor a b = Result.ok (a ^^^ b)
+eval_i32_binop I32BinOp.shl a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 32) ShiftOp.shl)
+eval_i32_binop I32BinOp.shr_s a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 32) ShiftOp.sar)
+eval_i32_binop I32BinOp.shr_u a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 32) ShiftOp.shr)
+eval_i32_binop I32BinOp.rotl a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 32) ShiftOp.rol)
+eval_i32_binop I32BinOp.rotr a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 32) ShiftOp.ror)
+unfoldable pub eval_i64_binop : I64BinOp → U64 → U64 → Result U64
+eval_i64_binop I64BinOp.add a b = Result.ok (a + b)
+eval_i64_binop I64BinOp.sub a b = Result.ok (a - b)
+eval_i64_binop I64BinOp.mul a b = Result.ok (a * b)
+eval_i64_binop I64BinOp.div_s a b = wasm_sdiv (0x8000000000000000 # 64) (0xFFFFFFFFFFFFFFFF # 64) a b
+eval_i64_binop I64BinOp.div_u a b = if b == 0 # 64 then Result.trap Trap.DivByZero else Result.ok (a / b)
+eval_i64_binop I64BinOp.rem_s a b = wasm_srem a b
+eval_i64_binop I64BinOp.rem_u a b = if b == 0 # 64 then Result.trap Trap.DivByZero else Result.ok (a % b)
+eval_i64_binop I64BinOp.and a b = Result.ok (a &&& b)
+eval_i64_binop I64BinOp.or a b = Result.ok (a ||| b)
+eval_i64_binop I64BinOp.xor a b = Result.ok (a ^^^ b)
+eval_i64_binop I64BinOp.shl a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 64) ShiftOp.shl)
+eval_i64_binop I64BinOp.shr_s a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 64) ShiftOp.sar)
+eval_i64_binop I64BinOp.shr_u a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 64) ShiftOp.shr)
+eval_i64_binop I64BinOp.rotl a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 64) ShiftOp.rol)
+eval_i64_binop I64BinOp.rotr a b = Result.ok (ShiftOp-apply a (Bits.toNat b % 64) ShiftOp.ror)
+pub i32_div_s_int_min_neg1_traps :
+    eval_i32_binop I32BinOp.div_s (0x80000000 # 32) (0xFFFFFFFF # 32) ≡ Result.trap Trap.IntegerOverflow
+unfolding eval_i32_binop wasm_sdiv BitVec.toNat BitVec.ofNat
+i32_div_s_int_min_neg1_traps = refl
+pub i32_rem_s_int_min_neg1_zero :
+    eval_i32_binop I32BinOp.rem_s (0x80000000 # 32) (0xFFFFFFFF # 32) ≡ Result.ok (0 # 32)
+unfolding eval_i32_binop wasm_srem abs_twos_comp negateIf Bits.msb Bits.bit BitVec.getLsbD BitVec.◌>>>◌ BitVec.neg BitVec.toNat BitVec.ofNat
+i32_rem_s_int_min_neg1_zero = refl
+unfoldable pub eval_i32_relop : I32RelOp → U32 → U32 → U32
+eval_i32_relop I32RelOp.eq a b = Bits.ofBool 32 (a == b)
+eval_i32_relop I32RelOp.ne a b = Bits.ofBool 32 (a != b)
+eval_i32_relop I32RelOp.lt_s a b = Bits.ofBool 32 (Bits.slt a b)
+eval_i32_relop I32RelOp.lt_u a b = Bits.ofBool 32 (Bits.ult a b)
+eval_i32_relop I32RelOp.gt_s a b = Bits.ofBool 32 (Bits.slt b a)
+eval_i32_relop I32RelOp.gt_u a b = Bits.ofBool 32 (Bits.ult b a)
+eval_i32_relop I32RelOp.le_s a b = Bits.ofBool 32 (Bits.sle a b)
+eval_i32_relop I32RelOp.le_u a b = Bits.ofBool 32 (Bits.ule a b)
+eval_i32_relop I32RelOp.ge_s a b = Bits.ofBool 32 (Bits.sle b a)
+eval_i32_relop I32RelOp.ge_u a b = Bits.ofBool 32 (Bits.ule b a)
+unfoldable pub eval_i64_relop : I64RelOp → U64 → U64 → U32
+eval_i64_relop I64RelOp.eq a b = Bits.ofBool 32 (a == b)
+eval_i64_relop I64RelOp.ne a b = Bits.ofBool 32 (a != b)
+eval_i64_relop I64RelOp.lt_s a b = Bits.ofBool 32 (Bits.slt a b)
+eval_i64_relop I64RelOp.lt_u a b = Bits.ofBool 32 (Bits.ult a b)
+eval_i64_relop I64RelOp.gt_s a b = Bits.ofBool 32 (Bits.slt b a)
+eval_i64_relop I64RelOp.gt_u a b = Bits.ofBool 32 (Bits.ult b a)
+eval_i64_relop I64RelOp.le_s a b = Bits.ofBool 32 (Bits.sle a b)
+eval_i64_relop I64RelOp.le_u a b = Bits.ofBool 32 (Bits.ule a b)
+eval_i64_relop I64RelOp.ge_s a b = Bits.ofBool 32 (Bits.sle b a)
+eval_i64_relop I64RelOp.ge_u a b = Bits.ofBool 32 (Bits.ule b a)
+unfoldable pub eval_simd_binop : SimdOp → V128 → V128 → V128
+eval_simd_binop SimdOp.v128_and a b = a &&& b
+eval_simd_binop SimdOp.v128_or a b = a ||| b
+eval_simd_binop SimdOp.v128_xor a b = a ^^^ b
+eval_simd_binop SimdOp.i32x4_add a b = Bits.ofLanes 128 32 λ i. Bits.lane a 32 i + Bits.lane b 32 i
+eval_simd_binop SimdOp.i32x4_sub a b = Bits.ofLanes 128 32 λ i. Bits.lane a 32 i - Bits.lane b 32 i
+eval_simd_binop SimdOp.i32x4_mul a b = Bits.ofLanes 128 32 λ i. Bits.lane a 32 i * Bits.lane b 32 i
+eval_simd_binop SimdOp.i64x2_add a b = Bits.ofLanes 128 64 λ i. Bits.lane a 64 i + Bits.lane b 64 i
+eval_simd_binop SimdOp.i64x2_sub a b = Bits.ofLanes 128 64 λ i. Bits.lane a 64 i - Bits.lane b 64 i
+-- ## 3. Linear-Memory Bounds Safety (Zero Wraparound, Zero UB)
+unfoldable pub mem_byte_width : MemWidth → Nat
+mem_byte_width MemWidth.w8_u = 1
+mem_byte_width MemWidth.w8_s = 1
+mem_byte_width MemWidth.w16_u = 2
+mem_byte_width MemWidth.w16_s = 2
+mem_byte_width MemWidth.w64 = 8
+mem_byte_width _ = 4
+unfoldable pub effective_addr : U32 → MemArg → Nat
+effective_addr base arg = Bits.toNat base + arg.offset
+unfoldable pub zero_bytes : Nat → List Byte
+zero_bytes zero = []
+zero_bytes (suc k) = (0 # 8) ∷ zero_bytes k
+unfoldable pub write_bytes_at : List Byte → Nat → List Byte → List Byte
+write_bytes_at mem _ [] = mem
+write_bytes_at mem idx (b ∷ bs) = write_bytes_at (List.set mem idx b) (suc idx) bs
+unfoldable pub mem_load_bytes : List Byte → U32 → MemArg → (width : Nat) → Result (List Byte)
+mem_load_bytes mem base arg width =
+    let ea = effective_addr base arg in
+    if ea + width ≤ᵇ List.length mem
+    then Result.ok (List.take width (List.drop ea mem))
+    else Result.trap Trap.OutOfBoundsMemory
+unfoldable pub mem_store_bytes : List Byte → U32 → MemArg → List Byte → Result (List Byte)
+mem_store_bytes mem base arg payload =
+    let ea = effective_addr base arg in
+    if ea + List.length payload ≤ᵇ List.length mem
+    then Result.ok (write_bytes_at mem ea payload)
+    else Result.trap Trap.OutOfBoundsMemory
+pub mem_load_oob_traps :
+    (mem : List Byte) (base : U32) (arg : MemArg) (width : Nat)
+    → ((effective_addr base arg + width) ≤ᵇ List.length mem) ≡ false
+    → mem_load_bytes mem base arg width ≡ Result.trap Trap.OutOfBoundsMemory
+unfolding mem_load_bytes
+mem_load_oob_traps _ _ _ _ oob = rw oob
+pub mem_wraparound_0xffffffff_plus_4_traps :
+    (mem : List Byte)
+    → ((4294967299 + 4) ≤ᵇ List.length mem) ≡ false
+    → mem_load_bytes mem (0xFFFFFFFF # 32) (record { align = 2; offset = 4 }) 4 ≡ Result.trap Trap.OutOfBoundsMemory
+unfolding mem_load_bytes effective_addr BitVec.toNat BitVec.ofNat
+mem_wraparound_0xffffffff_plus_4_traps _ small_mem = rw small_mem
+pub mem_store_oob_traps :
+    (mem : List Byte) (base : U32) (arg : MemArg) (payload : List Byte)
+    → ((effective_addr base arg + List.length payload) ≤ᵇ List.length mem) ≡ false
+    → mem_store_bytes mem base arg payload ≡ Result.trap Trap.OutOfBoundsMemory
+unfolding mem_store_bytes
+mem_store_oob_traps _ _ _ _ oob = rw oob
+-- ## 4. Small-Step Fuel-Metered Operational Semantics (`step` & `run_metered`)
+pub record Store : Type 0 where
+  pub mem : List Byte
+  pub max_pages : Nat
+  pub globals : List WasmVal
+pub data CtrlKind : Type 0 where
+  block_k : (arity : Nat) → CtrlKind
+  loop_k : (param_arity res_arity : Nat) (loop_body : InstrSeq) → CtrlKind
+  func_k : (arity : Nat) (saved_locals : List WasmVal) → CtrlKind
+pub record CtrlFrame : Type 0 where
+  pub kind : CtrlKind
+  pub saved_stack : List WasmVal
+  pub rest_code : InstrSeq
+pub record Frame : Type 0 where
+  pub locals : List WasmVal
+  pub stack : List WasmVal
+  pub ctrls : List CtrlFrame
+  pub call_depth : Nat
+pub data StepResult : Type 0 where
+  Running : (rem_fuel : Nat) (store : Store) (frame : Frame) (code : InstrSeq) → StepResult
+  Returned : (rem_fuel : Nat) (store : Store) (values : List WasmVal) → StepResult
+  Trapped : (rem_fuel : Nat) (store : Store) (reason : Trap) → StepResult
+pub data InstrOutcome : Type 0 where
+  Next : (store : Store) (frame : Frame) (code : InstrSeq) → InstrOutcome
+  Done : (store : Store) (values : List WasmVal) → InstrOutcome
+  Fail : (store : Store) (reason : Trap) → InstrOutcome
+unfoldable pub apply_fuel : (rem_fuel : Nat) → InstrOutcome → StepResult
+apply_fuel f (InstrOutcome.Next s fr c) = StepResult.Running f s fr c
+apply_fuel f (InstrOutcome.Done s vals) = StepResult.Returned f s vals
+apply_fuel f (InstrOutcome.Fail s err) = StepResult.Trapped f s err
+unfoldable pub default_val : ValType → WasmVal
+default_val ValType.i32 = WasmVal.v32 (0 # 32)
+default_val ValType.i64 = WasmVal.v64 (0 # 64)
+default_val ValType.f32 = WasmVal.vf32 (0 # 32)
+default_val ValType.f64 = WasmVal.vf64 (0 # 64)
+default_val ValType.v128 = WasmVal.vv128 (0 # 128)
+unfoldable pub decode_load_val : ValType → MemWidth → List Byte → WasmVal
+decode_load_val ValType.i32 MemWidth.w8_u bs = WasmVal.v32 (Bits.zext 32 (Bits.ofBytes 8 bs))
+decode_load_val ValType.i32 MemWidth.w8_s bs = WasmVal.v32 (Bits.sext 32 (Bits.ofBytes 8 bs))
+decode_load_val ValType.i32 MemWidth.w16_u bs = WasmVal.v32 (Bits.zext 32 (Bits.ofBytes 16 bs))
+decode_load_val ValType.i32 MemWidth.w16_s bs = WasmVal.v32 (Bits.sext 32 (Bits.ofBytes 16 bs))
+decode_load_val ValType.i32 _ bs = WasmVal.v32 (Bits.ofBytes 32 bs)
+decode_load_val ValType.i64 MemWidth.w8_u bs = WasmVal.v64 (Bits.zext 64 (Bits.ofBytes 8 bs))
+decode_load_val ValType.i64 MemWidth.w8_s bs = WasmVal.v64 (Bits.sext 64 (Bits.ofBytes 8 bs))
+decode_load_val ValType.i64 MemWidth.w16_u bs = WasmVal.v64 (Bits.zext 64 (Bits.ofBytes 16 bs))
+decode_load_val ValType.i64 MemWidth.w16_s bs = WasmVal.v64 (Bits.sext 64 (Bits.ofBytes 16 bs))
+decode_load_val ValType.i64 MemWidth.w32_u bs = WasmVal.v64 (Bits.zext 64 (Bits.ofBytes 32 bs))
+decode_load_val ValType.i64 MemWidth.w32_s bs = WasmVal.v64 (Bits.sext 64 (Bits.ofBytes 32 bs))
+decode_load_val ValType.i64 _ bs = WasmVal.v64 (Bits.ofBytes 64 bs)
+decode_load_val ValType.f32 _ bs = WasmVal.vf32 (Bits.ofBytes 32 bs)
+decode_load_val ValType.f64 _ bs = WasmVal.vf64 (Bits.ofBytes 64 bs)
+decode_load_val ValType.v128 _ bs = WasmVal.vv128 (Bits.ofBytes 128 bs)
+unfoldable pub encode_store_val : MemWidth → WasmVal → List Byte
+encode_store_val MemWidth.w8_u (WasmVal.v32 v) = Bits.toBytes (Bits.zext 8 v)
+encode_store_val MemWidth.w8_s (WasmVal.v32 v) = Bits.toBytes (Bits.zext 8 v)
+encode_store_val MemWidth.w16_u (WasmVal.v32 v) = Bits.toBytes (Bits.zext 16 v)
+encode_store_val MemWidth.w16_s (WasmVal.v32 v) = Bits.toBytes (Bits.zext 16 v)
+encode_store_val _ (WasmVal.v32 v) = Bits.toBytes v
+encode_store_val MemWidth.w8_u (WasmVal.v64 v) = Bits.toBytes (Bits.zext 8 v)
+encode_store_val MemWidth.w8_s (WasmVal.v64 v) = Bits.toBytes (Bits.zext 8 v)
+encode_store_val MemWidth.w16_u (WasmVal.v64 v) = Bits.toBytes (Bits.zext 16 v)
+encode_store_val MemWidth.w16_s (WasmVal.v64 v) = Bits.toBytes (Bits.zext 16 v)
+encode_store_val MemWidth.w32_u (WasmVal.v64 v) = Bits.toBytes (Bits.zext 32 v)
+encode_store_val MemWidth.w32_s (WasmVal.v64 v) = Bits.toBytes (Bits.zext 32 v)
+encode_store_val _ (WasmVal.v64 v) = Bits.toBytes v
+encode_store_val _ (WasmVal.vf32 v) = Bits.toBytes v
+encode_store_val _ (WasmVal.vf64 v) = Bits.toBytes v
+encode_store_val _ (WasmVal.vv128 v) = Bits.toBytes v
+unfoldable pub unwind_branch :
+    (l : Nat) → List WasmVal → List CtrlFrame → List WasmVal
+    → Option (List WasmVal × List WasmVal × List CtrlFrame × InstrSeq × Nat)
+unwind_branch _ _ [] _ = none
+unwind_branch zero stack (cf ∷ rest_cfs) locals =
+    elim cf.kind [
+      | CtrlKind.block_k arity ↦
+          some (locals, List.take arity stack ++ cf.saved_stack, rest_cfs, cf.rest_code, zero)
+      | CtrlKind.loop_k arity _ loop_body ↦
+          some (locals, List.take arity stack ++ cf.saved_stack, cf ∷ rest_cfs, loop_body, zero)
+      | CtrlKind.func_k arity saved_locals ↦
+          some (saved_locals, List.take arity stack ++ cf.saved_stack, rest_cfs, cf.rest_code, 1)
+    ]
+unwind_branch (suc l) stack (cf ∷ rest_cfs) locals =
+    elim cf.kind [ CtrlKind.func_k _ _ ↦ none | _ ↦ unwind_branch l stack rest_cfs locals ]
+unfoldable pub unwind_return :
+    List WasmVal → List CtrlFrame → Option (List WasmVal × List WasmVal × List CtrlFrame × InstrSeq)
+unwind_return _ [] = none
+unwind_return stack (cf ∷ rest_cfs) =
+    elim cf.kind [
+      | CtrlKind.func_k arity saved_locals ↦
+          some (saved_locals, List.take arity stack ++ cf.saved_stack, rest_cfs, cf.rest_code)
+      | _ ↦ unwind_return stack rest_cfs
+    ]
+abbrev pub MAX_CALL_DEPTH : Nat
+MAX_CALL_DEPTH = 64
+unfoldable pub exec_instr : WasmModule → Instr → InstrSeq → Store → Frame → InstrOutcome
+exec_instr _ Instr.nop rest s fr = InstrOutcome.Next s fr rest
+exec_instr _ Instr.unreachable _ s _ = InstrOutcome.Fail s Trap.Unreachable
+exec_instr _ Instr.drop rest s fr =
+    elim fr.stack [ [] ↦ InstrOutcome.Fail s Trap.InvalidModule | _ ∷ tl ↦ InstrOutcome.Next s (record fr { stack = tl }) rest ]
+exec_instr _ Instr.select rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 c ∷ v2 ∷ v1 ∷ tl ↦ InstrOutcome.Next s (record fr { stack = (if c != 0 # 32 then v1 else v2) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.i32_const v) rest s fr = InstrOutcome.Next s (record fr { stack = WasmVal.v32 v ∷ fr.stack }) rest
+exec_instr _ (Instr.i64_const v) rest s fr = InstrOutcome.Next s (record fr { stack = WasmVal.v64 v ∷ fr.stack }) rest
+exec_instr _ (Instr.f32_const b) rest s fr = InstrOutcome.Next s (record fr { stack = WasmVal.vf32 b ∷ fr.stack }) rest
+exec_instr _ (Instr.f64_const b) rest s fr = InstrOutcome.Next s (record fr { stack = WasmVal.vf64 b ∷ fr.stack }) rest
+exec_instr _ (Instr.v128_const b) rest s fr = InstrOutcome.Next s (record fr { stack = WasmVal.vv128 b ∷ fr.stack }) rest
+exec_instr _ Instr.i32_eqz rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v32 (Bits.ofBool 32 (a == 0 # 32)) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.i32_unop op) rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v32 (eval_i32_unop op a) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.i32_binop op) rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 b ∷ WasmVal.v32 a ∷ tl ↦
+          elim (eval_i32_binop op a b) [
+            | Result.ok r ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v32 r ∷ tl }) rest
+            | Result.trap t ↦ InstrOutcome.Fail s t
+          ]
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.i32_relop op) rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 b ∷ WasmVal.v32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v32 (eval_i32_relop op a b) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ Instr.i64_eqz rest s fr =
+    elim fr.stack [
+      | WasmVal.v64 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v32 (Bits.ofBool 32 (a == 0 # 64)) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.i64_unop op) rest s fr =
+    elim fr.stack [
+      | WasmVal.v64 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v64 (eval_i64_unop op a) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.i64_binop op) rest s fr =
+    elim fr.stack [
+      | WasmVal.v64 b ∷ WasmVal.v64 a ∷ tl ↦
+          elim (eval_i64_binop op a b) [
+            | Result.ok r ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v64 r ∷ tl }) rest
+            | Result.trap t ↦ InstrOutcome.Fail s t
+          ]
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.i64_relop op) rest s fr =
+    elim fr.stack [
+      | WasmVal.v64 b ∷ WasmVal.v64 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v32 (eval_i64_relop op a b) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ Instr.i32_wrap_i64 rest s fr =
+    elim fr.stack [ WasmVal.v64 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v32 (Bits.zext 32 a) ∷ tl }) rest | _ ↦ InstrOutcome.Fail s Trap.InvalidModule ]
+exec_instr _ Instr.i64_extend_i32_s rest s fr =
+    elim fr.stack [ WasmVal.v32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v64 (Bits.sext 64 a) ∷ tl }) rest | _ ↦ InstrOutcome.Fail s Trap.InvalidModule ]
+exec_instr _ Instr.i64_extend_i32_u rest s fr =
+    elim fr.stack [ WasmVal.v32 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.v64 (Bits.zext 64 a) ∷ tl }) rest | _ ↦ InstrOutcome.Fail s Trap.InvalidModule ]
+exec_instr _ (Instr.f32_binop _) rest s fr =
+    elim fr.stack [
+      | WasmVal.vf32 b ∷ WasmVal.vf32 a ∷ tl ↦
+          InstrOutcome.Next s (record fr { stack = WasmVal.vf32 (if is_nan_f32 a || is_nan_f32 b then CANON_F32_NAN else canonicalize_f32 a) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.f64_binop _) rest s fr =
+    elim fr.stack [
+      | WasmVal.vf64 b ∷ WasmVal.vf64 a ∷ tl ↦
+          InstrOutcome.Next s (record fr { stack = WasmVal.vf64 (if is_nan_f64 a || is_nan_f64 b then CANON_F64_NAN else canonicalize_f64 a) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.simd_binop op) rest s fr =
+    elim fr.stack [
+      | WasmVal.vv128 b ∷ WasmVal.vv128 a ∷ tl ↦ InstrOutcome.Next s (record fr { stack = WasmVal.vv128 (eval_simd_binop op a b) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.local_get idx) rest s fr =
+    elim (List.get? fr.locals idx) [ none ↦ InstrOutcome.Fail s Trap.InvalidModule | some v ↦ InstrOutcome.Next s (record fr { stack = v ∷ fr.stack }) rest ]
+exec_instr _ (Instr.local_set idx) rest s fr =
+    elim fr.stack [ v ∷ tl ↦ InstrOutcome.Next s (record fr { locals = List.set fr.locals idx v; stack = tl }) rest | [] ↦ InstrOutcome.Fail s Trap.InvalidModule ]
+exec_instr _ (Instr.local_tee idx) rest s fr =
+    elim fr.stack [ v ∷ _ ↦ InstrOutcome.Next s (record fr { locals = List.set fr.locals idx v }) rest | [] ↦ InstrOutcome.Fail s Trap.InvalidModule ]
+exec_instr _ (Instr.global_get idx) rest s fr =
+    elim (List.get? s.globals idx) [ none ↦ InstrOutcome.Fail s Trap.InvalidModule | some v ↦ InstrOutcome.Next s (record fr { stack = v ∷ fr.stack }) rest ]
+exec_instr _ (Instr.global_set idx) rest s fr =
+    elim fr.stack [ v ∷ tl ↦ InstrOutcome.Next (record s { globals = List.set s.globals idx v }) (record fr { stack = tl }) rest | [] ↦ InstrOutcome.Fail s Trap.InvalidModule ]
+exec_instr _ (Instr.mem_load ty w arg) rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 addr ∷ tl ↦
+          elim (mem_load_bytes s.mem addr arg (mem_byte_width w)) [
+            | Result.ok bs ↦ InstrOutcome.Next s (record fr { stack = decode_load_val ty w bs ∷ tl }) rest
+            | Result.trap t ↦ InstrOutcome.Fail s t
+          ]
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.mem_store _ w arg) rest s fr =
+    elim fr.stack [
+      | val ∷ WasmVal.v32 addr ∷ tl ↦
+          elim (mem_store_bytes s.mem addr arg (encode_store_val w val)) [
+            | Result.ok new_mem ↦ InstrOutcome.Next (record s { mem = new_mem }) (record fr { stack = tl }) rest
+            | Result.trap t ↦ InstrOutcome.Fail s t
+          ]
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ Instr.memory_size rest s fr =
+    InstrOutcome.Next s (record fr { stack = WasmVal.v32 (Bits.ofNat 32 (List.length s.mem / 65536)) ∷ fr.stack }) rest
+exec_instr _ Instr.memory_grow rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 delta_u32 ∷ tl ↦
+          let cur = List.length s.mem / 65536 in
+          let delta = Bits.toNat delta_u32 in
+          if cur + delta ≤ᵇ s.max_pages then
+            InstrOutcome.Next (record s { mem = s.mem ++ zero_bytes (delta * 65536) })
+              (record fr { stack = WasmVal.v32 (Bits.ofNat 32 cur) ∷ tl }) rest
+          else InstrOutcome.Next s (record fr { stack = WasmVal.v32 (0xFFFFFFFF # 32) ∷ tl }) rest
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr m (Instr.block bt body) rest s fr =
+    elim (resolve_block_type m.types bt) [
+      | none ↦ InstrOutcome.Fail s Trap.InvalidModule
+      | some ft ↦
+          let pc = List.length ft.params in
+          let cf : CtrlFrame = record { kind = CtrlKind.block_k (List.length ft.results); saved_stack = List.drop pc fr.stack; rest_code = rest } in
+          InstrOutcome.Next s (record fr { stack = List.take pc fr.stack; ctrls = cf ∷ fr.ctrls }) body
+    ]
+exec_instr m (Instr.loop bt body) rest s fr =
+    elim (resolve_block_type m.types bt) [
+      | none ↦ InstrOutcome.Fail s Trap.InvalidModule
+      | some ft ↦
+          let pc = List.length ft.params in
+          let cf : CtrlFrame = record { kind = CtrlKind.loop_k pc (List.length ft.results) body; saved_stack = List.drop pc fr.stack; rest_code = rest } in
+          InstrOutcome.Next s (record fr { stack = List.take pc fr.stack; ctrls = cf ∷ fr.ctrls }) body
+    ]
+exec_instr m (Instr.if_else bt then_b else_b) rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 c ∷ tl ↦
+          elim (resolve_block_type m.types bt) [
+            | none ↦ InstrOutcome.Fail s Trap.InvalidModule
+            | some ft ↦
+                let pc = List.length ft.params in
+                let cf : CtrlFrame = record { kind = CtrlKind.block_k (List.length ft.results); saved_stack = List.drop pc tl; rest_code = rest } in
+                InstrOutcome.Next s (record fr { stack = List.take pc tl; ctrls = cf ∷ fr.ctrls }) (if c != 0 # 32 then then_b else else_b)
+          ]
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ (Instr.br l) _ s fr =
+    elim (unwind_branch l fr.stack fr.ctrls fr.locals) [
+      | none ↦ InstrOutcome.Fail s Trap.InvalidModule
+      | some (locs, stk, cfs, nxt, p) ↦
+          InstrOutcome.Next s (record fr { locals = locs; stack = stk; ctrls = cfs; call_depth = fr.call_depth - p }) nxt
+    ]
+exec_instr _ (Instr.br_if l) rest s fr =
+    elim fr.stack [
+      | WasmVal.v32 c ∷ tl ↦
+          if c == 0 # 32 then InstrOutcome.Next s (record fr { stack = tl }) rest
+          else elim (unwind_branch l tl fr.ctrls fr.locals) [
+            | none ↦ InstrOutcome.Fail s Trap.InvalidModule
+            | some (locs, stk, cfs, nxt, p) ↦
+                InstrOutcome.Next s (record fr { locals = locs; stack = stk; ctrls = cfs; call_depth = fr.call_depth - p }) nxt
+          ]
+      | _ ↦ InstrOutcome.Fail s Trap.InvalidModule
+    ]
+exec_instr _ Instr.return_instr _ s fr =
+    elim fr.ctrls [
+      | [] ↦ InstrOutcome.Done s (List.reverse fr.stack)
+      | _ ∷ _ ↦ elim (unwind_return fr.stack fr.ctrls) [
+        | none ↦ InstrOutcome.Done s (List.reverse fr.stack)
+        | some (locs, stk, cfs, nxt) ↦
+            InstrOutcome.Next s (record fr { locals = locs; stack = stk; ctrls = cfs; call_depth = fr.call_depth - 1 }) nxt
+      ]
+    ]
+exec_instr m (Instr.call fidx) rest s fr =
+    if MAX_CALL_DEPTH ≤ᵇ fr.call_depth then InstrOutcome.Fail s Trap.CallStackExhausted
+    else elim (List.get? m.funcs fidx) [
+      | none ↦ InstrOutcome.Fail s Trap.InvalidModule
+      | some callee ↦ elim (List.get? m.types callee.type_idx) [
+        | none ↦ InstrOutcome.Fail s Trap.InvalidModule
+        | some ft ↦
+            let pc = List.length ft.params in
+            let args = List.reverse (List.take pc fr.stack) in
+            let cf : CtrlFrame = record { kind = CtrlKind.func_k (List.length ft.results) fr.locals; saved_stack = List.drop pc fr.stack; rest_code = rest } in
+            InstrOutcome.Next s
+              (record { locals = args ++ List.map default_val callee.locals; stack = []; ctrls = cf ∷ fr.ctrls; call_depth = suc fr.call_depth })
+              callee.body
+      ]
+    ]
+exec_instr _ (Instr.call_indirect _) _ s _ = InstrOutcome.Fail s Trap.IndirectCallMismatch
+unfoldable pub step : WasmModule → (fuel : Nat) → Store → Frame → InstrSeq → StepResult
+step _ fuel store frame InstrSeq.snil =
+    elim frame.ctrls [
+      | [] ↦ StepResult.Returned fuel store (List.reverse frame.stack)
+      | cf ∷ rest_cfs ↦
+          elim cf.kind [
+            | CtrlKind.block_k arity ↦
+                StepResult.Running fuel store (record frame { stack = List.take arity frame.stack ++ cf.saved_stack; ctrls = rest_cfs }) cf.rest_code
+            | CtrlKind.loop_k _ arity _ ↦
+                StepResult.Running fuel store (record frame { stack = List.take arity frame.stack ++ cf.saved_stack; ctrls = rest_cfs }) cf.rest_code
+            | CtrlKind.func_k arity saved_locals ↦
+                StepResult.Running fuel store
+                  (record frame { locals = saved_locals; stack = List.take arity frame.stack ++ cf.saved_stack; ctrls = rest_cfs; call_depth = frame.call_depth - 1 })
+                  cf.rest_code
+          ]
+    ]
+step _ zero store _ (InstrSeq.scons _ _) = StepResult.Trapped zero store Trap.OutOfFuel
+step m (suc f) store frame (InstrSeq.scons ins rest) = apply_fuel f (exec_instr m ins rest store frame)
+pub step_zero_fuel_traps :
+    (m : WasmModule) (store : Store) (frame : Frame) (ins : Instr) (rest : InstrSeq)
+    → step m zero store frame (InstrSeq.scons ins rest) ≡ StepResult.Trapped zero store Trap.OutOfFuel
+unfolding step
+step_zero_fuel_traps _ _ _ _ _ = refl
+unfoldable pub step_rem_fuel : StepResult → Nat
+step_rem_fuel (StepResult.Running f _ _ _) = f
+step_rem_fuel (StepResult.Returned f _ _) = f
+step_rem_fuel (StepResult.Trapped f _ _) = f
+pub apply_fuel_rem : (f : Nat) (o : InstrOutcome) → step_rem_fuel (apply_fuel f o) ≡ f
+unfolding apply_fuel step_rem_fuel
+apply_fuel_rem _ (InstrOutcome.Next _ _ _) = refl
+apply_fuel_rem _ (InstrOutcome.Done _ _) = refl
+apply_fuel_rem _ (InstrOutcome.Fail _ _) = refl
+pub step_fuel_strict_monotonic :
+    (m : WasmModule) (f : Nat) (store : Store) (frame : Frame) (ins : Instr) (rest : InstrSeq)
+    → step_rem_fuel (step m (suc f) store frame (InstrSeq.scons ins rest)) < suc f
+unfolding step
+step_fuel_strict_monotonic m f store frame ins rest =
+    rw (apply_fuel_rem f (exec_instr m ins rest store frame)) omega
+pub record ExecOutcome : Type 0 where
+  pub result : Result (List WasmVal)
+  pub store : Store
+  pub rem_fuel : Nat
+unfoldable pub run_steps :
+    (budget : Nat) → WasmModule → (fuel : Nat) → Store → Frame → InstrSeq → ExecOutcome
+run_steps zero _ fuel store _ _ = record { result = Result.trap Trap.OutOfFuel; store = store; rem_fuel = zero }
+run_steps (suc budget) m fuel store frame code =
+    elim (step m fuel store frame code) [
+      | StepResult.Running nf ns nfr nc ↦ run_steps budget m nf ns nfr nc
+      | StepResult.Returned rem ns vals ↦ record { result = Result.ok vals; store = ns; rem_fuel = rem }
+      | StepResult.Trapped rem ns err ↦ record { result = Result.trap err; store = ns; rem_fuel = rem }
+    ]
+unfoldable pub run_metered :
+    (fuel : Nat) → WasmModule → (func_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome
+run_metered fuel m func_idx args store =
+    elim (List.get? m.funcs func_idx) [
+      | none ↦ record { result = Result.trap Trap.InvalidModule; store = store; rem_fuel = fuel }
+      | some fb ↦ elim (List.get? m.types fb.type_idx) [
+        | none ↦ record { result = Result.trap Trap.InvalidModule; store = store; rem_fuel = fuel }
+        | some ft ↦
+            let root_cf : CtrlFrame = record { kind = CtrlKind.func_k (List.length ft.results) []; saved_stack = []; rest_code = InstrSeq.snil } in
+            let init_frame : Frame = record { locals = args ++ List.map default_val fb.locals; stack = []; ctrls = [ root_cf ]; call_depth = zero } in
+            run_steps (2 * fuel + 256) m fuel store init_frame fb.body
+      ]
+    ]

@@ -1,0 +1,17 @@
+-- Shared Deterministic Fuel Monotonicity & Loop-Backedge Termination Lemmas.
+from X86.Init use Nat, suc, ◌<◌, ◌≤◌
+
+-- Multi-step transitive fuel bound: two consecutive instruction steps strictly decrease fuel by at least 2.
+pub two_step_fuel_decrease :
+    (f2 f1 f0 : Nat)
+    → f1 < f2
+    → f0 < f1
+    → suc f0 < f2
+two_step_fuel_decrease _ _ _ h1 h0 = omega only (h1, h0)
+
+-- Loop backedge termination variant: `rem_fuel` is a strict well-founded ranking function on `<` over `Nat`.
+pub loop_backedge_variant_decreases :
+    (fuel_before_body fuel_after_br : Nat)
+    → fuel_after_br ≤ fuel_before_body
+    → fuel_after_br < suc fuel_before_body
+loop_backedge_variant_decreases _ _ h = omega only h

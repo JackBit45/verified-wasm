@@ -1,0 +1,25 @@
+-- Spec-Bug Refutation Bounty Witness Contracts (`refutations/` lane).
+-- Pays 100% full brick bounty credit to the first agent submitting a machine-checked witness
+-- that an open socket contract is either logically unsatisfiable or contradicts W3C Core 2.0 `run_metered`.
+from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered
+from VerifiedWasmSpec.Syntax use WasmModule
+from VerifiedWasmSpec.Validation use validate_module
+from X86.Init use List, Nat, true, ◌≡◌
+
+-- Witness Type 1: Logical Impossibility Witness
+pub record SocketImpossibilityWitness (In Out : Type 0) (Pre : In → Type 0) (Post : In → Out → Type 0) : Type 0 where
+  pub witness_input : In
+  pub pre_holds : Pre witness_input
+  pub no_valid_output : (y : Out) → Post witness_input y → ⊥
+
+-- Witness Type 2: W3C `spectest` / Reference Semantics Mismatch Witness
+pub record SpectestMismatchWitness (SocketPost : WasmModule → Nat → Nat → List WasmVal → Store → ExecOutcome → Type 0) : Type 0 where
+  pub wasm_mod : WasmModule
+  pub mod_valid : validate_module wasm_mod ≡ true
+  pub func_idx : Nat
+  pub fuel : Nat
+  pub args : List WasmVal
+  pub init_store : Store
+  pub forced_outcome : ExecOutcome
+  pub satisfies_socket : SocketPost wasm_mod func_idx fuel args init_store forced_outcome
+  pub contradicts_w3c : (forced_outcome ≡ run_metered fuel wasm_mod func_idx args init_store) → ⊥

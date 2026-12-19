@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = [
+    "verified-wasm",
+    "verifier/diff_oracle",
+]

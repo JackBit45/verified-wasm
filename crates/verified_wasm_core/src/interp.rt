@@ -1,0 +1,972 @@
+//! Stage 2 Bricks `s2-fuel-meter` .. `s2-interp-step-engine`:
+//! Verified Deterministic Fuel-Metered WebAssembly Interpreter.
+
+use crate::types::{
+    ExecReceipt, ExportKind, IntBinKind, IntRelKind, IntUnKind, MemLoadKind, MemStoreKind,
+    TrapCode, ValType, VerifiedModule, WasmOp,
+};
+
+ghost {
+  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact
+};
+
+pub const WASM_PAGE_BYTES: usize = 65536;
+pub const MAX_CALL_DEPTH: usize = 64;
+
+#[derive(Drop)]
+pub struct VerifiedInstance {
+    pub module: VerifiedModule,
+    pub memory: Vec<u8>,
+    pub max_pages: u32,
+    pub globals: Vec<u64>,
+}
+
+#[derive(Clone, Copy)]
+struct ActiveFrame {
+    func_idx: usize,
+    pc: usize,
+    locals_base: usize,
+    locals_len: usize,
+    stack_base: usize,
+    num_results: u8,
+}
+
+/// Proved 64-bit zero-extended Wasm effective address (`0xFFFF_FFFF + 4 == 0x1_0000_0003`, never wraps to `3`).
+pub fn sfi_effective_addr(base: u32, offset: u32) -> u64
+    ensures { SfiEffectiveAddrExact base offset result }
+{
+    (base as u64) + (offset as u64)
+}
+
+/// Proved strict monotonic fuel decrement (`fuel == 0` -> `(false, 0)`, `fuel > 0` -> `(true, fuel - 1)`).
+pub fn fuel_tick(fuel: u64) -> (bool, u64)
+    ensures { FuelTickExact fuel result.0 result.1 }
+{
+    if fuel == 0 {
+        (false, 0)
+    } else {
+        (true, fuel - 1)
+    }
+}
+
+/// Deterministic canonical quiet-NaN normalizers (W3C Core §4.3.3).
+pub fn canon_f32_bits(bits: u32) -> u32 {
+    if (bits & 0x7F80_0000) == 0x7F80_0000 && (bits & 0x007F_FFFF) != 0 {
+        0x7FC0_0000
+    } else {
+        bits
+    }
+}
+
+pub fn canon_f64_bits(bits: u64) -> u64 {
+    if (bits & 0x7FF0_0000_0000_0000) == 0x7FF0_0000_0000_0000
+        && (bits & 0x000F_FFFF_FFFF_FFFF) != 0
+    {
+        0x7FF8_0000_0000_0000
+    } else {
+        bits
+    }
+}
+
+#[inline]
+fn low32(x: u64) -> u32 {
+    (x & 0xFFFF_FFFF) as u32
+}
+
+fn ctz_u32(x: u32) -> u32 {
+    if x == 0 {
+        32
+    } else {
+        let lsb = x & x.wrapping_neg();
+        let lz = lsb.leading_zeros();
+        if lz <= 31 { 31 - lz } else { 0 }
+    }
+}
+
+fn ctz_u64(x: u64) -> u32 {
+    if x == 0 {
+        64
+    } else {
+        let lsb = x & x.wrapping_neg();
+        let lz = lsb.leading_zeros();
+        if lz <= 63 { 63 - lz } else { 0 }
+    }
+}
+
+pub fn eval_i32_bin(kind: IntBinKind, a: u32, b: u32) -> Result<u32, TrapCode> {
+    match kind {
+        IntBinKind::Add => Ok(a.wrapping_add(b)),
+        IntBinKind::Sub => Ok(a.wrapping_sub(b)),
+        IntBinKind::Mul => Ok(a.wrapping_mul(b)),
+        IntBinKind::DivU => {
+            if b == 0 {
+                Err(TrapCode::DivByZero)
+            } else {
+                Ok(a / b)
+            }
+        }
+        IntBinKind::RemU => {
+            if b == 0 {
+                Err(TrapCode::DivByZero)
+            } else {
+                Ok(a % b)
+            }
+        }
+        IntBinKind::DivS => {
+            let sa = a.cast_signed();
+            let sb = b.cast_signed();
+            if sb == 0 {
+                Err(TrapCode::DivByZero)
+            } else if sa == i32::MIN && sb == -1 {
+                Err(TrapCode::IntegerOverflow)
+            } else {
+                Ok((sa / sb).cast_unsigned())
+            }
+        }
+        IntBinKind::RemS => {
+            let sa = a.cast_signed();
+            let sb = b.cast_signed();
+            if sb == 0 {
+                Err(TrapCode::DivByZero)
+            } else if sa == i32::MIN && sb == -1 {
+                Ok(0)
+            } else {
+                Ok((sa % sb).cast_unsigned())
+            }
+        }
+        IntBinKind::And => Ok(a & b),
+        IntBinKind::Or => Ok(a | b),
+        IntBinKind::Xor => Ok(a ^ b),
+        IntBinKind::Shl => Ok(a.wrapping_shl(b)),
+        IntBinKind::ShrU => Ok(a.wrapping_shr(b)),
+        IntBinKind::ShrS => Ok(a.cast_signed().wrapping_shr(b).cast_unsigned()),
+        IntBinKind::Rotl => Ok(a.rotate_left(b & 31)),
+        IntBinKind::Rotr => Ok(a.rotate_right(b & 31)),
+    }
+}
+
+pub fn eval_i64_bin(kind: IntBinKind, a: u64, b: u64) -> Result<u64, TrapCode> {
+    let sh = (b & 63) as u32;
+    match kind {
+        IntBinKind::Add => Ok(a.wrapping_add(b)),
+        IntBinKind::Sub => Ok(a.wrapping_sub(b)),
+        IntBinKind::Mul => Ok(a.wrapping_mul(b)),
+        IntBinKind::DivU => {
+            if b == 0 {
+                Err(TrapCode::DivByZero)
+            } else {
+                Ok(a / b)
+            }
+        }
+        IntBinKind::RemU => {
+            if b == 0 {
+                Err(TrapCode::DivByZero)
+            } else {
+                Ok(a % b)
+            }
+        }
+        IntBinKind::DivS => {
+            let sa = a.cast_signed();
+            let sb = b.cast_signed();
+            if sb == 0 {
+                Err(TrapCode::DivByZero)
+            } else if sa == i64::MIN && sb == -1 {
+                Err(TrapCode::IntegerOverflow)
+            } else {
+                Ok((sa / sb).cast_unsigned())
+            }
+        }
+        IntBinKind::RemS => {
+            let sa = a.cast_signed();
+            let sb = b.cast_signed();
+            if sb == 0 {
+                Err(TrapCode::DivByZero)
+            } else if sa == i64::MIN && sb == -1 {
+                Ok(0)
+            } else {
+                Ok((sa % sb).cast_unsigned())
+            }
+        }
+        IntBinKind::And => Ok(a & b),
+        IntBinKind::Or => Ok(a | b),
+        IntBinKind::Xor => Ok(a ^ b),
+        IntBinKind::Shl => Ok(a.wrapping_shl(sh)),
+        IntBinKind::ShrU => Ok(a.wrapping_shr(sh)),
+        IntBinKind::ShrS => Ok(a.cast_signed().wrapping_shr(sh).cast_unsigned()),
+        IntBinKind::Rotl => Ok(a.rotate_left(sh)),
+        IntBinKind::Rotr => Ok(a.rotate_right(sh)),
+    }
+}
+
+pub fn eval_i32_rel(kind: IntRelKind, a: u32, b: u32) -> u32 {
+    let sa = a.cast_signed();
+    let sb = b.cast_signed();
+    let cond = match kind {
+        IntRelKind::Eq => a == b,
+        IntRelKind::Ne => a != b,
+        IntRelKind::LtS => sa < sb,
+        IntRelKind::LtU => a < b,
+        IntRelKind::GtS => sa > sb,
+        IntRelKind::GtU => a > b,
+        IntRelKind::LeS => sa <= sb,
+        IntRelKind::LeU => a <= b,
+        IntRelKind::GeS => sa >= sb,
+        IntRelKind::GeU => a >= b,
+    };
+    if cond { 1 } else { 0 }
+}
+
+pub fn eval_i64_rel(kind: IntRelKind, a: u64, b: u64) -> u32 {
+    let sa = a.cast_signed();
+    let sb = b.cast_signed();
+    let cond = match kind {
+        IntRelKind::Eq => a == b,
+        IntRelKind::Ne => a != b,
+        IntRelKind::LtS => sa < sb,
+        IntRelKind::LtU => a < b,
+        IntRelKind::GtS => sa > sb,
+        IntRelKind::GtU => a > b,
+        IntRelKind::LeS => sa <= sb,
+        IntRelKind::LeU => a <= b,
+        IntRelKind::GeS => sa >= sb,
+        IntRelKind::GeU => a >= b,
+    };
+    if cond { 1 } else { 0 }
+}
+
+fn mem_load(mem: &[u8], kind: MemLoadKind, base: u32, offset: u32) -> Result<u64, TrapCode> {
+    let ea = sfi_effective_addr(base, offset);
+    let width: u64 = match kind {
+        MemLoadKind::I32Load8S
+        | MemLoadKind::I32Load8U
+        | MemLoadKind::I64Load8S
+        | MemLoadKind::I64Load8U => 1,
+        MemLoadKind::I32Load16S
+        | MemLoadKind::I32Load16U
+        | MemLoadKind::I64Load16S
+        | MemLoadKind::I64Load16U => 2,
+        MemLoadKind::I32Load | MemLoadKind::I64Load32S | MemLoadKind::I64Load32U => 4,
+        MemLoadKind::I64Load => 8,
+    };
+    if ea + width > (mem.len() as u64) {
+        return Err(TrapCode::OutOfBoundsMemory);
+    }
+    let idx = ea as usize;
+    match kind {
+        MemLoadKind::I32Load8U => Ok(mem[idx] as u64),
+        MemLoadKind::I32Load8S => Ok((mem[idx].cast_signed() as i32).cast_unsigned() as u64),
+        MemLoadKind::I64Load8U => Ok(mem[idx] as u64),
+        MemLoadKind::I64Load8S => Ok((mem[idx].cast_signed() as i64).cast_unsigned()),
+        MemLoadKind::I32Load16U => {
+            let v = u16::from_le_bytes([mem[idx], mem[idx + 1]]);
+            Ok(v as u64)
+        }
+        MemLoadKind::I32Load16S => {
+            let v = i16::from_le_bytes([mem[idx], mem[idx + 1]]);
+            Ok((v as i32).cast_unsigned() as u64)
+        }
+        MemLoadKind::I64Load16U => {
+            let v = u16::from_le_bytes([mem[idx], mem[idx + 1]]);
+            Ok(v as u64)
+        }
+        MemLoadKind::I64Load16S => {
+            let v = i16::from_le_bytes([mem[idx], mem[idx + 1]]);
+            Ok((v as i64).cast_unsigned())
+        }
+        MemLoadKind::I32Load | MemLoadKind::I64Load32U => {
+            let v = u32::from_le_bytes([mem[idx], mem[idx + 1], mem[idx + 2], mem[idx + 3]]);
+            Ok(v as u64)
+        }
+        MemLoadKind::I64Load32S => {
+            let v = i32::from_le_bytes([mem[idx], mem[idx + 1], mem[idx + 2], mem[idx + 3]]);
+            Ok((v as i64).cast_unsigned())
+        }
+        MemLoadKind::I64Load => {
+            let v = u64::from_le_bytes([
+                mem[idx],
+                mem[idx + 1],
+                mem[idx + 2],
+                mem[idx + 3],
+                mem[idx + 4],
+                mem[idx + 5],
+                mem[idx + 6],
+                mem[idx + 7],
+            ]);
+            Ok(v)
+        }
+    }
+}
+
+fn mem_store(
+    mem: &mut [u8],
+    kind: MemStoreKind,
+    base: u32,
+    offset: u32,
+    val: u64,
+) -> Result<(), TrapCode> {
+    let ea = sfi_effective_addr(base, offset);
+    let width: u64 = match kind {
+        MemStoreKind::I32Store8 | MemStoreKind::I64Store8 => 1,
+        MemStoreKind::I32Store16 | MemStoreKind::I64Store16 => 2,
+        MemStoreKind::I32Store | MemStoreKind::I64Store32 => 4,
+        MemStoreKind::I64Store => 8,
+    };
+    if ea + width > (mem.len() as u64) {
+        return Err(TrapCode::OutOfBoundsMemory);
+    }
+    let idx = ea as usize;
+    match kind {
+        MemStoreKind::I32Store8 | MemStoreKind::I64Store8 => {
+            mem[idx] = (val & 0xFF) as u8;
+        }
+        MemStoreKind::I32Store16 | MemStoreKind::I64Store16 => {
+            let b = ((val & 0xFFFF) as u16).to_le_bytes();
+            mem[idx] = b[0];
+            mem[idx + 1] = b[1];
+        }
+        MemStoreKind::I32Store | MemStoreKind::I64Store32 => {
+            let b = low32(val).to_le_bytes();
+            mem[idx] = b[0];
+            mem[idx + 1] = b[1];
+            mem[idx + 2] = b[2];
+            mem[idx + 3] = b[3];
+        }
+        MemStoreKind::I64Store => {
+            let b = val.to_le_bytes();
+            mem[idx] = b[0];
+            mem[idx + 1] = b[1];
+            mem[idx + 2] = b[2];
+            mem[idx + 3] = b[3];
+            mem[idx + 4] = b[4];
+            mem[idx + 5] = b[5];
+            mem[idx + 6] = b[6];
+            mem[idx + 7] = b[7];
+        }
+    }
+    Ok(())
+}
+
+pub fn instantiate_verified_module(module: VerifiedModule) -> Result<VerifiedInstance, TrapCode> {
+    let mut mem = Vec::new();
+    let mut max_pages = module.config.max_memory_pages;
+    if let Some(lim) = module.memory {
+        if let Some(hi) = lim.max_pages {
+            if hi < max_pages {
+                max_pages = hi;
+            }
+        }
+        let init_bytes = (lim.min_pages as usize).checked_mul(WASM_PAGE_BYTES);
+        let Some(sz) = init_bytes else {
+            return Err(TrapCode::OutOfBoundsMemory);
+        };
+        mem.resize(sz, 0u8);
+    }
+
+    // Apply active data segments with strict bounds check
+    let mut di: usize = 0;
+    while di < module.datas.len() {
+        let seg = &module.datas[di];
+        let start = seg.offset as usize;
+        let Some(end) = start.checked_add(seg.bytes.len()) else {
+            return Err(TrapCode::OutOfBoundsMemory);
+        };
+        if end > mem.len() {
+            return Err(TrapCode::OutOfBoundsMemory);
+        }
+        let mut bi: usize = 0;
+        while bi < seg.bytes.len() {
+            let Some(dst_i) = start.checked_add(bi) else { return Err(TrapCode::OutOfBoundsMemory); };
+            if dst_i >= mem.len() { return Err(TrapCode::OutOfBoundsMemory); }
+            mem[dst_i] = seg.bytes[bi];
+            bi += 1;
+        }
+        di += 1;
+    }
+
+    let mut globals = Vec::new();
+    let mut gi: usize = 0;
+    while gi < module.globals.len() {
+        globals.push(module.globals[gi].init_bits);
+        gi += 1;
+    }
+
+    Ok(VerifiedInstance {
+        module,
+        memory: mem,
+        max_pages,
+        globals,
+    })
+}
+
+pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {
+    let mut i: usize = 0;
+    while i < module.exports.len() {
+        if module.exports[i].kind == ExportKind::Func
+            && module.exports[i].name.as_slice() == export_name
+        {
+            return Some(module.exports[i].index as usize);
+        }
+        i += 1;
+    }
+    None
+}
+
+fn pop_u64(vstack: &mut Vec<u64>, floor: usize) -> Result<u64, TrapCode> {
+    if vstack.len() <= floor {
+        return Err(TrapCode::InvalidModule);
+    }
+    match vstack.pop() {
+        Some(v) => Ok(v),
+        None => Err(TrapCode::InvalidModule),
+    }
+}
+
+pub fn exec_func_metered(
+    inst: &mut VerifiedInstance,
+    func_idx: usize,
+    args: &[u64],
+    initial_fuel: u64,
+) -> ExecReceipt {
+    if func_idx >= inst.module.funcs.len() {
+        return ExecReceipt {
+            trap: TrapCode::InvalidModule,
+            has_value: false,
+            value_bits: 0,
+            result_type: ValType::I32,
+            fuel_remaining: initial_fuel,
+            fuel_consumed: 0,
+        };
+    }
+
+    let root_tidx = inst.module.funcs[func_idx].type_idx as usize;
+    let root_num_params = inst.module.funcs[func_idx].num_params as usize;
+    let root_num_results = inst.module.funcs[func_idx].num_results;
+    let root_res_ty = if root_num_results == 1 && root_tidx < inst.module.types.len() && !inst.module.types[root_tidx].results.is_empty() {
+        inst.module.types[root_tidx].results[0]
+    } else {
+        ValType::I32
+    };
+
+    if args.len() != root_num_params {
+        return ExecReceipt {
+            trap: TrapCode::InvalidModule,
+            has_value: false,
+            value_bits: 0,
+            result_type: root_res_ty,
+            fuel_remaining: initial_fuel,
+            fuel_consumed: 0,
+        };
+    }
+
+    let mut fuel = initial_fuel;
+    let mut locals_arena: Vec<u64> = Vec::with_capacity(256);
+    let mut vstack: Vec<u64> = Vec::with_capacity(256);
+    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);
+
+    let root_total_locals = inst.module.funcs[func_idx].total_locals as usize;
+    let mut ai: usize = 0;
+    while ai < args.len() {
+        locals_arena.push(args[ai]);
+        ai += 1;
+    }
+    while locals_arena.len() < root_total_locals {
+        locals_arena.push(0);
+    }
+
+    frames.push(ActiveFrame {
+        func_idx,
+        pc: 0,
+        locals_base: 0,
+        locals_len: root_total_locals,
+        stack_base: 0,
+        num_results: root_num_results,
+    });
+
+    while !frames.is_empty() {
+        let top_i = frames.len() - 1;
+        let fr = frames[top_i];
+        if fr.func_idx >= inst.module.funcs.len() {
+            return ExecReceipt { trap: TrapCode::InvalidModule, has_value: false, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: initial_fuel.wrapping_sub(fuel) };
+        }
+        let ops_len = inst.module.funcs[fr.func_idx].ops.len();
+
+        if fr.pc >= ops_len {
+            let ret_val = if fr.num_results == 1 {
+                match pop_u64(&mut vstack, fr.stack_base) {
+                    Ok(v) => Some(v),
+                    Err(t) => {
+                        return ExecReceipt {
+                            trap: t,
+                            has_value: false,
+                            value_bits: 0,
+                            result_type: root_res_ty,
+                            fuel_remaining: fuel,
+                            fuel_consumed: initial_fuel.wrapping_sub(fuel),
+                        };
+                    }
+                }
+            } else {
+                None
+            };
+            vstack.truncate(fr.stack_base);
+            locals_arena.truncate(fr.locals_base);
+            let _ = frames.pop();
+            if frames.is_empty() {
+                return ExecReceipt {
+                    trap: TrapCode::None,
+                    has_value: ret_val.is_some(),
+                    value_bits: ret_val.unwrap_or(0),
+                    result_type: root_res_ty,
+                    fuel_remaining: fuel,
+                    fuel_consumed: initial_fuel.wrapping_sub(fuel),
+                };
+            }
+            if let Some(v) = ret_val {
+                vstack.push(v);
+            }
+            continue;
+        }
+
+        let op = inst.module.funcs[fr.func_idx].ops[fr.pc];
+
+        // Structural 0-fuel markers (`End` and `ElseJump`) match `InstrSeq.snil` in `VerifiedWasmSpec`.
+        match op {
+            WasmOp::End => {
+                frames[top_i].pc = fr.pc + 1;
+                continue;
+            }
+            WasmOp::ElseJump { end_pc } => {
+                frames[top_i].pc = end_pc as usize;
+                continue;
+            }
+            _ => {}
+        }
+
+        // Strict monotonic fuel decrement on every real instruction (`fuel == 0` -> `OutOfFuel`).
+        let (ok_fuel, next_fuel) = fuel_tick(fuel);
+        if !ok_fuel {
+            return ExecReceipt {
+                trap: TrapCode::OutOfFuel,
+                has_value: false,
+                value_bits: 0,
+                result_type: root_res_ty,
+                fuel_remaining: 0,
+                fuel_consumed: initial_fuel,
+            };
+        }
+        fuel = next_fuel;
+        frames[top_i].pc = fr.pc + 1;
+
+        let step_err: Option<TrapCode> = match op {
+            WasmOp::Unreachable => Some(TrapCode::Unreachable),
+            WasmOp::Nop => None,
+            WasmOp::Drop => match pop_u64(&mut vstack, fr.stack_base) {
+                Ok(_) => None,
+                Err(t) => Some(t),
+            },
+            WasmOp::Select => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(c) => match pop_u64(&mut vstack, fr.stack_base) {
+                    Err(t) => Some(t),
+                    Ok(v2) => match pop_u64(&mut vstack, fr.stack_base) {
+                        Err(t) => Some(t),
+                        Ok(v1) => {
+                            vstack.push(if low32(c) != 0 { v1 } else { v2 });
+                            None
+                        }
+                    },
+                },
+            },
+            WasmOp::I32Const(v) => {
+                vstack.push(v as u64);
+                None
+            }
+            WasmOp::I64Const(v) => {
+                vstack.push(v);
+                None
+            }
+            WasmOp::F32Const(v) => {
+                vstack.push(v as u64);
+                None
+            }
+            WasmOp::F64Const(v) => {
+                vstack.push(v);
+                None
+            }
+            WasmOp::I32Eqz => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(a) => {
+                    vstack.push(if low32(a) == 0 { 1 } else { 0 });
+                    None
+                }
+            },
+            WasmOp::I64Eqz => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(a) => {
+                    vstack.push(if a == 0 { 1 } else { 0 });
+                    None
+                }
+            },
+            WasmOp::I32Un(kind) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(raw) => {
+                    let a = low32(raw);
+                    let r = match kind {
+                        IntUnKind::Clz => a.leading_zeros(),
+                        IntUnKind::Ctz => ctz_u32(a),
+                        IntUnKind::Popcnt => a.count_ones(),
+                    };
+                    vstack.push(r as u64);
+                    None
+                }
+            },
+            WasmOp::I64Un(kind) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(a) => {
+                    let r = match kind {
+                        IntUnKind::Clz => a.leading_zeros() as u64,
+                        IntUnKind::Ctz => ctz_u64(a) as u64,
+                        IntUnKind::Popcnt => a.count_ones() as u64,
+                    };
+                    vstack.push(r);
+                    None
+                }
+            },
+            WasmOp::I32Bin(kind) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(b) => match pop_u64(&mut vstack, fr.stack_base) {
+                    Err(t) => Some(t),
+                    Ok(a) => match eval_i32_bin(kind, low32(a), low32(b)) {
+                        Ok(r) => {
+                            vstack.push(r as u64);
+                            None
+                        }
+                        Err(t) => Some(t),
+                    },
+                },
+            },
+            WasmOp::I64Bin(kind) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(b) => match pop_u64(&mut vstack, fr.stack_base) {
+                    Err(t) => Some(t),
+                    Ok(a) => match eval_i64_bin(kind, a, b) {
+                        Ok(r) => {
+                            vstack.push(r);
+                            None
+                        }
+                        Err(t) => Some(t),
+                    },
+                },
+            },
+            WasmOp::I32Rel(kind) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(b) => match pop_u64(&mut vstack, fr.stack_base) {
+                    Err(t) => Some(t),
+                    Ok(a) => {
+                        vstack.push(eval_i32_rel(kind, low32(a), low32(b)) as u64);
+                        None
+                    }
+                },
+            },
+            WasmOp::I64Rel(kind) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(b) => match pop_u64(&mut vstack, fr.stack_base) {
+                    Err(t) => Some(t),
+                    Ok(a) => {
+                        vstack.push(eval_i64_rel(kind, a, b) as u64);
+                        None
+                    }
+                },
+            },
+            WasmOp::I32WrapI64 => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(a) => {
+                    vstack.push(low32(a) as u64);
+                    None
+                }
+            },
+            WasmOp::I64ExtendI32S => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(a) => {
+                    let s = (low32(a).cast_signed() as i64).cast_unsigned();
+                    vstack.push(s);
+                    None
+                }
+            },
+            WasmOp::I64ExtendI32U => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(a) => {
+                    vstack.push(low32(a) as u64);
+                    None
+                }
+            },
+            WasmOp::LocalGet(idx) => {
+                let lu = idx as usize;
+                match fr.locals_base.checked_add(lu) {
+                    Some(pos_l) if lu < fr.locals_len && pos_l < locals_arena.len() => {
+                        vstack.push(locals_arena[pos_l]);
+                        None
+                    }
+                    _ => Some(TrapCode::InvalidModule),
+                }
+            }
+            WasmOp::LocalSet(idx) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(v) => {
+                    let lu = idx as usize;
+                    match fr.locals_base.checked_add(lu) {
+                        Some(pos_l) if lu < fr.locals_len && pos_l < locals_arena.len() => {
+                            locals_arena[pos_l] = v;
+                            None
+                        }
+                        _ => Some(TrapCode::InvalidModule),
+                    }
+                }
+            },
+            WasmOp::LocalTee(idx) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(v) => {
+                    let lu = idx as usize;
+                    match fr.locals_base.checked_add(lu) {
+                        Some(pos_l) if lu < fr.locals_len && pos_l < locals_arena.len() => {
+                            locals_arena[pos_l] = v;
+                            vstack.push(v);
+                            None
+                        }
+                        _ => Some(TrapCode::InvalidModule),
+                    }
+                }
+            },
+            WasmOp::GlobalGet(idx) => {
+                let gu = idx as usize;
+                if gu >= inst.globals.len() {
+                    Some(TrapCode::InvalidModule)
+                } else {
+                    vstack.push(inst.globals[gu]);
+                    None
+                }
+            }
+            WasmOp::GlobalSet(idx) => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(v) => {
+                    let gu = idx as usize;
+                    if gu >= inst.globals.len() {
+                        Some(TrapCode::InvalidModule)
+                    } else {
+                        inst.globals[gu] = v;
+                        None
+                    }
+                }
+            },
+            WasmOp::MemLoad { kind, offset } => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(addr) => match mem_load(&inst.memory, kind, low32(addr), offset) {
+                    Ok(v) => {
+                        vstack.push(v);
+                        None
+                    }
+                    Err(t) => Some(t),
+                },
+            },
+            WasmOp::MemStore { kind, offset } => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(val) => match pop_u64(&mut vstack, fr.stack_base) {
+                    Err(t) => Some(t),
+                    Ok(addr) => match mem_store(&mut inst.memory, kind, low32(addr), offset, val) {
+                        Ok(()) => None,
+                        Err(t) => Some(t),
+                    },
+                },
+            },
+            WasmOp::MemorySize => {
+                let pages = low32((inst.memory.len() / WASM_PAGE_BYTES) as u64);
+                vstack.push(pages as u64);
+                None
+            }
+            WasmOp::MemoryGrow => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(delta_raw) => {
+                    let delta = low32(delta_raw);
+                    let cur_pages = low32((inst.memory.len() / WASM_PAGE_BYTES) as u64);
+                    match cur_pages.checked_add(delta) {
+                        Some(new_pages) if new_pages <= inst.max_pages && new_pages <= 65536 => {
+                            let new_len = (new_pages as usize) * WASM_PAGE_BYTES;
+                            inst.memory.resize(new_len, 0u8);
+                            vstack.push(cur_pages as u64);
+                            None
+                        }
+                        _ => {
+                            vstack.push(0xFFFF_FFFFu64);
+                            None
+                        }
+                    }
+                }
+            },
+            WasmOp::Block { .. } | WasmOp::Loop { .. } => None,
+            WasmOp::If { false_pc, .. } => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(c) => {
+                    if low32(c) == 0 {
+                        frames[top_i].pc = false_pc as usize;
+                    }
+                    None
+                }
+            },
+            WasmOp::Br {
+                target_pc,
+                target_base_sp,
+                arity,
+            } => {
+                let res = if arity == 1 {
+                    match pop_u64(&mut vstack, fr.stack_base) {
+                        Ok(v) => Some(v),
+                        Err(t) => return ExecReceipt {
+                            trap: t,
+                            has_value: false,
+                            value_bits: 0,
+                            result_type: root_res_ty,
+                            fuel_remaining: fuel,
+                            fuel_consumed: initial_fuel.wrapping_sub(fuel),
+                        },
+                    }
+                } else {
+                    None
+                };
+                vstack.truncate(fr.stack_base.saturating_add(target_base_sp as usize));
+                if let Some(v) = res {
+                    vstack.push(v);
+                }
+                frames[top_i].pc = target_pc as usize;
+                None
+            }
+            WasmOp::BrIf {
+                target_pc,
+                target_base_sp,
+                arity,
+            } => match pop_u64(&mut vstack, fr.stack_base) {
+                Err(t) => Some(t),
+                Ok(c) => {
+                    if low32(c) != 0 {
+                        let res = if arity == 1 {
+                            match pop_u64(&mut vstack, fr.stack_base) {
+                                Ok(v) => Some(v),
+                                Err(t) => return ExecReceipt {
+                                    trap: t,
+                                    has_value: false,
+                                    value_bits: 0,
+                                    result_type: root_res_ty,
+                                    fuel_remaining: fuel,
+                                    fuel_consumed: initial_fuel.wrapping_sub(fuel),
+                                },
+                            }
+                        } else {
+                            None
+                        };
+                        vstack.truncate(fr.stack_base.saturating_add(target_base_sp as usize));
+                        if let Some(v) = res {
+                            vstack.push(v);
+                        }
+                        frames[top_i].pc = target_pc as usize;
+                    }
+                    None
+                }
+            },
+            WasmOp::Return { arity } => {
+                let ret_val = if arity == 1 {
+                    match pop_u64(&mut vstack, fr.stack_base) {
+                        Ok(v) => Some(v),
+                        Err(t) => return ExecReceipt {
+                            trap: t,
+                            has_value: false,
+                            value_bits: 0,
+                            result_type: root_res_ty,
+                            fuel_remaining: fuel,
+                            fuel_consumed: initial_fuel.wrapping_sub(fuel),
+                        },
+                    }
+                } else {
+                    None
+                };
+                vstack.truncate(fr.stack_base);
+                locals_arena.truncate(fr.locals_base);
+                let _ = frames.pop();
+                if frames.is_empty() {
+                    return ExecReceipt {
+                        trap: TrapCode::None,
+                        has_value: ret_val.is_some(),
+                        value_bits: ret_val.unwrap_or(0),
+                        result_type: root_res_ty,
+                        fuel_remaining: fuel,
+                        fuel_consumed: initial_fuel.wrapping_sub(fuel),
+                    };
+                }
+                if let Some(v) = ret_val {
+                    vstack.push(v);
+                }
+                None
+            }
+            WasmOp::Call { func_idx: callee_u32 } => {
+                if frames.len() > MAX_CALL_DEPTH {
+                    Some(TrapCode::CallStackExhausted)
+                } else {
+                    let callee_idx = callee_u32 as usize;
+                    if callee_idx >= inst.module.funcs.len() {
+                        Some(TrapCode::InvalidModule)
+                    } else {
+                        let p_cnt = inst.module.funcs[callee_idx].num_params as usize;
+                        let tot_loc = inst.module.funcs[callee_idx].total_locals as usize;
+                        let c_res = inst.module.funcs[callee_idx].num_results;
+                        let Some(req_sp) = fr.stack_base.checked_add(p_cnt) else { return ExecReceipt { trap: TrapCode::InvalidModule, has_value: false, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: initial_fuel.wrapping_sub(fuel) }; };
+                        if vstack.len() < req_sp {
+                            Some(TrapCode::InvalidModule)
+                        } else {
+                            let new_stack_base = vstack.len() - p_cnt;
+                            let new_locals_base = locals_arena.len();
+                            let mut pi: usize = 0;
+                            while pi < p_cnt {
+                                locals_arena.push(vstack[new_stack_base + pi]);
+                                pi += 1;
+                            }
+                            vstack.truncate(new_stack_base);
+                            let mut ei: usize = p_cnt;
+                            while ei < tot_loc {
+                                locals_arena.push(0);
+                                ei += 1;
+                            }
+                            frames.push(ActiveFrame {
+                                func_idx: callee_idx,
+                                pc: 0,
+                                locals_base: new_locals_base,
+                                locals_len: tot_loc,
+                                stack_base: new_stack_base,
+                                num_results: c_res,
+                            });
+                            None
+                        }
+                    }
+                }
+            }
+            WasmOp::End | WasmOp::ElseJump { .. } => None,
+        };
+
+        if let Some(trap) = step_err {
+            return ExecReceipt {
+                trap,
+                has_value: false,
+                value_bits: 0,
+                result_type: root_res_ty,
+                fuel_remaining: fuel,
+                fuel_consumed: initial_fuel.wrapping_sub(fuel),
+            };
+        }
+    }
+
+    ExecReceipt {
+        trap: TrapCode::None,
+        has_value: false,
+        value_bits: 0,
+        result_type: root_res_ty,
+        fuel_remaining: fuel,
+        fuel_consumed: initial_fuel.wrapping_sub(fuel),
+    }
+}

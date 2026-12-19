@@ -1,0 +1,28 @@
+{
+  "schema": "verified-wasm-locks-v1",
+  "locked_sha256": {
+    "MODULE.bazel": "e5111509fcd59169b2bea7c9976ece05451591db1ac789adf708acecb956294e",
+    "BUILD.bazel": "8d93f01941d44a12a0e97e4f2add5f8a48a1c0849f9e21c105e1b34dc3a991bc",
+    "spec/BUILD.bazel": "9b4ded25f0a0f03a8c2d9b7fecae8ae8440c284d05d19d434a11724b249dec43",
+    "spec/antt-project.json": "442b8987cc1f1843fbc2b10b2386a2ec6456ca801e76d6c2c49066f7b7d399ff",
+    "spec/src/Lib.antt": "e9e3e4579df5ee1bcbde074eec0fc984176036050af50a4a6ece9a8ce838b74c",
+    "spec/src/Syntax.antt": "7ee6413e2bff7cb3435ad14eba748d7a488fb788f26c741d6502814dcb8283c2",
+    "spec/src/Validation.antt": "65027bef5c17ef249fa01c1f785e65bb316e9f720c727d388cf68ce70dff8d9d",
+    "spec/src/Semantics.antt": "9770a652da0c01399d4b36e4f3cc18515f461e129bcc4b92f4d2d747d2d81229",
+    "spec/src/X86JitSpec.antt": "1afb20f60ac301dfc3a54bd85ec5b8b429227d857d444042d8eb56697739d31f",
+    "jit_proofs/BUILD.bazel": "77ee6ccfb724efcad65db8695cc45aa3ee9a5368ef50266d337fc2102fe85184",
+    "jit_proofs/antt-project.json": "d294f445dce1db36efb47fed94fafe747af272ed2d97133d7685a3788f1bbc96",
+    "lemmas/BUILD.bazel": "7e50a16bedeba30b4b4d635ca3e724524387c2b8e7cd763f52e040beb667e62d",
+    "lemmas/antt-project.json": "270a979834e54879c9a258c021d77af8578b7f37aba23342e70061e94e3bf68b",
+    "bricks/sockets/BUILD.bazel": "ec1b1e3d00eb25fdbb095a350ff2e54b5bd1ef3d62dbeb8a8ed0c05e0b7b636d",
+    "bricks/sockets/antt-project.json": "57fdf79b2e951e72149b98cad9f05d45f2b1143d849f2d9b3be64fc68eb8ad24",
+    "bricks/sockets/src/Lib.antt": "1ccc33dcb1f872b7a9aaa8f88922abc75d9c14717e3c501f8c23ead954150ccf",
+    "bricks/sockets/src/Sockets.antt": "4eda32f0ee719fc5fcb6a7c154768cfa75b5562595649fa1f78efcf0cdd594ca",
+    "bricks/sockets/src/Refutation.antt": "ced51b7ecabcae33b06e533c521940ba497c9fad0d7864fd61b8177188629e2b",
+    "crates/verified_wasm_core/BUILD.bazel": "cba76154db4c81d3a0e5da8a8ce46f16bd18db922c5c7e7f800bd314a03ec958",
+    "crates/verified_wasm_core/specs/Contracts.antt": "0bb59e025b5672022d3b289e0d4029023a924739219d363ec27685d0916b7a21",
+    "crates/verified_wasm_verdict/BUILD.bazel": "3b64e70ad8513655449bed9a5c6bba6736c78f7cf6aa8730195ab80c7d0f1086",
+    "verifier/verify_submission.py": "9f4f3c613622d7c9ee6cd80490317f899e7ed9de217045adc9fd1d47321f1675",
+    "@rattle//x86-model/model.lock": "3dd021f176ea0ecf22189d20530a5b41eb5d8a5af84b26b17330c393381c3bcd"
+  }
+}

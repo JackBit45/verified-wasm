@@ -1,0 +1,40 @@
+{
+  "schema": "verified-wasm-lemmas-v1",
+  "package": "VerifiedWasmLemmas",
+  "upstream_reuse_royalty_bps": 2000,
+  "description": "Shared AnTT proof-lemma standard library. Authors earn 20% passive royalties whenever downstream Stage 1-4 socket bricks import their lemmas.",
+  "modules": [
+    {
+      "id": "lemma-sfi-bounds",
+      "module": "VerifiedWasmLemmas.SfiBounds",
+      "path": "lemmas/src/SfiBounds.antt",
+      "author": "day0-core",
+      "status": "proved_day0",
+      "exports": ["u32_zero_ext_sum_below_8gib", "sfi_4gib_guard_region_dichotomy", "lemma_guest_sfi_contained", "lemma_scratch_sfi_contained"]
+    },
+    {
+      "id": "lemma-x86-frame",
+      "module": "VerifiedWasmLemmas.X86Frame",
+      "path": "lemmas/src/X86Frame.antt",
+      "author": "day0-core",
+      "status": "proved_day0",
+      "exports": ["vstack_push_pop_roundtrip", "vstack_binop_net_delta", "call_frame_disjoint_from_caller_locals", "sysv_callee_saved_trans"]
+    },
+    {
+      "id": "lemma-leb128-bits",
+      "module": "VerifiedWasmLemmas.Leb128Bits",
+      "path": "lemmas/src/Leb128Bits.antt",
+      "author": "day0-core",
+      "status": "proved_day0",
+      "exports": ["uleb_1byte_bound", "uleb_5byte_u32_bound"]
+    },
+    {
+      "id": "lemma-fuel-monotone",
+      "module": "VerifiedWasmLemmas.FuelMonotone",
+      "path": "lemmas/src/FuelMonotone.antt",
+      "author": "day0-core",
+      "status": "proved_day0",
+      "exports": ["two_step_fuel_decrease", "loop_backedge_variant_decreases"]
+    }
+  ]
+}

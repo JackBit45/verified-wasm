@@ -1,0 +1,624 @@
+-- Machine-checked proofs that every x86-64 byte sequence emitted by VerifiedWasm Stage 3 Baseline JIT
+-- decodes universally across ALL Intel & AMD x86-64 processors in `/home/edgars/Dev/rattle/x86-model`
+-- (`X86.Decode.Decoder.decode`).
+
+use X86.Base.Bits
+from X86.Base.Bits use Bits, Byte
+use X86.Std.List
+from X86.Base.Size use Size, Size16Up, Size32Down
+from X86.Config.Config use CpuModel, Vendor
+from X86.Decode.Decoder use decode
+from X86.Init use Bool, List, Nat, Option, [], addNat, mulNat, none, refl, some, ◌#◌, ◌*◌, ◌+◌, ◌∷◌, ◌≡◌
+from X86.Proofs.Encode.Feed use Parser-feed
+use X86.Proofs.Unfold
+from X86.State.Regs use Gpr, Seg
+from X86.Syntax.General use
+    AluOp, Arithmetic, BitOps, Branch, FlagEffect, Move, Shift, ShiftOp, Sign, StackInstr
+from X86.Syntax.Instr use Instr
+from X86.Syntax.Operand use
+    AddrOrigin, Address, Cond, Ndd, Reg, RegImm, RegMem, RegMemImm, RmwOperands, Scale,
+    ShiftCount, TwoOperands
+from VerifiedWasmSpec.Syntax use U64
+from VerifiedWasmSpec.X86JitSpec use DecodesX86, x86_64_user_dialect
+from std.Path use ap
+
+-- Low 8 x86-64 general-purpose registers (0..7), requiring no REX.R / REX.B bits.
+pub data LowGpr : Gpr → Nat → Type 0 where
+  rax : LowGpr Gpr.rax 0
+  rcx : LowGpr Gpr.rcx 1
+  rdx : LowGpr Gpr.rdx 2
+  rbx : LowGpr Gpr.rbx 3
+  rsp : LowGpr Gpr.rsp 4
+  rbp : LowGpr Gpr.rbp 5
+  rsi : LowGpr Gpr.rsi 6
+  rdi : LowGpr Gpr.rdi 7
+
+-- Non-RSP base registers that take ModRM `[base + disp32]` directly without a SIB byte.
+pub data NonSibBase : Gpr → Nat → Type 0 where
+  rax_b : NonSibBase Gpr.rax 0
+  rcx_b : NonSibBase Gpr.rcx 1
+  rdx_b : NonSibBase Gpr.rdx 2
+  rbx_b : NonSibBase Gpr.rbx 3
+  rbp_b : NonSibBase Gpr.rbp 5
+  rsi_b : NonSibBase Gpr.rsi 6
+  rdi_b : NonSibBase Gpr.rdi 7
+
+abbrev pub as_bytes : List Nat → List Byte
+as_bytes = List.map (Bits.ofNat 8)
+
+unfoldable pub vendor_pair_decode :
+    List Byte → CpuModel → Bool → Option (Instr × List Byte) × Option (Instr × List Byte)
+vendor_pair_decode bytes cpu has_apx =
+    let run = λ (v : Vendor).
+      Parser-feed (decode (x86_64_user_dialect (record cpu { vendor = v }) has_apx)) bytes in
+    (run Vendor.intel, run Vendor.amd)
+
+abbrev pub DecodesBoth : List Byte → Instr → Type 0
+DecodesBoth bytes ins = vendor_pair_decode bytes ≡ λ _ _. (some (ins, []), some (ins, []))
+
+pub universal_decode :
+    (bytes : List Byte) {ins : Instr} → DecodesBoth bytes ins → (cpu : CpuModel) → DecodesX86 cpu bytes ins
+unfolding vendor_pair_decode
+universal_decode bytes {ins} both cpu =
+    elim cpu.vendor as (λ v. DecodesX86 (record cpu { vendor = v }) bytes ins) [
+      | Vendor.intel ↦ record { out = λ has_apx. ap (λ it. (it cpu has_apx).0) both }
+      | Vendor.amd ↦ record { out = λ has_apx. ap (λ it. (it cpu has_apx).1) both }
+    ]
+
+-- ## Syntax Abbreviations Matching `X86.Syntax.Instr`
+
+abbrev pub x86_mov64 : Gpr → Gpr → Instr
+x86_mov64 dst src = Instr.move (Move.mov Size.b64 (TwoOperands.reg (Reg.low dst) (RegMemImm.reg (Reg.low src))))
+
+abbrev pub x86_mov32 : Gpr → Gpr → Instr
+x86_mov32 dst src = Instr.move (Move.mov Size.b32 (TwoOperands.reg (Reg.low dst) (RegMemImm.reg (Reg.low src))))
+
+abbrev pub x86_mov_imm64 : Gpr → U64 → Instr
+x86_mov_imm64 dst val = Instr.move (Move.mov Size.b64 (TwoOperands.reg (Reg.low dst) (RegMemImm.imm val)))
+
+abbrev pub x86_mov_imm32 : Gpr → Bits 32 → Instr
+x86_mov_imm32 dst val = Instr.move (Move.mov Size.b32 (TwoOperands.reg (Reg.low dst) (RegMemImm.imm val)))
+
+abbrev pub x86_movsxd : Gpr → Gpr → Instr
+x86_movsxd dst src =
+    Instr.move (Move.extend Sign.signed Size16Up.b64 dst Size32Down.b32 (RegMem.reg (Reg.low src)))
+
+abbrev pub x86_movzx_eax_al : Instr
+x86_movzx_eax_al =
+    Instr.move (Move.extend Sign.unsigned Size16Up.b32 Gpr.rax Size32Down.b8 (RegMem.reg (Reg.low Gpr.rax)))
+
+abbrev pub x86_cdq : Instr
+x86_cdq = Instr.move (Move.cwd Size16Up.b32)
+
+abbrev pub x86_cqo : Instr
+x86_cqo = Instr.move (Move.cwd Size16Up.b64)
+
+abbrev pub x86_alu64 : AluOp → Gpr → Gpr → Instr
+x86_alu64 op dst src =
+    Instr.arithmetic (Arithmetic.alu op Size.b64 (Ndd.inPlace (RmwOperands.reg (Reg.low dst) (RegMemImm.reg (Reg.low src)))) FlagEffect.set)
+
+abbrev pub x86_alu32 : AluOp → Gpr → Gpr → Instr
+x86_alu32 op dst src =
+    Instr.arithmetic (Arithmetic.alu op Size.b32 (Ndd.inPlace (RmwOperands.reg (Reg.low dst) (RegMemImm.reg (Reg.low src)))) FlagEffect.set)
+
+abbrev pub x86_imul64 : Gpr → Gpr → Instr
+x86_imul64 dst src =
+    Instr.arithmetic (Arithmetic.imul Size16Up.b64 (Ndd.inPlace dst) (RegMem.reg (Reg.low src)) FlagEffect.set)
+
+abbrev pub x86_imul32 : Gpr → Gpr → Instr
+x86_imul32 dst src =
+    Instr.arithmetic (Arithmetic.imul Size16Up.b32 (Ndd.inPlace dst) (RegMem.reg (Reg.low src)) FlagEffect.set)
+
+abbrev pub x86_div64 : Sign → Gpr → Instr
+x86_div64 sg r = Instr.arithmetic (Arithmetic.div sg Size.b64 (RegMem.reg (Reg.low r)) FlagEffect.set)
+
+abbrev pub x86_div32 : Sign → Gpr → Instr
+x86_div32 sg r = Instr.arithmetic (Arithmetic.div sg Size.b32 (RegMem.reg (Reg.low r)) FlagEffect.set)
+
+abbrev pub x86_shift64_cl : ShiftOp → Gpr → Instr
+x86_shift64_cl op r =
+    Instr.shift (Shift.shift op Size.b64 (Ndd.inPlace (RegMem.reg (Reg.low r))) ShiftCount.cl FlagEffect.set)
+
+abbrev pub x86_shift32_cl : ShiftOp → Gpr → Instr
+x86_shift32_cl op r =
+    Instr.shift (Shift.shift op Size.b32 (Ndd.inPlace (RegMem.reg (Reg.low r))) ShiftCount.cl FlagEffect.set)
+
+abbrev pub x86_cmp64 : Gpr → Gpr → Instr
+x86_cmp64 a b = Instr.arithmetic (Arithmetic.cmp Size.b64 (TwoOperands.reg (Reg.low a) (RegMemImm.reg (Reg.low b))))
+
+abbrev pub x86_cmp32 : Gpr → Gpr → Instr
+x86_cmp32 a b = Instr.arithmetic (Arithmetic.cmp Size.b32 (TwoOperands.reg (Reg.low a) (RegMemImm.reg (Reg.low b))))
+
+abbrev pub x86_test64 : Gpr → Gpr → Instr
+x86_test64 a b = Instr.arithmetic (Arithmetic.test Size.b64 (RegMem.reg (Reg.low a)) (RegImm.reg (Reg.low b)))
+
+abbrev pub x86_test32 : Gpr → Gpr → Instr
+x86_test32 a b = Instr.arithmetic (Arithmetic.test Size.b32 (RegMem.reg (Reg.low a)) (RegImm.reg (Reg.low b)))
+
+abbrev pub x86_setcc_al : Cond → Instr
+x86_setcc_al c = Instr.bitOps (BitOps.setcc c (RegMem.reg (Reg.low Gpr.rax)))
+
+abbrev pub x86_push64 : Gpr → Instr
+x86_push64 r = Instr.stack (StackInstr.push Size16Up.b64 (RegMemImm.reg (Reg.low r)))
+
+abbrev pub x86_pop64 : Gpr → Instr
+x86_pop64 r = Instr.stack (StackInstr.pop Size16Up.b64 (RegMem.reg (Reg.low r)))
+
+abbrev pub x86_ret : Instr
+x86_ret = Instr.branch (Branch.ret Size16Up.b64 (0 # 16))
+
+abbrev pub x86_jmp_rel32 : U64 → Instr
+x86_jmp_rel32 off = Instr.branch (Branch.jmp Size16Up.b64 off)
+
+abbrev pub x86_jcc_rel32 : Cond → U64 → Instr
+x86_jcc_rel32 c off = Instr.branch (Branch.jcc c Size16Up.b64 off)
+
+abbrev pub x86_call_rel32 : U64 → Instr
+x86_call_rel32 off = Instr.branch (Branch.call Size16Up.b64 off)
+
+-- SFI-indexed guest linear memory address `[rdx + rax]` (base = RDX = mem_base, index = RAX = verified 64-bit ea).
+abbrev pub sfi_guest_addr : Address
+sfi_guest_addr = record {
+  seg = Seg.ds;
+  origin = AddrOrigin.regs (some Gpr.rdx) (some (record { reg = Gpr.rax; scale = Scale.x1 }));
+  disp = 0 # 64;
+  addressSize = Size16Up.b64;
+}
+
+abbrev pub disp32_addr : Gpr → Seg → U64 → Address
+disp32_addr base seg disp = record {
+  seg = seg;
+  origin = AddrOrigin.regs (some base) none;
+  disp = disp;
+  addressSize = Size16Up.b64;
+}
+
+-- ## Machine-Checked `x86-model` Universal Decoder Proofs (`Vendor.intel` × `Vendor.amd` × `APX`)
+
+mod _ where
+  unfolding Unfold.all vendor_pair_decode Parser-feed
+
+  pub decode_mov64 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x89, 0xC0 + 8 * s + d ]) (x86_mov64 dst src)
+  decode_mov64 rax rax = refl
+  decode_mov64 rcx rax = refl
+  decode_mov64 rdx rax = refl
+  decode_mov64 rbx rax = refl
+  decode_mov64 rsp rax = refl
+  decode_mov64 rbp rax = refl
+  decode_mov64 rsi rax = refl
+  decode_mov64 rdi rax = refl
+  decode_mov64 _ _ = refl
+
+  pub decode_mov32 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x89, 0xC0 + 8 * s + d ]) (x86_mov32 dst src)
+  decode_mov32 rax rax = refl
+  decode_mov32 rcx rax = refl
+  decode_mov32 rdx rax = refl
+  decode_mov32 rbx rax = refl
+  decode_mov32 rsp rax = refl
+  decode_mov32 rbp rax = refl
+  decode_mov32 rsi rax = refl
+  decode_mov32 rdi rax = refl
+  decode_mov32 _ _ = refl
+
+  pub decode_mov_imm64 : {dst : Gpr} {d : Nat} → LowGpr dst d → (a b c e f g h k : Byte)
+      → DecodesBoth [ 0x48 # 8, Bits.ofNat 8 (0xB8 + d), a, b, c, e, f, g, h, k ]
+          (x86_mov_imm64 dst (Bits.zext 64 (Bits.ofBytes 64 [ a, b, c, e, f, g, h, k ])))
+  decode_mov_imm64 rax _ _ _ _ _ _ _ _ = refl
+  decode_mov_imm64 _ _ _ _ _ _ _ _ _ = refl
+
+  pub decode_mov_imm32 : {dst : Gpr} {d : Nat} → LowGpr dst d → (a b c e : Byte)
+      → DecodesBoth [ Bits.ofNat 8 (0xB8 + d), a, b, c, e ]
+          (x86_mov_imm32 dst (Bits.zext 32 (Bits.ofBytes 64 [ a, b, c, e ])))
+  decode_mov_imm32 rax _ _ _ _ = refl
+  decode_mov_imm32 _ _ _ _ _ = refl
+
+  pub decode_movsxd : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x63, 0xC0 + 8 * d + s ]) (x86_movsxd dst src)
+  decode_movsxd rax rax = refl
+  decode_movsxd rcx rax = refl
+  decode_movsxd rdx rax = refl
+  decode_movsxd rbx rax = refl
+  decode_movsxd rsp rax = refl
+  decode_movsxd rbp rax = refl
+  decode_movsxd rsi rax = refl
+  decode_movsxd rdi rax = refl
+  decode_movsxd _ _ = refl
+
+  pub decode_movzx_eax_al : DecodesBoth (as_bytes [ 0x0F, 0xB6, 0xC0 ]) x86_movzx_eax_al
+  decode_movzx_eax_al = refl
+
+  pub decode_cdq : DecodesBoth (as_bytes [ 0x99 ]) x86_cdq
+  decode_cdq = refl
+
+  pub decode_cqo : DecodesBoth (as_bytes [ 0x48, 0x99 ]) x86_cqo
+  decode_cqo = refl
+
+  pub decode_add64 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x01, 0xC0 + 8 * s + d ]) (x86_alu64 AluOp.add dst src)
+  decode_add64 rax rax = refl
+  decode_add64 rcx rax = refl
+  decode_add64 rdx rax = refl
+  decode_add64 rbx rax = refl
+  decode_add64 rsp rax = refl
+  decode_add64 rbp rax = refl
+  decode_add64 rsi rax = refl
+  decode_add64 rdi rax = refl
+  decode_add64 _ _ = refl
+
+  pub decode_sub64 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x29, 0xC0 + 8 * s + d ]) (x86_alu64 AluOp.sub dst src)
+  decode_sub64 rax rax = refl
+  decode_sub64 rcx rax = refl
+  decode_sub64 rdx rax = refl
+  decode_sub64 rbx rax = refl
+  decode_sub64 rsp rax = refl
+  decode_sub64 rbp rax = refl
+  decode_sub64 rsi rax = refl
+  decode_sub64 rdi rax = refl
+  decode_sub64 _ _ = refl
+
+  pub decode_and64 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x21, 0xC0 + 8 * s + d ]) (x86_alu64 AluOp.and dst src)
+  decode_and64 rax rax = refl
+  decode_and64 rcx rax = refl
+  decode_and64 rdx rax = refl
+  decode_and64 rbx rax = refl
+  decode_and64 rsp rax = refl
+  decode_and64 rbp rax = refl
+  decode_and64 rsi rax = refl
+  decode_and64 rdi rax = refl
+  decode_and64 _ _ = refl
+
+  pub decode_or64 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x09, 0xC0 + 8 * s + d ]) (x86_alu64 AluOp.or dst src)
+  decode_or64 rax rax = refl
+  decode_or64 rcx rax = refl
+  decode_or64 rdx rax = refl
+  decode_or64 rbx rax = refl
+  decode_or64 rsp rax = refl
+  decode_or64 rbp rax = refl
+  decode_or64 rsi rax = refl
+  decode_or64 rdi rax = refl
+  decode_or64 _ _ = refl
+
+  pub decode_xor64 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x31, 0xC0 + 8 * s + d ]) (x86_alu64 AluOp.xor dst src)
+  decode_xor64 rax rax = refl
+  decode_xor64 rcx rax = refl
+  decode_xor64 rdx rax = refl
+  decode_xor64 rbx rax = refl
+  decode_xor64 rsp rax = refl
+  decode_xor64 rbp rax = refl
+  decode_xor64 rsi rax = refl
+  decode_xor64 rdi rax = refl
+  decode_xor64 _ _ = refl
+
+  pub decode_add32 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x01, 0xC0 + 8 * s + d ]) (x86_alu32 AluOp.add dst src)
+  decode_add32 rax rax = refl
+  decode_add32 rcx rax = refl
+  decode_add32 rdx rax = refl
+  decode_add32 rbx rax = refl
+  decode_add32 rsp rax = refl
+  decode_add32 rbp rax = refl
+  decode_add32 rsi rax = refl
+  decode_add32 rdi rax = refl
+  decode_add32 _ _ = refl
+
+  pub decode_sub32 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x29, 0xC0 + 8 * s + d ]) (x86_alu32 AluOp.sub dst src)
+  decode_sub32 rax rax = refl
+  decode_sub32 rcx rax = refl
+  decode_sub32 rdx rax = refl
+  decode_sub32 rbx rax = refl
+  decode_sub32 rsp rax = refl
+  decode_sub32 rbp rax = refl
+  decode_sub32 rsi rax = refl
+  decode_sub32 rdi rax = refl
+  decode_sub32 _ _ = refl
+
+  pub decode_and32 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x21, 0xC0 + 8 * s + d ]) (x86_alu32 AluOp.and dst src)
+  decode_and32 rax rax = refl
+  decode_and32 rcx rax = refl
+  decode_and32 rdx rax = refl
+  decode_and32 rbx rax = refl
+  decode_and32 rsp rax = refl
+  decode_and32 rbp rax = refl
+  decode_and32 rsi rax = refl
+  decode_and32 rdi rax = refl
+  decode_and32 _ _ = refl
+
+  pub decode_or32 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x09, 0xC0 + 8 * s + d ]) (x86_alu32 AluOp.or dst src)
+  decode_or32 rax rax = refl
+  decode_or32 rcx rax = refl
+  decode_or32 rdx rax = refl
+  decode_or32 rbx rax = refl
+  decode_or32 rsp rax = refl
+  decode_or32 rbp rax = refl
+  decode_or32 rsi rax = refl
+  decode_or32 rdi rax = refl
+  decode_or32 _ _ = refl
+
+  pub decode_xor32 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x31, 0xC0 + 8 * s + d ]) (x86_alu32 AluOp.xor dst src)
+  decode_xor32 rax rax = refl
+  decode_xor32 rcx rax = refl
+  decode_xor32 rdx rax = refl
+  decode_xor32 rbx rax = refl
+  decode_xor32 rsp rax = refl
+  decode_xor32 rbp rax = refl
+  decode_xor32 rsi rax = refl
+  decode_xor32 rdi rax = refl
+  decode_xor32 _ _ = refl
+
+  pub decode_imul64 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x48, 0x0F, 0xAF, 0xC0 + 8 * d + s ]) (x86_imul64 dst src)
+  decode_imul64 rax rax = refl
+  decode_imul64 rcx rax = refl
+  decode_imul64 rdx rax = refl
+  decode_imul64 rbx rax = refl
+  decode_imul64 rsp rax = refl
+  decode_imul64 rbp rax = refl
+  decode_imul64 rsi rax = refl
+  decode_imul64 rdi rax = refl
+  decode_imul64 _ _ = refl
+
+  pub decode_imul32 : {dst src : Gpr} {d s : Nat} → LowGpr dst d → LowGpr src s
+      → DecodesBoth (as_bytes [ 0x0F, 0xAF, 0xC0 + 8 * d + s ]) (x86_imul32 dst src)
+  decode_imul32 rax rax = refl
+  decode_imul32 rcx rax = refl
+  decode_imul32 rdx rax = refl
+  decode_imul32 rbx rax = refl
+  decode_imul32 rsp rax = refl
+  decode_imul32 rbp rax = refl
+  decode_imul32 rsi rax = refl
+  decode_imul32 rdi rax = refl
+  decode_imul32 _ _ = refl
+
+  pub decode_udiv64 : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0x48, 0xF7, 0xC0 + 8 * 6 + n ]) (x86_div64 Sign.unsigned r)
+  decode_udiv64 rax = refl
+  decode_udiv64 _ = refl
+
+  pub decode_sdiv64 : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0x48, 0xF7, 0xC0 + 8 * 7 + n ]) (x86_div64 Sign.signed r)
+  decode_sdiv64 rax = refl
+  decode_sdiv64 _ = refl
+
+  pub decode_udiv32 : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0xF7, 0xC0 + 8 * 6 + n ]) (x86_div32 Sign.unsigned r)
+  decode_udiv32 rax = refl
+  decode_udiv32 _ = refl
+
+  pub decode_sdiv32 : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0xF7, 0xC0 + 8 * 7 + n ]) (x86_div32 Sign.signed r)
+  decode_sdiv32 rax = refl
+  decode_sdiv32 _ = refl
+
+  pub decode_shl64_cl : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0x48, 0xD3, 0xC0 + 8 * 4 + n ]) (x86_shift64_cl ShiftOp.shl r)
+  decode_shl64_cl rax = refl
+  decode_shl64_cl _ = refl
+
+  pub decode_shr64_cl : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0x48, 0xD3, 0xC0 + 8 * 5 + n ]) (x86_shift64_cl ShiftOp.shr r)
+  decode_shr64_cl rax = refl
+  decode_shr64_cl _ = refl
+
+  pub decode_sar64_cl : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0x48, 0xD3, 0xC0 + 8 * 7 + n ]) (x86_shift64_cl ShiftOp.sar r)
+  decode_sar64_cl rax = refl
+  decode_sar64_cl _ = refl
+
+  pub decode_shl32_cl : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0xD3, 0xC0 + 8 * 4 + n ]) (x86_shift32_cl ShiftOp.shl r)
+  decode_shl32_cl rax = refl
+  decode_shl32_cl _ = refl
+
+  pub decode_shr32_cl : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0xD3, 0xC0 + 8 * 5 + n ]) (x86_shift32_cl ShiftOp.shr r)
+  decode_shr32_cl rax = refl
+  decode_shr32_cl _ = refl
+
+  pub decode_sar32_cl : {r : Gpr} {n : Nat} → LowGpr r n
+      → DecodesBoth (as_bytes [ 0xD3, 0xC0 + 8 * 7 + n ]) (x86_shift32_cl ShiftOp.sar r)
+  decode_sar32_cl rax = refl
+  decode_sar32_cl _ = refl
+
+  pub decode_cmp64 : {a b : Gpr} {da db : Nat} → LowGpr a da → LowGpr b db
+      → DecodesBoth (as_bytes [ 0x48, 0x39, 0xC0 + 8 * db + da ]) (x86_cmp64 a b)
+  decode_cmp64 rax rax = refl
+  decode_cmp64 rcx rax = refl
+  decode_cmp64 rdx rax = refl
+  decode_cmp64 rbx rax = refl
+  decode_cmp64 rsp rax = refl
+  decode_cmp64 rbp rax = refl
+  decode_cmp64 rsi rax = refl
+  decode_cmp64 rdi rax = refl
+  decode_cmp64 _ _ = refl
+
+  pub decode_cmp32 : {a b : Gpr} {da db : Nat} → LowGpr a da → LowGpr b db
+      → DecodesBoth (as_bytes [ 0x39, 0xC0 + 8 * db + da ]) (x86_cmp32 a b)
+  decode_cmp32 rax rax = refl
+  decode_cmp32 rcx rax = refl
+  decode_cmp32 rdx rax = refl
+  decode_cmp32 rbx rax = refl
+  decode_cmp32 rsp rax = refl
+  decode_cmp32 rbp rax = refl
+  decode_cmp32 rsi rax = refl
+  decode_cmp32 rdi rax = refl
+  decode_cmp32 _ _ = refl
+
+  pub decode_test64 : {a b : Gpr} {da db : Nat} → LowGpr a da → LowGpr b db
+      → DecodesBoth (as_bytes [ 0x48, 0x85, 0xC0 + 8 * db + da ]) (x86_test64 a b)
+  decode_test64 rax rax = refl
+  decode_test64 rcx rax = refl
+  decode_test64 rdx rax = refl
+  decode_test64 rbx rax = refl
+  decode_test64 rsp rax = refl
+  decode_test64 rbp rax = refl
+  decode_test64 rsi rax = refl
+  decode_test64 rdi rax = refl
+  decode_test64 _ _ = refl
+
+  pub decode_test32 : {a b : Gpr} {da db : Nat} → LowGpr a da → LowGpr b db
+      → DecodesBoth (as_bytes [ 0x85, 0xC0 + 8 * db + da ]) (x86_test32 a b)
+  decode_test32 rax rax = refl
+  decode_test32 rcx rax = refl
+  decode_test32 rdx rax = refl
+  decode_test32 rbx rax = refl
+  decode_test32 rsp rax = refl
+  decode_test32 rbp rax = refl
+  decode_test32 rsi rax = refl
+  decode_test32 rdi rax = refl
+  decode_test32 _ _ = refl
+
+  pub decode_sete_al : DecodesBoth (as_bytes [ 0x0F, 0x94, 0xC0 ]) (x86_setcc_al Cond.equal)
+  decode_sete_al = refl
+
+  pub decode_setne_al : DecodesBoth (as_bytes [ 0x0F, 0x95, 0xC0 ]) (x86_setcc_al Cond.notEqual)
+  decode_setne_al = refl
+
+  pub decode_setb_al : DecodesBoth (as_bytes [ 0x0F, 0x92, 0xC0 ]) (x86_setcc_al Cond.below)
+  decode_setb_al = refl
+
+  pub decode_setae_al : DecodesBoth (as_bytes [ 0x0F, 0x93, 0xC0 ]) (x86_setcc_al Cond.aboveOrEqual)
+  decode_setae_al = refl
+
+  pub decode_setbe_al : DecodesBoth (as_bytes [ 0x0F, 0x96, 0xC0 ]) (x86_setcc_al Cond.belowOrEqual)
+  decode_setbe_al = refl
+
+  pub decode_seta_al : DecodesBoth (as_bytes [ 0x0F, 0x97, 0xC0 ]) (x86_setcc_al Cond.above)
+  decode_seta_al = refl
+
+  pub decode_setl_al : DecodesBoth (as_bytes [ 0x0F, 0x9C, 0xC0 ]) (x86_setcc_al Cond.less)
+  decode_setl_al = refl
+
+  pub decode_setge_al : DecodesBoth (as_bytes [ 0x0F, 0x9D, 0xC0 ]) (x86_setcc_al Cond.greaterOrEqual)
+  decode_setge_al = refl
+
+  pub decode_setle_al : DecodesBoth (as_bytes [ 0x0F, 0x9E, 0xC0 ]) (x86_setcc_al Cond.lessOrEqual)
+  decode_setle_al = refl
+
+  pub decode_setg_al : DecodesBoth (as_bytes [ 0x0F, 0x9F, 0xC0 ]) (x86_setcc_al Cond.greater)
+  decode_setg_al = refl
+
+  pub decode_push64 : {r : Gpr} {n : Nat} → LowGpr r n → DecodesBoth (as_bytes [ 0x50 + n ]) (x86_push64 r)
+  decode_push64 rax = refl
+  decode_push64 _ = refl
+
+  pub decode_pop64 : {r : Gpr} {n : Nat} → LowGpr r n → DecodesBoth (as_bytes [ 0x58 + n ]) (x86_pop64 r)
+  decode_pop64 rax = refl
+  decode_pop64 _ = refl
+
+  pub decode_ret : DecodesBoth (as_bytes [ 0xC3 ]) x86_ret
+  decode_ret = refl
+
+  pub decode_jmp_rel32 : (a b c d : Byte)
+      → DecodesBoth [ 0xE9 # 8, a, b, c, d ] (x86_jmp_rel32 (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, d ])))
+  decode_jmp_rel32 _ _ _ _ = refl
+
+  pub decode_je_rel32 : (a b c d : Byte)
+      → DecodesBoth [ 0x0F # 8, 0x84 # 8, a, b, c, d ]
+          (x86_jcc_rel32 Cond.equal (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, d ])))
+  decode_je_rel32 _ _ _ _ = refl
+
+  pub decode_jne_rel32 : (a b c d : Byte)
+      → DecodesBoth [ 0x0F # 8, 0x85 # 8, a, b, c, d ]
+          (x86_jcc_rel32 Cond.notEqual (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, d ])))
+  decode_jne_rel32 _ _ _ _ = refl
+
+  pub decode_ja_rel32 : (a b c d : Byte)
+      → DecodesBoth [ 0x0F # 8, 0x87 # 8, a, b, c, d ]
+          (x86_jcc_rel32 Cond.above (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, d ])))
+  decode_ja_rel32 _ _ _ _ = refl
+
+  pub decode_jae_rel32 : (a b c d : Byte)
+      → DecodesBoth [ 0x0F # 8, 0x83 # 8, a, b, c, d ]
+          (x86_jcc_rel32 Cond.aboveOrEqual (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, d ])))
+  decode_jae_rel32 _ _ _ _ = refl
+
+  pub decode_call_rel32 : (a b c d : Byte)
+      → DecodesBoth [ 0xE8 # 8, a, b, c, d ] (x86_call_rel32 (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, d ])))
+  decode_call_rel32 _ _ _ _ = refl
+
+  -- SFI-guarded guest linear memory loads & stores (`[rdx + rax]`):
+  pub decode_sfi_load32 :
+      DecodesBoth (as_bytes [ 0x8B, 0x04, 0x02 ])
+        (Instr.move (Move.mov Size.b32 (TwoOperands.reg (Reg.low Gpr.rax) (RegMemImm.mem sfi_guest_addr))))
+  decode_sfi_load32 = refl
+
+  pub decode_sfi_store32 :
+      DecodesBoth (as_bytes [ 0x89, 0x0C, 0x02 ])
+        (Instr.move (Move.mov Size.b32 (TwoOperands.mem sfi_guest_addr (RegImm.reg (Reg.low Gpr.rcx)))))
+  decode_sfi_store32 = refl
+
+  pub decode_sfi_load8u :
+      DecodesBoth (as_bytes [ 0x0F, 0xB6, 0x04, 0x02 ])
+        (Instr.move (Move.extend Sign.unsigned Size16Up.b32 Gpr.rax Size32Down.b8 (RegMem.mem sfi_guest_addr)))
+  decode_sfi_load8u = refl
+
+  pub decode_sfi_store8 :
+      DecodesBoth (as_bytes [ 0x88, 0x0C, 0x02 ])
+        (Instr.move (Move.mov Size.b8 (TwoOperands.mem sfi_guest_addr (RegImm.reg (Reg.low Gpr.rcx)))))
+  decode_sfi_store8 = refl
+
+  pub decode_sfi_load64 :
+      DecodesBoth (as_bytes [ 0x48, 0x8B, 0x04, 0x02 ])
+        (Instr.move (Move.mov Size.b64 (TwoOperands.reg (Reg.low Gpr.rax) (RegMemImm.mem sfi_guest_addr))))
+  decode_sfi_load64 = refl
+
+  pub decode_sfi_store64 :
+      DecodesBoth (as_bytes [ 0x48, 0x89, 0x0C, 0x02 ])
+        (Instr.move (Move.mov Size.b64 (TwoOperands.mem sfi_guest_addr (RegImm.reg (Reg.low Gpr.rcx)))))
+  decode_sfi_store64 = refl
+
+  -- Context & scratch frame `[rbx + disp32]` (`Seg.ds`), `[rsi + disp32]` (`Seg.ds`), and `[rbp + disp32]` (`Seg.ss`):
+  pub decode_load64_rbx_disp32 : {dst : Gpr} {d : Nat} → LowGpr dst d → (a b c e : Byte)
+      → DecodesBoth [ 0x48 # 8, 0x8B # 8, Bits.ofNat 8 (0x80 + 8 * d + 3), a, b, c, e ]
+          (Instr.move (Move.mov Size.b64 (TwoOperands.reg (Reg.low dst)
+            (RegMemImm.mem (disp32_addr Gpr.rbx Seg.ds (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, e ])))))))
+  decode_load64_rbx_disp32 rax _ _ _ _ = refl
+  decode_load64_rbx_disp32 _ _ _ _ _ = refl
+
+  pub decode_store64_rbx_disp32 : {src : Gpr} {s : Nat} → LowGpr src s → (a b c e : Byte)
+      → DecodesBoth [ 0x48 # 8, 0x89 # 8, Bits.ofNat 8 (0x80 + 8 * s + 3), a, b, c, e ]
+          (Instr.move (Move.mov Size.b64 (TwoOperands.mem
+            (disp32_addr Gpr.rbx Seg.ds (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, e ])))
+            (RegImm.reg (Reg.low src)))))
+  decode_store64_rbx_disp32 rax _ _ _ _ = refl
+  decode_store64_rbx_disp32 _ _ _ _ _ = refl
+
+  pub decode_load64_rbp_disp32 : {dst : Gpr} {d : Nat} → LowGpr dst d → (a b c e : Byte)
+      → DecodesBoth [ 0x48 # 8, 0x8B # 8, Bits.ofNat 8 (0x80 + 8 * d + 5), a, b, c, e ]
+          (Instr.move (Move.mov Size.b64 (TwoOperands.reg (Reg.low dst)
+            (RegMemImm.mem (disp32_addr Gpr.rbp Seg.ss (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, e ])))))))
+  decode_load64_rbp_disp32 rax _ _ _ _ = refl
+  decode_load64_rbp_disp32 _ _ _ _ _ = refl
+
+  pub decode_store64_rbp_disp32 : {src : Gpr} {s : Nat} → LowGpr src s → (a b c e : Byte)
+      → DecodesBoth [ 0x48 # 8, 0x89 # 8, Bits.ofNat 8 (0x80 + 8 * s + 5), a, b, c, e ]
+          (Instr.move (Move.mov Size.b64 (TwoOperands.mem
+            (disp32_addr Gpr.rbp Seg.ss (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, e ])))
+            (RegImm.reg (Reg.low src)))))
+  decode_store64_rbp_disp32 rax _ _ _ _ = refl
+  decode_store64_rbp_disp32 _ _ _ _ _ = refl
+
+  pub decode_load64_rsi_disp32 : {dst : Gpr} {d : Nat} → LowGpr dst d → (a b c e : Byte)
+      → DecodesBoth [ 0x48 # 8, 0x8B # 8, Bits.ofNat 8 (0x80 + 8 * d + 6), a, b, c, e ]
+          (Instr.move (Move.mov Size.b64 (TwoOperands.reg (Reg.low dst)
+            (RegMemImm.mem (disp32_addr Gpr.rsi Seg.ds (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, e ])))))))
+  decode_load64_rsi_disp32 rax _ _ _ _ = refl
+  decode_load64_rsi_disp32 _ _ _ _ _ = refl
+
+  pub decode_store64_rsi_disp32 : {src : Gpr} {s : Nat} → LowGpr src s → (a b c e : Byte)
+      → DecodesBoth [ 0x48 # 8, 0x89 # 8, Bits.ofNat 8 (0x80 + 8 * s + 6), a, b, c, e ]
+          (Instr.move (Move.mov Size.b64 (TwoOperands.mem
+            (disp32_addr Gpr.rsi Seg.ds (Bits.sext 64 (Bits.ofBytes 32 [ a, b, c, e ])))
+            (RegImm.reg (Reg.low src)))))
+  decode_store64_rsi_disp32 rax _ _ _ _ = refl
+  decode_store64_rsi_disp32 _ _ _ _ _ = refl

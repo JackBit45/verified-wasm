@@ -1,0 +1,25 @@
+#![targets("x86_64-linux")]
+
+//! VerifiedWasm Core (`verified_wasm_core`):
+//! Zero-axiom, zero-`unsafe`, Rattle + AnTT formally verified W3C WebAssembly Core 2.0
+//! Binary Decoder, Polymorphic Bytecode Validator, Deterministic Fuel-Metered Interpreter,
+//! and Single-Pass x86-64 Baseline JIT Compiler.
+
+pub mod decoder;
+pub mod interp;
+pub mod jit;
+pub mod leb128;
+pub mod types;
+pub mod validator;
+pub mod x86_enc;
+
+pub use interp::{
+    VerifiedInstance, WASM_PAGE_BYTES, canon_f32_bits, canon_f64_bits, exec_func_metered,
+    fuel_tick, instantiate_verified_module, resolve_exported_func, sfi_effective_addr,
+};
+pub use jit::{CompiledJitImage, compile_module_x86_64};
+pub use types::{
+    DecodeErr, EngineConfig, ExecReceipt, ExportDef, ExportKind, FuncTypeDef, GlobalDef,
+    MemLimits, TrapCode, ValType, VerifiedFunc, VerifiedModule, WasmOp,
+};
+pub use validator::decode_and_validate_module;

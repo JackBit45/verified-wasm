@@ -1,0 +1,7 @@
+-- Frozen Root Specification for VerifiedWasm (W3C WebAssembly Core + x86-64 SFI JIT).
+-- Immutable, human-auditable root TCB (< 1,200 LOC, zero axioms, zero holes).
+
+pub mod Syntax
+pub mod Validation
+pub mod Semantics
+pub mod X86JitSpec

@@ -1,0 +1,387 @@
+//! Stage 1 Bricks `s1-magic-version` .. `s1-data-section`:
+//! Verified W3C WebAssembly Binary Module Section Decoder.
+
+use crate::leb128::{
+    decode_s32_leb128, decode_s64_leb128, decode_u32_leb128, read_slice, read_u32_le, read_u64_le,
+    read_u8,
+};
+use crate::types::{
+    DataSegmentDef, DecodeErr, EngineConfig, ExportDef, ExportKind, FuncTypeDef, GlobalDef,
+    MemLimits, ValType,
+};
+
+#[derive(Drop)]
+pub struct RawCodeBody<'a> {
+    pub locals: Vec<ValType>,
+    pub expr_bytes: &'a [u8],
+}
+
+#[derive(Drop)]
+pub struct RawModule<'a> {
+    pub types: Vec<FuncTypeDef>,
+    pub func_type_indices: Vec<u32>,
+    pub memory: Option<MemLimits>,
+    pub globals: Vec<GlobalDef>,
+    pub exports: Vec<ExportDef>,
+    pub codes: Vec<RawCodeBody<'a>>,
+    pub datas: Vec<DataSegmentDef>,
+}
+
+pub fn decode_valtype(b: u8, cfg: EngineConfig) -> Result<ValType, DecodeErr> {
+    match b {
+        0x7F => Ok(ValType::I32),
+        0x7E => Ok(ValType::I64),
+        0x7D => {
+            if cfg.wasm_floats_enabled {
+                Ok(ValType::F32)
+            } else {
+                Err(DecodeErr::FloatsDisabled)
+            }
+        }
+        0x7C => {
+            if cfg.wasm_floats_enabled {
+                Ok(ValType::F64)
+            } else {
+                Err(DecodeErr::FloatsDisabled)
+            }
+        }
+        0x7B => Err(DecodeErr::UnverifiedStubSocket(401)),
+        _ => Err(DecodeErr::InvalidTypeByte),
+    }
+}
+
+pub fn verify_magic_and_version(bytes: &[u8]) -> Result<usize, DecodeErr> {
+    let (hdr, pos) = read_slice(bytes, 0, 8)?;
+    if hdr.len() >= 8
+        && hdr[0] == 0x00
+        && hdr[1] == 0x61
+        && hdr[2] == 0x73
+        && hdr[3] == 0x6D
+        && hdr[4] == 0x01
+        && hdr[5] == 0x00
+        && hdr[6] == 0x00
+        && hdr[7] == 0x00
+    {
+        Ok(pos)
+    } else {
+        Err(DecodeErr::BadMagicOrVersion)
+    }
+}
+
+fn decode_limits(bytes: &[u8], pos: usize, max_cap: u32) -> Result<(MemLimits, usize), DecodeErr> {
+    let (flags, p1) = read_u8(bytes, pos)?;
+    let (min_pages, p2) = decode_u32_leb128(bytes, p1)?;
+    if min_pages > max_cap || min_pages > 65536 {
+        return Err(DecodeErr::MemoryLimitInvalid);
+    }
+    match flags {
+        0x00 => Ok((
+            MemLimits {
+                min_pages,
+                max_pages: None,
+            },
+            p2,
+        )),
+        0x01 => {
+            let (hi, p3) = decode_u32_leb128(bytes, p2)?;
+            if hi < min_pages || hi > max_cap || hi > 65536 {
+                return Err(DecodeErr::MemoryLimitInvalid);
+            }
+            Ok((
+                MemLimits {
+                    min_pages,
+                    max_pages: Some(hi),
+                },
+                p3,
+            ))
+        }
+        _ => Err(DecodeErr::MemoryLimitInvalid),
+    }
+}
+
+fn decode_const_init_expr(
+    bytes: &[u8],
+    pos: usize,
+    expected: ValType,
+    cfg: EngineConfig,
+) -> Result<(u64, usize), DecodeErr> {
+    let (op, p1) = read_u8(bytes, pos)?;
+    let (bits, p2) = match (op, expected) {
+        (0x41, ValType::I32) => {
+            let (v, p) = decode_s32_leb128(bytes, p1)?;
+            (v.cast_unsigned() as u64, p)
+        }
+        (0x42, ValType::I64) => {
+            let (v, p) = decode_s64_leb128(bytes, p1)?;
+            (v.cast_unsigned(), p)
+        }
+        (0x43, ValType::F32) if cfg.wasm_floats_enabled => {
+            let (v, p) = read_u32_le(bytes, p1)?;
+            (v as u64, p)
+        }
+        (0x44, ValType::F64) if cfg.wasm_floats_enabled => read_u64_le(bytes, p1)?,
+        (0x43, _) | (0x44, _) if !cfg.wasm_floats_enabled => return Err(DecodeErr::FloatsDisabled),
+        _ => return Err(DecodeErr::TypeMismatch),
+    };
+    let (end_b, p3) = read_u8(bytes, p2)?;
+    if end_b != 0x0B {
+        return Err(DecodeErr::ControlMismatch);
+    }
+    Ok((bits, p3))
+}
+
+pub fn decode_raw_module<'a>(bytes: &'a [u8], cfg: EngineConfig) -> Result<RawModule<'a>, DecodeErr> {
+    if cfg.max_memory_pages > 65536 {
+        return Err(DecodeErr::MemoryLimitInvalid);
+    }
+    let mut pos = verify_magic_and_version(bytes)?;
+    let mut last_sec_id: u8 = 0;
+
+    let mut types = Vec::new();
+    let mut func_type_indices = Vec::new();
+    let mut memory: Option<MemLimits> = None;
+    let mut globals = Vec::new();
+    let mut exports: Vec<ExportDef> = Vec::new();
+    let mut codes = Vec::new();
+    let mut datas = Vec::new();
+
+    while pos < bytes.len() {
+        let (sec_id, p1) = read_u8(bytes, pos)?;
+        let (sec_len_u32, p2) = decode_u32_leb128(bytes, p1)?;
+        let sec_len = sec_len_u32 as usize;
+        let (sec_bytes, sec_end) = read_slice(bytes, p2, sec_len)?;
+        pos = sec_end;
+
+        if sec_id == 0 {
+            // Custom section: verify name length fits inside section payload
+            let (name_len, np) = decode_u32_leb128(sec_bytes, 0)?;
+            let (name_slice, _) = read_slice(sec_bytes, np, name_len as usize)?;
+            if core::str::from_utf8(name_slice).is_err() {
+                return Err(DecodeErr::InvalidUtf8Export);
+            }
+            continue;
+        }
+
+        if sec_id > 12 {
+            return Err(DecodeErr::SectionOrderOrBounds);
+        }
+        // DataCount (12) in W3C Core 2.0 appears between Export/Element (9) and Code (10)
+        let order_rank = match sec_id {
+            12 => 10,
+            10 => 11,
+            11 => 12,
+            other => other,
+        };
+        if order_rank <= last_sec_id {
+            return Err(DecodeErr::SectionOrderOrBounds);
+        }
+        last_sec_id = order_rank;
+
+        let mut sp: usize = 0;
+        match sec_id {
+            1 => {
+                let (count, np) = decode_u32_leb128(sec_bytes, sp)?;
+                sp = np;
+                let mut i: u32 = 0;
+                while i < count {
+                    let (form, p_form) = read_u8(sec_bytes, sp)?;
+                    if form != 0x60 {
+                        return Err(DecodeErr::InvalidTypeByte);
+                    }
+                    let (p_cnt, mut cur) = decode_u32_leb128(sec_bytes, p_form)?;
+                    let mut params = Vec::new();
+                    let mut pi: u32 = 0;
+                    while pi < p_cnt {
+                        let (tb, nx) = read_u8(sec_bytes, cur)?;
+                        params.push(decode_valtype(tb, cfg)?);
+                        cur = nx;
+                        pi += 1;
+                    }
+                    let (r_cnt, mut cur2) = decode_u32_leb128(sec_bytes, cur)?;
+                    if r_cnt > 1 {
+                        return Err(DecodeErr::TypeMismatch);
+                    }
+                    let mut results = Vec::new();
+                    let mut ri: u32 = 0;
+                    while ri < r_cnt {
+                        let (tb, nx) = read_u8(sec_bytes, cur2)?;
+                        results.push(decode_valtype(tb, cfg)?);
+                        cur2 = nx;
+                        ri += 1;
+                    }
+                    types.push(FuncTypeDef { params, results });
+                    sp = cur2;
+                    i += 1;
+                }
+            }
+            2 => return Err(DecodeErr::UnverifiedStubSocket(102)),
+            3 => {
+                let (count, np) = decode_u32_leb128(sec_bytes, sp)?;
+                sp = np;
+                let mut i: u32 = 0;
+                while i < count {
+                    let (tidx, nx) = decode_u32_leb128(sec_bytes, sp)?;
+                    func_type_indices.push(tidx);
+                    sp = nx;
+                    i += 1;
+                }
+            }
+            4 => return Err(DecodeErr::UnverifiedStubSocket(104)),
+            5 => {
+                let (count, np) = decode_u32_leb128(sec_bytes, sp)?;
+                sp = np;
+                if count > 1 {
+                    return Err(DecodeErr::MemoryLimitInvalid);
+                }
+                if count == 1 {
+                    let (lim, nx) = decode_limits(sec_bytes, sp, cfg.max_memory_pages)?;
+                    memory = Some(lim);
+                    sp = nx;
+                }
+            }
+            6 => {
+                let (count, np) = decode_u32_leb128(sec_bytes, sp)?;
+                sp = np;
+                let mut i: u32 = 0;
+                while i < count {
+                    let (tb, p_tb) = read_u8(sec_bytes, sp)?;
+                    let val_type = decode_valtype(tb, cfg)?;
+                    let (mut_b, p_mut) = read_u8(sec_bytes, p_tb)?;
+                    if mut_b > 1 {
+                        return Err(DecodeErr::InvalidTypeByte);
+                    }
+                    let (init_bits, nx) = decode_const_init_expr(sec_bytes, p_mut, val_type, cfg)?;
+                    globals.push(GlobalDef {
+                        val_type,
+                        mutable: mut_b == 1,
+                        init_bits,
+                    });
+                    sp = nx;
+                    i += 1;
+                }
+            }
+            7 => {
+                let (count, np) = decode_u32_leb128(sec_bytes, sp)?;
+                sp = np;
+                let mut i: u32 = 0;
+                while i < count {
+                    let (nlen, p_n) = decode_u32_leb128(sec_bytes, sp)?;
+                    let (nslice, p_after_n) = read_slice(sec_bytes, p_n, nlen as usize)?;
+                    if core::str::from_utf8(nslice).is_err() {
+                        return Err(DecodeErr::InvalidUtf8Export);
+                    }
+                    // Reject duplicate export names per W3C Core §3.4.10
+                    let mut ei: usize = 0;
+                    while ei < exports.len() {
+                        if exports[ei].name.as_slice() == nslice {
+                            return Err(DecodeErr::DuplicateExport);
+                        }
+                        ei += 1;
+                    }
+                    let (kd, p_k) = read_u8(sec_bytes, p_after_n)?;
+                    let kind = match kd {
+                        0x00 => ExportKind::Func,
+                        0x01 => ExportKind::Table,
+                        0x02 => ExportKind::Mem,
+                        0x03 => ExportKind::Global,
+                        _ => return Err(DecodeErr::InvalidTypeByte),
+                    };
+                    let (idx, nx) = decode_u32_leb128(sec_bytes, p_k)?;
+                    let mut name_vec = Vec::new();
+                    name_vec.extend_from_slice(nslice);
+                    exports.push(ExportDef {
+                        name: name_vec,
+                        kind,
+                        index: idx,
+                    });
+                    sp = nx;
+                    i += 1;
+                }
+            }
+            8 => return Err(DecodeErr::UnverifiedStubSocket(108)),
+            9 => return Err(DecodeErr::UnverifiedStubSocket(109)),
+            10 => {
+                let (count, np) = decode_u32_leb128(sec_bytes, sp)?;
+                sp = np;
+                let mut i: u32 = 0;
+                while i < count {
+                    let (body_size, p_bs) = decode_u32_leb128(sec_bytes, sp)?;
+                    let (body_bytes, next_body) = read_slice(sec_bytes, p_bs, body_size as usize)?;
+                    let (decl_cnt, mut bp) = decode_u32_leb128(body_bytes, 0)?;
+                    let mut locals = Vec::new();
+                    let mut total_l: u32 = 0;
+                    let mut di: u32 = 0;
+                    while di < decl_cnt {
+                        let (rep, p_rep) = decode_u32_leb128(body_bytes, bp)?;
+                        let (tb, p_lt) = read_u8(body_bytes, p_rep)?;
+                        let vt = decode_valtype(tb, cfg)?;
+                        let Some(new_total) = total_l.checked_add(rep) else {
+                            return Err(DecodeErr::TooManyLocals);
+                        };
+                        if new_total > 4096 {
+                            return Err(DecodeErr::TooManyLocals);
+                        }
+                        total_l = new_total;
+                        let mut r: u32 = 0;
+                        while r < rep {
+                            locals.push(vt);
+                            r += 1;
+                        }
+                        bp = p_lt;
+                        di += 1;
+                    }
+                    if bp > body_bytes.len() {
+                        return Err(DecodeErr::UnexpectedEof);
+                    }
+                    let expr_bytes = &body_bytes[bp..];
+                    codes.push(RawCodeBody { locals, expr_bytes });
+                    sp = next_body;
+                    i += 1;
+                }
+            }
+            11 => {
+                let (count, np) = decode_u32_leb128(sec_bytes, sp)?;
+                sp = np;
+                let mut i: u32 = 0;
+                while i < count {
+                    let (mode, p_m) = decode_u32_leb128(sec_bytes, sp)?;
+                    if mode != 0 {
+                        return Err(DecodeErr::UnverifiedStubSocket(111));
+                    }
+                    let (off_u64, p_off) =
+                        decode_const_init_expr(sec_bytes, p_m, ValType::I32, cfg)?;
+                    let (dlen, p_dl) = decode_u32_leb128(sec_bytes, p_off)?;
+                    let (dslice, nx) = read_slice(sec_bytes, p_dl, dlen as usize)?;
+                    let mut dvec = Vec::new();
+                    dvec.extend_from_slice(dslice);
+                    datas.push(DataSegmentDef {
+                        offset: (off_u64 & 0xFFFF_FFFF) as u32,
+                        bytes: dvec,
+                    });
+                    sp = nx;
+                    i += 1;
+                }
+            }
+            12 => return Err(DecodeErr::UnverifiedStubSocket(112)),
+            _ => return Err(DecodeErr::SectionOrderOrBounds),
+        }
+
+        if sp != sec_bytes.len() {
+            return Err(DecodeErr::SectionOrderOrBounds);
+        }
+    }
+
+    if func_type_indices.len() != codes.len() {
+        return Err(DecodeErr::CodeCountMismatch);
+    }
+
+    Ok(RawModule {
+        types,
+        func_type_indices,
+        memory,
+        globals,
+        exports,
+        codes,
+        datas,
+    })
+}

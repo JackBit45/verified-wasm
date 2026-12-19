@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_binary(
+    name = "verified_wasm_verdict",
+    axioms = [],
+    logic = "//:verified_wasm_logic",
+    o3 = True,
+    proved = True,
+    deps = [
+        "//crates/verified_wasm_core",
+        "@rattle//library/std",
+    ],
+)

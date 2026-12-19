@@ -1,0 +1,36 @@
+-- Shared System V AMD64 Register-Frame & Virtual-Operand-Stack Preservation Lemmas.
+from VerifiedWasmSpec.X86JitSpec use RegTable, SysVCalleeSavedPreserved
+from X86.Init use Nat, addNat, mulNat, subNat, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+
+-- Virtual operand stack pointer (`RSI`) push-then-pop roundtrip invariant (`(sp + 8) - 8 == sp`).
+pub vstack_push_pop_roundtrip : (sp_bytes : Nat) → (sp_bytes + 8) - 8 ≡ sp_bytes
+vstack_push_pop_roundtrip _ = omega
+
+-- Binary operator stack effect (`pop 2, push 1`: `(sp - 16) + 8 == sp - 8` when `sp >= 16`).
+pub vstack_binop_net_delta : (sp_bytes : Nat) → 16 ≤ sp_bytes → (sp_bytes - 16) + 8 ≡ sp_bytes - 8
+vstack_binop_net_delta _ h = omega only h
+
+-- Zero-copy call-frame disjointness lemma:
+-- When caller has `n_locals` locals and `sp >= n_params` values on its virtual stack,
+-- setting callee `rbp = caller_rbp + 8 * n_locals + 8 * (sp - n_params)` keeps callee frame strictly above caller locals.
+pub call_frame_disjoint_from_caller_locals :
+    (caller_base n_locals sp n_params : Nat)
+    → n_params ≤ sp
+    → caller_base + 8 * n_locals ≤ caller_base + 8 * n_locals + 8 * (sp - n_params)
+call_frame_disjoint_from_caller_locals _ _ _ _ h = omega only h
+
+-- Transitivity of System V AMD64 callee-saved + RSP register preservation across sequential blocks.
+pub sysv_callee_saved_trans :
+    (r0 r1 r2 : RegTable)
+    → SysVCalleeSavedPreserved r0 r1
+    → SysVCalleeSavedPreserved r1 r2
+    → SysVCalleeSavedPreserved r0 r2
+sysv_callee_saved_trans _ _ _ h01 h12 = record {
+  rbx_eq = rw h12.rbx_eq h01.rbx_eq;
+  rbp_eq = rw h12.rbp_eq h01.rbp_eq;
+  r12_eq = rw h12.r12_eq h01.r12_eq;
+  r13_eq = rw h12.r13_eq h01.r13_eq;
+  r14_eq = rw h12.r14_eq h01.r14_eq;
+  r15_eq = rw h12.r15_eq h01.r15_eq;
+  rsp_eq = rw h12.rsp_eq h01.rsp_eq;
+}

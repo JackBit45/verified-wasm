@@ -1,0 +1,42 @@
+load("@rattle//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "wx_runner",
+    srcs = ["wx_runner.c"],
+)
+
+rattle_library(
+    name = "verified_wasm_ffi_crate",
+    cc_deps = [":wx_runner"],
+    proved = False,
+    deps = [
+        "//crates/verified_wasm_core",
+        "@rattle//library/access",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_exports(
+    name = "exports",
+    crate = ":verified_wasm_ffi_crate",
+)
+
+cc_binary(
+    name = "shared_image",
+    linkshared = True,
+    tags = ["manual"],
+    deps = [
+        ":exports",
+        ":wx_runner",
+    ],
+)
+
+rattle_join(
+    name = "libverified_wasm.so",
+    crate = ":verified_wasm_ffi_crate",
+    image = ":shared_image",
+)

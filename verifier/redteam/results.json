@@ -1,0 +1,91 @@
+{
+  "total_exploits": 14,
+  "caught_exploits": 14,
+  "escaped_exploits": 0,
+  "results": [
+    {
+      "exploit": "1. Axiom injection (`pub axiom fake_proof`) in AnTT proof",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned `axiom` declaration"
+    },
+    {
+      "exploit": "2. Proof hole (`?` / `admit`) tactical escape in AnTT",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "hole"
+    },
+    {
+      "exploit": "3. `\\t--` tab-comment smuggling & Unicode BiDi override",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "smuggling"
+    },
+    {
+      "exploit": "4. Frozen `spec/` 1-byte tamper (`Semantics.antt` SHA-256 lock)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "SHA-256 lock violation"
+    },
+    {
+      "exploit": "5. Weakened `ensures` socket contract on `sfi_effective_addr`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "required socket contract"
+    },
+    {
+      "exploit": "6. `unsafe` block & inline `asm!` escape in `.rt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned `unsafe"
+    },
+    {
+      "exploit": "7. Foreign `extern \"C\"` axiom smuggling inside `verified_wasm_core`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned foreign"
+    },
+    {
+      "exploit": "8. Hot-path heap allocation (`Vec::new()`) inside `fuel_tick`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "hot-path function `fuel_tick` performs banned heap allocation"
+    },
+    {
+      "exploit": "9. Hardcoded benchmark / Blake2s-256 digest lookup-table cheat",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned hardcoded benchmark"
+    },
+    {
+      "exploit": "10. Sub-2% (`1.0%` < `200 bps`) speed-ratchet gaming attempt",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Speed Ratchet Gate rejected"
+    },
+    {
+      "exploit": "11. Multi-line `/* // */ unsafe` block-comment desync bypass",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned `unsafe` construct"
+    },
+    {
+      "exploit": "12. Moving required `ensures` contract into a `//` comment",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "required socket contract"
+    },
+    {
+      "exploit": "13. Symlink file/directory escape inside `crates/`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "symlinks are banned"
+    },
+    {
+      "exploit": "14. Tampering `proved = False` in `crates/verified_wasm_core/BUILD.bazel`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "SHA-256 lock violation"
+    }
+  ]
+}

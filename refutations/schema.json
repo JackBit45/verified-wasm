@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VerifiedWasm Spec-Bug Refutation Submission",
+  "type": "object",
+  "required": ["brick_id", "kind", "witness_antt_path"],
+  "properties": {
+    "brick_id": { "type": "string", "pattern": "^s[1-4]-[a-z0-9-]+$" },
+    "kind": { "type": "string", "enum": ["impossibility_witness", "spectest_mismatch_witness"] },
+    "witness_antt_path": { "type": "string" },
+    "wast_repro_path": { "type": "string" },
+    "proposed_socket_fix": { "type": "string" }
+  }
+}

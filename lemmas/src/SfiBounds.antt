@@ -1,0 +1,36 @@
+-- Shared SFI 4GiB Address-Masking & 64-Bit Zero-Extended Bounds Lemmas.
+-- Imported by 20+ Stage 3 & Stage 4 memory/SIMD/table lowering bricks (20% upstream royalty attribution).
+from VerifiedWasmSpec.X86JitSpec use AccessContained, SandboxRegions
+from X86.Init use Bool, Nat, addNat, inl, inr, ◌+◌, ◌<◌, ◌≤◌
+
+-- Reusable 4GiB zero-extension range bound: any 32-bit Wasm base + 32-bit static offset fits strictly below 2^33.
+pub u32_zero_ext_sum_below_8gib :
+    (base_u32 off_u32 : Nat)
+    → base_u32 < 4294967296
+    → off_u32 < 4294967296
+    → base_u32 + off_u32 < 8589934592
+u32_zero_ext_sum_below_8gib _ _ hb ho = omega only (hb, ho)
+
+-- Reusable 4GiB guard-page hardware containment bound (including 16-byte v128 SIMD accesses):
+-- Any 32-bit base + 32-bit static offset + width (<= 16) fits inside an 8GiB + 16B virtual guard window.
+pub sfi_4gib_guard_window_bound :
+    (base_u32 off_u32 width : Nat)
+    → base_u32 < 4294967296
+    → off_u32 < 4294967296
+    → width ≤ 16
+    → base_u32 + off_u32 + width ≤ 8589934608
+sfi_4gib_guard_window_bound _ _ _ hb ho hw = omega only (hb, ho, hw)
+
+-- Compositional guest SFI containment helper for any access width (1, 2, 4, 8, or 16 bytes).
+pub lemma_guest_sfi_contained :
+    (sb : SandboxRegions) (ea width : Nat) (is_w : Bool)
+    → ea + width ≤ sb.mem_cap
+    → AccessContained sb (record { addr = sb.mem_base + ea; width = width; is_write = is_w })
+lemma_guest_sfi_contained _ _ _ _ h = inl (omega, omega only h)
+
+-- Compositional scratch-arena SFI containment helper for any slot width (locals, operand stack, v128 spill).
+pub lemma_scratch_sfi_contained :
+    (sb : SandboxRegions) (slot_off width : Nat) (is_w : Bool)
+    → slot_off + width ≤ sb.scratch_cap
+    → AccessContained sb (record { addr = sb.scratch_base + slot_off; width = width; is_write = is_w })
+lemma_scratch_sfi_contained _ _ _ _ h = inr (omega, omega only h)

@@ -1,0 +1,78 @@
+{
+  "initiative": "VerifiedWasm",
+  "domain": "verifiedwasm.org",
+  "mode": "full",
+  "gates": {
+    "sha256_locks": {
+      "passed": true,
+      "errors": []
+    },
+    "static_and_envelopes": {
+      "passed": true,
+      "errors": [],
+      "shared_lemma_royalty_bps": 2000,
+      "lemma_imports_detected": {
+        "VerifiedWasmLemmas.FuelMonotone": [
+          "crates/verified_wasm_core/specs/Contracts.antt"
+        ],
+        "VerifiedWasmLemmas.Leb128Bits": [
+          "crates/verified_wasm_core/specs/Contracts.antt"
+        ],
+        "VerifiedWasmLemmas.SfiBounds": [
+          "crates/verified_wasm_core/specs/Contracts.antt"
+        ],
+        "VerifiedWasmLemmas.X86Frame": [
+          "crates/verified_wasm_core/specs/Contracts.antt"
+        ]
+      },
+      "rt_module_loc": {
+        "crates/verified_wasm_core/src/decoder.rt": 387,
+        "crates/verified_wasm_core/src/interp.rt": 972,
+        "crates/verified_wasm_core/src/jit.rt": 959,
+        "crates/verified_wasm_core/src/leb128.rt": 156,
+        "crates/verified_wasm_core/src/lib.rt": 25,
+        "crates/verified_wasm_core/src/types.rt": 308,
+        "crates/verified_wasm_core/src/validator.rt": 926,
+        "crates/verified_wasm_core/src/x86_enc.rt": 362,
+        "crates/verified_wasm_ffi/src/lib.rt": 547,
+        "crates/verified_wasm_verdict/src/main.rt": 94
+      }
+    },
+    "antt_dual_kernel": {
+      "passed": true,
+      "errors": [],
+      "dual_kernel_passed": true,
+      "modules_checked": 421,
+      "kernel_items_checked": 31338,
+      "elapsed_sec": 5.451
+    },
+    "rattle_verdict_binary": {
+      "passed": true,
+      "path": "bin/verified_wasm_verdict",
+      "exit_code": 0
+    },
+    "differential_oracle": {
+      "passed": true,
+      "stats": {
+        "wast_files_passed": 4,
+        "wast_assertions_passed": 58,
+        "wast_proved_core_assertions": 53,
+        "wast_theseus_stub_assertions": 5,
+        "fuzz_modules_tested": 10000,
+        "fuzz_proved_core_modules": 7371,
+        "fuzz_theseus_stub_modules": 2629,
+        "fuzz_invocations_checked": 6298,
+        "salted_withheld_checks_passed": 32,
+        "mismatches": 0
+      }
+    },
+    "deterministic_ratchet": {
+      "passed": true,
+      "errors": [],
+      "backend": "perf_event_open_or_rdtscp",
+      "retired_ir": 2454742,
+      "pinned_median_cycles": 1437652
+    }
+  },
+  "passed": true
+}

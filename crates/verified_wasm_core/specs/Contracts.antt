@@ -1,0 +1,33 @@
+-- VerifiedWasm Core Contracts tying Rattle `.rt` functions directly to
+-- `VerifiedWasmSpec`, `VerifiedWasmJitProofs`, `VerifiedWasmLemmas`, and `X86` (`x86-model`).
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from VerifiedWasmJitProofs.LoweringProofs use epilogue_decodes_on_x86_model, prologue_decodes_on_x86_model
+from VerifiedWasmLemmas.FuelMonotone use loop_backedge_variant_decreases, two_step_fuel_decrease
+from VerifiedWasmLemmas.Leb128Bits use uleb_1byte_bound, uleb_5byte_u32_bound
+from VerifiedWasmLemmas.SfiBounds use lemma_guest_sfi_contained, lemma_scratch_sfi_contained, sfi_4gib_guard_window_bound, u32_zero_ext_sum_below_8gib
+from VerifiedWasmLemmas.X86Frame use call_frame_disjoint_from_caller_locals, sysv_callee_saved_trans, vstack_binop_net_delta, vstack_push_pop_roundtrip
+from VerifiedWasmSpec.Semantics use CANON_F32_NAN, CANON_F64_NAN, canonicalize_f32_nan_unique, canonicalize_f64_nan_unique, i32_div_s_int_min_neg1_traps, i32_rem_s_int_min_neg1_zero, mem_wraparound_0xffffffff_plus_4_traps, step_fuel_strict_monotonic, step_zero_fuel_traps
+from VerifiedWasmSpec.Validation use highbit_uleb32_rejected, overlong_uleb32_rejected, unreachable_is_stack_polymorphic
+from VerifiedWasmSpec.X86JitSpec use sfi_bounds_guard_sound, sfi_no_u32_wraparound, wx_never_writable_and_executable
+from X86.Init use Bool, addNat, false, mulNat, true, ◌≡◌
+
+-- 1. SFI 64-bit zero-extended effective address contract (zero 32-bit wraparound).
+abbrev pub SfiEffectiveAddrExact : (base32 off32 ea64 : ℕ) → Type 0
+SfiEffectiveAddrExact base32 off32 ea64 =
+    (ea64 ≡ base32 + off32) × (ea64 < 8589934592)
+
+-- 2. Strict monotonic fuel-step contract (`fuel == 0` traps, `fuel > 0` decrements by exact 1).
+abbrev pub FuelTickExact : (fuel_in : ℕ) (ok : Bool) (fuel_out : ℕ) → Type 0
+FuelTickExact fuel_in ok fuel_out =
+    ((ok ≡ true) → (0 < fuel_in) × (fuel_out + 1 ≡ fuel_in))
+    × ((ok ≡ false) → (fuel_in ≡ 0) × (fuel_out ≡ 0))
+
+-- 3. Canonical LEB128 5th-byte u32 admissibility contract (`b4 < 16`).
+abbrev pub Uleb32TerminalValid : (b4 : ℕ) (ok : Bool) → Type 0
+Uleb32TerminalValid b4 ok =
+    ((ok ≡ true) → b4 < 16) × ((ok ≡ false) → 16 ≤ b4)
+
+-- 4. x86-64 ModR/M byte encoding bound (`< 256`).
+abbrev pub ModRmBounded : (mode reg rm out : ℕ) → Type 0
+ModRmBounded mode reg rm out =
+    (out ≡ mode * 64 + reg * 8 + rm) × (out < 256)

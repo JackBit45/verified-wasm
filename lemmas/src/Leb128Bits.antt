@@ -1,0 +1,13 @@
+-- Shared Canonical LEB128 Bit-Width & Terminal-Byte Bounds Lemmas.
+from X86.Init use Nat, addNat, mulNat, ◌*◌, ◌+◌, ◌<◌
+
+-- 1-byte canonical ULEB128 (`b < 128`) fits strictly inside `u7` (`< 128 <= 2^32 - 1`).
+pub uleb_1byte_bound : (b : Nat) → b < 128 → b < 4294967296
+uleb_1byte_bound _ h = omega only h
+
+-- 5-byte canonical ULEB128 with terminal byte `b4 < 16` (`4` payload bits) fits strictly inside `u32` (`< 2^32`).
+pub uleb_5byte_u32_bound :
+    (p0 p1 p2 p3 p4 : Nat)
+    → p0 < 128 → p1 < 128 → p2 < 128 → p3 < 128 → p4 < 16
+    → p0 + 128 * p1 + 16384 * p2 + 2097152 * p3 + 268435456 * p4 < 4294967296
+uleb_5byte_u32_bound _ _ _ _ _ h0 h1 h2 h3 h4 = omega only (h0, h1, h2, h3, h4)

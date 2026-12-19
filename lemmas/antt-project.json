@@ -1,0 +1,11 @@
+{
+  "name": "VerifiedWasmLemmas",
+  "mounts": {
+    "VerifiedWasmJitProofs": "../jit_proofs",
+    "VerifiedWasmSpec": "../spec",
+    "X86": "../compiler/backend/refinement/model/source/x86",
+    "native": "../antt/lib/native",
+    "std": "../antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}

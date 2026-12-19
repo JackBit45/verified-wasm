@@ -1,0 +1,10 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+package(default_visibility = ["//visibility:public"])
+
+rattle_library(
+    name = "verified_wasm_core",
+    logic = "//:verified_wasm_logic",
+    proved = True,
+    deps = ["@rattle//library/std"],
+)

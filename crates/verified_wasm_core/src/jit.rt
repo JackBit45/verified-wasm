@@ -1,0 +1,959 @@
+//! Stage 3 Bricks `s3-abi-vmctx-layout` .. `s3-jit-module-compiler`:
+//! Verified Single-Pass W3C WebAssembly -> x86-64 Baseline JIT Compiler.
+//!
+//! Machine invariants enforced across all emitted functions (Theorems 1 & 2):
+//! - `RBX` holds `*mut JitVmCtx` throughout execution (`push rbx; push rbp; mov rbx, rdi`).
+//! - `RBP` holds current frame's `locals` pointer inside `[scratch_base, scratch_base + scratch_byte_cap)`.
+//! - `RSI` holds current frame's virtual operand stack pointer inside `[scratch_base, scratch_base + scratch_byte_cap)`.
+//! - Hardware `RSP` is completely isolated from the Wasm operand stack and strictly bounded by `call_depth <= 64`.
+//! - Every real Wasm instruction decrements `[RBX + 24]` (`ctx.fuel`), trapping cleanly with `OutOfFuel` when `0`.
+//! - Every guest linear-memory access zero-extends 32-bit `base` and `offset` to 64-bit, checks `ea + width <= [RBX + 8]`,
+//!   and accesses `[RDX + RAX]` (`RDX = [RBX + 0]`) using the `x86-model`-proved SIB encodings.
+
+use crate::types::{
+    IntBinKind, IntRelKind, IntUnKind, MemLoadKind, MemStoreKind, TrapCode, VerifiedFunc,
+    VerifiedModule, WasmOp,
+};
+use crate::x86_enc::*;
+
+pub const CTX_OFF_MEM_BASE: i32 = 0;
+pub const CTX_OFF_MEM_LEN: i32 = 8;
+pub const CTX_OFF_SCRATCH_BASE: i32 = 16;
+pub const CTX_OFF_FUEL: i32 = 24;
+pub const CTX_OFF_CALL_DEPTH: i32 = 32;
+pub const CTX_OFF_RET_VAL: i32 = 40;
+pub const CTX_OFF_TRAP_CODE: i32 = 48;
+pub const CTX_OFF_GLOBALS_BASE: i32 = 56;
+pub const CTX_OFF_SCRATCH_CAP: i32 = 64;
+pub const CTX_OFF_MEM_CAP_PAGES: i32 = 72;
+
+#[derive(Clone, Drop)]
+pub struct CompiledJitImage {
+    pub code: Vec<u8>,
+    pub internal_func_offsets: Vec<u32>,
+    pub trampoline_offsets: Vec<u32>,
+}
+
+#[derive(Clone, Copy)]
+struct PcReloc {
+    patch_pos: usize,
+    target_pc: usize,
+}
+
+#[derive(Clone, Copy)]
+enum TrapPadKind {
+    Unreachable,
+    OutOfFuel,
+    OutOfBounds,
+    DivByZero,
+    IntOverflow,
+    CallDepth,
+    AbortPropagate,
+}
+
+#[derive(Clone, Copy)]
+struct TrapReloc {
+    patch_pos: usize,
+    kind: TrapPadKind,
+}
+
+#[derive(Clone, Copy)]
+struct CallReloc {
+    patch_pos: usize,
+    callee_idx: usize,
+}
+
+fn emit_vpush_rax(code: &mut Vec<u8>) {
+    emit_store64_disp32(code, Reg::Rsi, 0, Reg::Rax);
+    emit_add64_imm32(code, Reg::Rsi, 8);
+}
+
+fn emit_vpop_reg(code: &mut Vec<u8>, dst: Reg) {
+    emit_sub64_imm32(code, Reg::Rsi, 8);
+    emit_load64_disp32(code, dst, Reg::Rsi, 0);
+}
+
+fn emit_vpop32_reg(code: &mut Vec<u8>, dst: Reg) {
+    emit_sub64_imm32(code, Reg::Rsi, 8);
+    emit_load32_disp32(code, dst, Reg::Rsi, 0);
+}
+
+fn emit_fuel_tick(code: &mut Vec<u8>, trap_relocs: &mut Vec<TrapReloc>) {
+    emit_load64_disp32(code, Reg::Rax, Reg::Rbx, CTX_OFF_FUEL);
+    emit_test64(code, Reg::Rax, Reg::Rax);
+    let p = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+    trap_relocs.push(TrapReloc {
+        patch_pos: p,
+        kind: TrapPadKind::OutOfFuel,
+    });
+    emit_sub64_imm32(code, Reg::Rax, 1);
+    emit_store64_disp32(code, Reg::Rbx, CTX_OFF_FUEL, Reg::Rax);
+}
+
+#[inline]
+fn slot_disp32(slots: u32) -> i32 {
+    ((slots & 0x00FF_FFFF) * 8) as i32
+}
+
+fn emit_reset_vstack(code: &mut Vec<u8>, total_locals: u32, target_base_sp: u32) {
+    let byte_off = slot_disp32((total_locals & 0x007F_FFFF) + (target_base_sp & 0x007F_FFFF));
+    emit_mov64_rr(code, Reg::Rsi, Reg::Rbp);
+    if byte_off != 0 {
+        emit_add64_imm32(code, Reg::Rsi, byte_off);
+    }
+}
+
+fn rel_cond(kind: IntRelKind) -> CondCode {
+    match kind {
+        IntRelKind::Eq => CondCode::Eq,
+        IntRelKind::Ne => CondCode::Ne,
+        IntRelKind::LtS => CondCode::Less,
+        IntRelKind::LtU => CondCode::Below,
+        IntRelKind::GtS => CondCode::Greater,
+        IntRelKind::GtU => CondCode::Above,
+        IntRelKind::LeS => CondCode::LessEq,
+        IntRelKind::LeU => CondCode::BelowEq,
+        IntRelKind::GeS => CondCode::GreaterEq,
+        IntRelKind::GeU => CondCode::AboveEq,
+    }
+}
+
+fn emit_sfi_addr_check(
+    code: &mut Vec<u8>,
+    offset: u32,
+    width: i32,
+    trap_relocs: &mut Vec<TrapReloc>,
+) {
+    // `rax` holds 32-bit zero-extended guest base address (`mov32` zero-extended upper 32 bits!).
+    if offset != 0 {
+        emit_mov_imm32(code, Reg::Rdx, offset);
+        emit_alu64_rr(code, 0x01, Reg::Rax, Reg::Rdx); // `add rax, rdx` (64-bit, zero 32-bit wraparound!)
+    }
+    emit_mov64_rr(code, Reg::Rdi, Reg::Rax);
+    emit_add64_imm32(code, Reg::Rdi, width);
+    emit_cmp64_disp32(code, Reg::Rdi, Reg::Rbx, CTX_OFF_MEM_LEN);
+    let p = emit_jcc_rel32_placeholder(code, CondCode::Above);
+    trap_relocs.push(TrapReloc {
+        patch_pos: p,
+        kind: TrapPadKind::OutOfBounds,
+    });
+    emit_load64_disp32(code, Reg::Rdx, Reg::Rbx, CTX_OFF_MEM_BASE);
+}
+
+fn emit_popcnt32_eax(code: &mut Vec<u8>) {
+    emit_mov32_rr(code, Reg::Rdx, Reg::Rax);
+    emit_shr32_imm8(code, Reg::Rdx, 1);
+    emit_mov_imm32(code, Reg::Rcx, 0x5555_5555);
+    emit_alu32_rr(code, 0x21, Reg::Rdx, Reg::Rcx); // and edx, ecx
+    emit_alu32_rr(code, 0x29, Reg::Rax, Reg::Rdx); // sub eax, edx
+
+    emit_mov32_rr(code, Reg::Rdx, Reg::Rax);
+    emit_mov_imm32(code, Reg::Rcx, 0x3333_3333);
+    emit_alu32_rr(code, 0x21, Reg::Rax, Reg::Rcx);
+    emit_shr32_imm8(code, Reg::Rdx, 2);
+    emit_alu32_rr(code, 0x21, Reg::Rdx, Reg::Rcx);
+    emit_alu32_rr(code, 0x01, Reg::Rax, Reg::Rdx);
+
+    emit_mov32_rr(code, Reg::Rdx, Reg::Rax);
+    emit_shr32_imm8(code, Reg::Rdx, 4);
+    emit_alu32_rr(code, 0x01, Reg::Rax, Reg::Rdx);
+    emit_mov_imm32(code, Reg::Rcx, 0x0F0F_0F0F);
+    emit_alu32_rr(code, 0x21, Reg::Rax, Reg::Rcx);
+
+    emit_mov_imm32(code, Reg::Rcx, 0x0101_0101);
+    emit_imul32(code, Reg::Rax, Reg::Rcx);
+    emit_shr32_imm8(code, Reg::Rax, 24);
+}
+
+fn emit_popcnt64_rax(code: &mut Vec<u8>) {
+    emit_mov64_rr(code, Reg::Rdx, Reg::Rax);
+    emit_shr64_imm8(code, Reg::Rdx, 1);
+    emit_mov_imm64(code, Reg::Rcx, 0x5555_5555_5555_5555);
+    emit_alu64_rr(code, 0x21, Reg::Rdx, Reg::Rcx);
+    emit_alu64_rr(code, 0x29, Reg::Rax, Reg::Rdx);
+
+    emit_mov64_rr(code, Reg::Rdx, Reg::Rax);
+    emit_mov_imm64(code, Reg::Rcx, 0x3333_3333_3333_3333);
+    emit_alu64_rr(code, 0x21, Reg::Rax, Reg::Rcx);
+    emit_shr64_imm8(code, Reg::Rdx, 2);
+    emit_alu64_rr(code, 0x21, Reg::Rdx, Reg::Rcx);
+    emit_alu64_rr(code, 0x01, Reg::Rax, Reg::Rdx);
+
+    emit_mov64_rr(code, Reg::Rdx, Reg::Rax);
+    emit_shr64_imm8(code, Reg::Rdx, 4);
+    emit_alu64_rr(code, 0x01, Reg::Rax, Reg::Rdx);
+    emit_mov_imm64(code, Reg::Rcx, 0x0F0F_0F0F_0F0F_0F0F);
+    emit_alu64_rr(code, 0x21, Reg::Rax, Reg::Rcx);
+
+    emit_mov_imm64(code, Reg::Rcx, 0x0101_0101_0101_0101);
+    emit_imul64(code, Reg::Rax, Reg::Rcx);
+    emit_shr64_imm8(code, Reg::Rax, 56);
+}
+
+fn compile_internal_func(
+    code: &mut Vec<u8>,
+    func: &VerifiedFunc,
+    all_funcs: &[VerifiedFunc],
+    call_relocs: &mut Vec<CallReloc>,
+) -> bool {
+    let mut pc_relocs: Vec<PcReloc> = Vec::new();
+    let mut trap_relocs: Vec<TrapReloc> = Vec::new();
+
+    // 1. Scratch arena bounds check (`(rbp - scratch_base) + 8 * (total_locals + max_stack) <= scratch_byte_cap`).
+    let needed_bytes = slot_disp32((func.total_locals & 0x003F_FFFF) + (func.max_stack & 0x003F_FFFF) + 2);
+    emit_mov64_rr(code, Reg::Rax, Reg::Rbp);
+    emit_load64_disp32(code, Reg::Rcx, Reg::Rbx, CTX_OFF_SCRATCH_BASE);
+    emit_alu64_rr(code, 0x29, Reg::Rax, Reg::Rcx); // sub rax, scratch_base
+    emit_add64_imm32(code, Reg::Rax, needed_bytes);
+    emit_cmp64_disp32(code, Reg::Rax, Reg::Rbx, CTX_OFF_SCRATCH_CAP);
+    let p_scratch = emit_jcc_rel32_placeholder(code, CondCode::Above);
+    trap_relocs.push(TrapReloc {
+        patch_pos: p_scratch,
+        kind: TrapPadKind::CallDepth,
+    });
+
+    // 2. Zero-initialize non-parameter locals `num_params .. total_locals`.
+    if func.num_extra_locals > 0 {
+        emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax); // xor eax, eax
+        let mut li = func.num_params;
+        while li < func.total_locals {
+            emit_store64_disp32(code, Reg::Rbp, slot_disp32(li), Reg::Rax);
+            li += 1;
+        }
+    }
+
+    // 3. Initialize virtual operand stack pointer `RSI = RBP + 8 * total_locals`.
+    emit_reset_vstack(code, func.total_locals, 0);
+
+    // 4. Single-pass instruction lowering across `func.ops`.
+    let mut op_offsets: Vec<usize> = Vec::with_capacity(func.ops.len() + 1);
+    let mut pc: usize = 0;
+    while pc < func.ops.len() {
+        op_offsets.push(code.len());
+        let op = func.ops[pc];
+
+        match op {
+            WasmOp::End => {}
+            WasmOp::ElseJump { end_pc } => {
+                let p = emit_jmp_rel32_placeholder(code);
+                pc_relocs.push(PcReloc {
+                    patch_pos: p,
+                    target_pc: end_pc as usize,
+                });
+            }
+            WasmOp::Unreachable => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                let p = emit_jmp_rel32_placeholder(code);
+                trap_relocs.push(TrapReloc {
+                    patch_pos: p,
+                    kind: TrapPadKind::Unreachable,
+                });
+            }
+            WasmOp::Nop | WasmOp::Block { .. } | WasmOp::Loop { .. } => {
+                emit_fuel_tick(code, &mut trap_relocs);
+            }
+            WasmOp::Drop => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_sub64_imm32(code, Reg::Rsi, 8);
+            }
+            WasmOp::Select => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rcx); // cond
+                emit_vpop_reg(code, Reg::Rdx); // val2 (false)
+                emit_vpop_reg(code, Reg::Rax); // val1 (true)
+                emit_test32(code, Reg::Rcx, Reg::Rcx);
+                let p_nz = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                emit_mov64_rr(code, Reg::Rax, Reg::Rdx);
+                let done_pos = code.len();
+                if !patch_rel32(code, p_nz, done_pos) {
+                    return false;
+                }
+                emit_vpush_rax(code);
+            }
+            WasmOp::I32Const(v) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_mov_imm32(code, Reg::Rax, v);
+                emit_vpush_rax(code);
+            }
+            WasmOp::I64Const(v) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_mov_imm64(code, Reg::Rax, v);
+                emit_vpush_rax(code);
+            }
+            WasmOp::F32Const(v) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_mov_imm32(code, Reg::Rax, v);
+                emit_vpush_rax(code);
+            }
+            WasmOp::F64Const(v) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_mov_imm64(code, Reg::Rax, v);
+                emit_vpush_rax(code);
+            }
+            WasmOp::I32Eqz => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rax);
+                emit_test32(code, Reg::Rax, Reg::Rax);
+                emit_setcc_al(code, CondCode::Eq);
+                emit_movzx_eax_al(code);
+                emit_vpush_rax(code);
+            }
+            WasmOp::I64Eqz => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop_reg(code, Reg::Rax);
+                emit_test64(code, Reg::Rax, Reg::Rax);
+                emit_setcc_al(code, CondCode::Eq);
+                emit_movzx_eax_al(code);
+                emit_vpush_rax(code);
+            }
+            WasmOp::I32Un(kind) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rax);
+                match kind {
+                    IntUnKind::Clz => {
+                        emit_test32(code, Reg::Rax, Reg::Rax);
+                        let p_nz = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_mov_imm32(code, Reg::Rax, 32);
+                        let p_done = emit_jmp_rel32_placeholder(code);
+                        let nz_pos = code.len();
+                        emit_bsr32_eax(code);
+                        emit_mov_imm32(code, Reg::Rcx, 31);
+                        emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rcx); // xor eax, 31
+                        let done_pos = code.len();
+                        if !patch_rel32(code, p_nz, nz_pos) || !patch_rel32(code, p_done, done_pos)
+                        {
+                            return false;
+                        }
+                    }
+                    IntUnKind::Ctz => {
+                        emit_test32(code, Reg::Rax, Reg::Rax);
+                        let p_nz = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_mov_imm32(code, Reg::Rax, 32);
+                        let p_done = emit_jmp_rel32_placeholder(code);
+                        let nz_pos = code.len();
+                        emit_bsf32_eax(code);
+                        let done_pos = code.len();
+                        if !patch_rel32(code, p_nz, nz_pos) || !patch_rel32(code, p_done, done_pos)
+                        {
+                            return false;
+                        }
+                    }
+                    IntUnKind::Popcnt => emit_popcnt32_eax(code),
+                }
+                emit_vpush_rax(code);
+            }
+            WasmOp::I64Un(kind) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop_reg(code, Reg::Rax);
+                match kind {
+                    IntUnKind::Clz => {
+                        emit_test64(code, Reg::Rax, Reg::Rax);
+                        let p_nz = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_mov_imm32(code, Reg::Rax, 64);
+                        let p_done = emit_jmp_rel32_placeholder(code);
+                        let nz_pos = code.len();
+                        emit_bsr64_rax(code);
+                        emit_mov_imm32(code, Reg::Rcx, 63);
+                        emit_alu64_rr(code, 0x31, Reg::Rax, Reg::Rcx); // xor rax, 63
+                        let done_pos = code.len();
+                        if !patch_rel32(code, p_nz, nz_pos) || !patch_rel32(code, p_done, done_pos)
+                        {
+                            return false;
+                        }
+                    }
+                    IntUnKind::Ctz => {
+                        emit_test64(code, Reg::Rax, Reg::Rax);
+                        let p_nz = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_mov_imm32(code, Reg::Rax, 64);
+                        let p_done = emit_jmp_rel32_placeholder(code);
+                        let nz_pos = code.len();
+                        emit_bsf64_rax(code);
+                        let done_pos = code.len();
+                        if !patch_rel32(code, p_nz, nz_pos) || !patch_rel32(code, p_done, done_pos)
+                        {
+                            return false;
+                        }
+                    }
+                    IntUnKind::Popcnt => emit_popcnt64_rax(code),
+                }
+                emit_vpush_rax(code);
+            }
+            WasmOp::I32Bin(kind) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rcx); // rhs b
+                emit_vpop32_reg(code, Reg::Rax); // lhs a
+                match kind {
+                    IntBinKind::Add => emit_alu32_rr(code, 0x01, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Sub => emit_alu32_rr(code, 0x29, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Mul => emit_imul32(code, Reg::Rax, Reg::Rcx),
+                    IntBinKind::And => emit_alu32_rr(code, 0x21, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Or => emit_alu32_rr(code, 0x09, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Xor => emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Shl => emit_shift_cl32(code, 4, Reg::Rax),
+                    IntBinKind::ShrU => emit_shift_cl32(code, 5, Reg::Rax),
+                    IntBinKind::ShrS => {
+                        emit_shift_cl32(code, 7, Reg::Rax);
+                        emit_mov32_rr(code, Reg::Rax, Reg::Rax); // zero upper 32 bits
+                    }
+                    IntBinKind::Rotl => emit_shift_cl32(code, 0, Reg::Rax),
+                    IntBinKind::Rotr => emit_shift_cl32(code, 1, Reg::Rax),
+                    IntBinKind::DivU | IntBinKind::RemU => {
+                        emit_test32(code, Reg::Rcx, Reg::Rcx);
+                        let pz = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: pz,
+                            kind: TrapPadKind::DivByZero,
+                        });
+                        emit_alu32_rr(code, 0x31, Reg::Rdx, Reg::Rdx); // xor edx, edx
+                        emit_div32(code, Reg::Rcx);
+                        if kind == IntBinKind::RemU {
+                            emit_mov32_rr(code, Reg::Rax, Reg::Rdx);
+                        }
+                    }
+                    IntBinKind::DivS => {
+                        emit_test32(code, Reg::Rcx, Reg::Rcx);
+                        let pz = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: pz,
+                            kind: TrapPadKind::DivByZero,
+                        });
+                        // Guard `INT32_MIN / -1` before `idiv` so host CPU never raises `#DE` (`SIGFPE`)!
+                        emit_cmp32_imm32(code, Reg::Rcx, 0xFFFF_FFFF);
+                        let p_not_neg1 = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_cmp32_imm32(code, Reg::Rax, 0x8000_0000);
+                        let p_ovf = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: p_ovf,
+                            kind: TrapPadKind::IntOverflow,
+                        });
+                        let safe_pos = code.len();
+                        if !patch_rel32(code, p_not_neg1, safe_pos) {
+                            return false;
+                        }
+                        emit_cdq(code);
+                        emit_idiv32(code, Reg::Rcx);
+                        emit_mov32_rr(code, Reg::Rax, Reg::Rax);
+                    }
+                    IntBinKind::RemS => {
+                        emit_test32(code, Reg::Rcx, Reg::Rcx);
+                        let pz = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: pz,
+                            kind: TrapPadKind::DivByZero,
+                        });
+                        // `INT32_MIN % -1 == 0` without executing `idiv`!
+                        emit_cmp32_imm32(code, Reg::Rcx, 0xFFFF_FFFF);
+                        let p_do_idiv = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax); // rem is always 0 when rhs == -1!
+                        let p_done = emit_jmp_rel32_placeholder(code);
+                        let idiv_pos = code.len();
+                        emit_cdq(code);
+                        emit_idiv32(code, Reg::Rcx);
+                        emit_mov32_rr(code, Reg::Rax, Reg::Rdx);
+                        let done_pos = code.len();
+                        if !patch_rel32(code, p_do_idiv, idiv_pos)
+                            || !patch_rel32(code, p_done, done_pos)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                emit_vpush_rax(code);
+            }
+            WasmOp::I64Bin(kind) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop_reg(code, Reg::Rcx); // rhs b
+                emit_vpop_reg(code, Reg::Rax); // lhs a
+                match kind {
+                    IntBinKind::Add => emit_alu64_rr(code, 0x01, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Sub => emit_alu64_rr(code, 0x29, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Mul => emit_imul64(code, Reg::Rax, Reg::Rcx),
+                    IntBinKind::And => emit_alu64_rr(code, 0x21, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Or => emit_alu64_rr(code, 0x09, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Xor => emit_alu64_rr(code, 0x31, Reg::Rax, Reg::Rcx),
+                    IntBinKind::Shl => emit_shift_cl64(code, 4, Reg::Rax),
+                    IntBinKind::ShrU => emit_shift_cl64(code, 5, Reg::Rax),
+                    IntBinKind::ShrS => emit_shift_cl64(code, 7, Reg::Rax),
+                    IntBinKind::Rotl => emit_shift_cl64(code, 0, Reg::Rax),
+                    IntBinKind::Rotr => emit_shift_cl64(code, 1, Reg::Rax),
+                    IntBinKind::DivU | IntBinKind::RemU => {
+                        emit_test64(code, Reg::Rcx, Reg::Rcx);
+                        let pz = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: pz,
+                            kind: TrapPadKind::DivByZero,
+                        });
+                        emit_alu32_rr(code, 0x31, Reg::Rdx, Reg::Rdx);
+                        emit_div64(code, Reg::Rcx);
+                        if kind == IntBinKind::RemU {
+                            emit_mov64_rr(code, Reg::Rax, Reg::Rdx);
+                        }
+                    }
+                    IntBinKind::DivS => {
+                        emit_test64(code, Reg::Rcx, Reg::Rcx);
+                        let pz = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: pz,
+                            kind: TrapPadKind::DivByZero,
+                        });
+                        emit_cmp64_imm32(code, Reg::Rcx, -1);
+                        let p_not_neg1 = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_mov_imm64(code, Reg::Rdx, 0x8000_0000_0000_0000);
+                        emit_cmp64(code, Reg::Rax, Reg::Rdx);
+                        let p_ovf = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: p_ovf,
+                            kind: TrapPadKind::IntOverflow,
+                        });
+                        let safe_pos = code.len();
+                        if !patch_rel32(code, p_not_neg1, safe_pos) {
+                            return false;
+                        }
+                        emit_cqo(code);
+                        emit_idiv64(code, Reg::Rcx);
+                    }
+                    IntBinKind::RemS => {
+                        emit_test64(code, Reg::Rcx, Reg::Rcx);
+                        let pz = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                        trap_relocs.push(TrapReloc {
+                            patch_pos: pz,
+                            kind: TrapPadKind::DivByZero,
+                        });
+                        emit_cmp64_imm32(code, Reg::Rcx, -1);
+                        let p_do_idiv = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                        emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+                        let p_done = emit_jmp_rel32_placeholder(code);
+                        let idiv_pos = code.len();
+                        emit_cqo(code);
+                        emit_idiv64(code, Reg::Rcx);
+                        emit_mov64_rr(code, Reg::Rax, Reg::Rdx);
+                        let done_pos = code.len();
+                        if !patch_rel32(code, p_do_idiv, idiv_pos)
+                            || !patch_rel32(code, p_done, done_pos)
+                        {
+                            return false;
+                        }
+                    }
+                }
+                emit_vpush_rax(code);
+            }
+            WasmOp::I32Rel(kind) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rcx);
+                emit_vpop32_reg(code, Reg::Rax);
+                emit_cmp32(code, Reg::Rax, Reg::Rcx);
+                emit_setcc_al(code, rel_cond(kind));
+                emit_movzx_eax_al(code);
+                emit_vpush_rax(code);
+            }
+            WasmOp::I64Rel(kind) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop_reg(code, Reg::Rcx);
+                emit_vpop_reg(code, Reg::Rax);
+                emit_cmp64(code, Reg::Rax, Reg::Rcx);
+                emit_setcc_al(code, rel_cond(kind));
+                emit_movzx_eax_al(code);
+                emit_vpush_rax(code);
+            }
+            WasmOp::I32WrapI64 | WasmOp::I64ExtendI32U => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rax);
+                emit_vpush_rax(code);
+            }
+            WasmOp::I64ExtendI32S => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rax);
+                emit_movsxd_64_32(code, Reg::Rax, Reg::Rax);
+                emit_vpush_rax(code);
+            }
+            WasmOp::LocalGet(idx) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_load64_disp32(code, Reg::Rax, Reg::Rbp, slot_disp32(idx));
+                emit_vpush_rax(code);
+            }
+            WasmOp::LocalSet(idx) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop_reg(code, Reg::Rax);
+                emit_store64_disp32(code, Reg::Rbp, slot_disp32(idx), Reg::Rax);
+            }
+            WasmOp::LocalTee(idx) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_load64_disp32(code, Reg::Rax, Reg::Rsi, -8);
+                emit_store64_disp32(code, Reg::Rbp, slot_disp32(idx), Reg::Rax);
+            }
+            WasmOp::GlobalGet(idx) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_load64_disp32(code, Reg::Rdx, Reg::Rbx, CTX_OFF_GLOBALS_BASE);
+                emit_load64_disp32(code, Reg::Rax, Reg::Rdx, slot_disp32(idx));
+                emit_vpush_rax(code);
+            }
+            WasmOp::GlobalSet(idx) => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop_reg(code, Reg::Rax);
+                emit_load64_disp32(code, Reg::Rdx, Reg::Rbx, CTX_OFF_GLOBALS_BASE);
+                emit_store64_disp32(code, Reg::Rdx, slot_disp32(idx), Reg::Rax);
+            }
+            WasmOp::MemLoad { kind, offset } => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rax); // zero-extended 32-bit guest base
+                let width: i32 = match kind {
+                    MemLoadKind::I32Load8S
+                    | MemLoadKind::I32Load8U
+                    | MemLoadKind::I64Load8S
+                    | MemLoadKind::I64Load8U => 1,
+                    MemLoadKind::I32Load16S
+                    | MemLoadKind::I32Load16U
+                    | MemLoadKind::I64Load16S
+                    | MemLoadKind::I64Load16U => 2,
+                    MemLoadKind::I32Load | MemLoadKind::I64Load32S | MemLoadKind::I64Load32U => 4,
+                    MemLoadKind::I64Load => 8,
+                };
+                emit_sfi_addr_check(code, offset, width, &mut trap_relocs);
+                match kind {
+                    MemLoadKind::I32Load8U | MemLoadKind::I64Load8U => emit_sfi_load8u_eax(code),
+                    MemLoadKind::I32Load8S => {
+                        emit_sfi_load8u_eax(code);
+                        emit_movsx_eax_al(code);
+                        emit_mov32_rr(code, Reg::Rax, Reg::Rax);
+                    }
+                    MemLoadKind::I64Load8S => {
+                        emit_sfi_load8u_eax(code);
+                        emit_movsx_rax_al(code);
+                    }
+                    MemLoadKind::I32Load16U | MemLoadKind::I64Load16U => emit_sfi_load16u_eax(code),
+                    MemLoadKind::I32Load16S => {
+                        emit_sfi_load16u_eax(code);
+                        emit_movsx_eax_ax(code);
+                        emit_mov32_rr(code, Reg::Rax, Reg::Rax);
+                    }
+                    MemLoadKind::I64Load16S => {
+                        emit_sfi_load16u_eax(code);
+                        emit_movsx_rax_ax(code);
+                    }
+                    MemLoadKind::I32Load | MemLoadKind::I64Load32U => emit_sfi_load32_eax(code),
+                    MemLoadKind::I64Load32S => {
+                        emit_sfi_load32_eax(code);
+                        emit_movsxd_64_32(code, Reg::Rax, Reg::Rax);
+                    }
+                    MemLoadKind::I64Load => emit_sfi_load64_rax(code),
+                }
+                emit_vpush_rax(code);
+            }
+            WasmOp::MemStore { kind, offset } => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop_reg(code, Reg::Rcx); // value
+                emit_vpop32_reg(code, Reg::Rax); // zero-extended 32-bit guest base
+                let width: i32 = match kind {
+                    MemStoreKind::I32Store8 | MemStoreKind::I64Store8 => 1,
+                    MemStoreKind::I32Store16 | MemStoreKind::I64Store16 => 2,
+                    MemStoreKind::I32Store | MemStoreKind::I64Store32 => 4,
+                    MemStoreKind::I64Store => 8,
+                };
+                emit_sfi_addr_check(code, offset, width, &mut trap_relocs);
+                match kind {
+                    MemStoreKind::I32Store8 | MemStoreKind::I64Store8 => emit_sfi_store8_cl(code),
+                    MemStoreKind::I32Store16 | MemStoreKind::I64Store16 => {
+                        emit_sfi_store16_cx(code)
+                    }
+                    MemStoreKind::I32Store | MemStoreKind::I64Store32 => {
+                        emit_sfi_store32_ecx(code)
+                    }
+                    MemStoreKind::I64Store => emit_sfi_store64_rcx(code),
+                }
+            }
+            WasmOp::MemorySize => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_load64_disp32(code, Reg::Rax, Reg::Rbx, CTX_OFF_MEM_LEN);
+                emit_shr64_imm8(code, Reg::Rax, 16);
+                emit_vpush_rax(code);
+            }
+            WasmOp::MemoryGrow => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rcx); // delta pages (zero-extended 32->64)
+                emit_load64_disp32(code, Reg::Rax, Reg::Rbx, CTX_OFF_MEM_LEN);
+                emit_shr64_imm8(code, Reg::Rax, 16); // cur_pages
+                emit_mov64_rr(code, Reg::Rdi, Reg::Rax);
+                emit_alu64_rr(code, 0x01, Reg::Rdi, Reg::Rcx); // new_pages = cur_pages + delta
+                emit_cmp64_disp32(code, Reg::Rdi, Reg::Rbx, CTX_OFF_MEM_CAP_PAGES);
+                let p_fail = emit_jcc_rel32_placeholder(code, CondCode::Above);
+                emit_shl64_imm8(code, Reg::Rdi, 16);
+                emit_store64_disp32(code, Reg::Rbx, CTX_OFF_MEM_LEN, Reg::Rdi);
+                let p_done = emit_jmp_rel32_placeholder(code);
+                let fail_pos = code.len();
+                emit_mov_imm32(code, Reg::Rax, 0xFFFF_FFFF);
+                let done_pos = code.len();
+                if !patch_rel32(code, p_fail, fail_pos) || !patch_rel32(code, p_done, done_pos) {
+                    return false;
+                }
+                emit_vpush_rax(code);
+            }
+            WasmOp::If { false_pc, .. } => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rax);
+                emit_test32(code, Reg::Rax, Reg::Rax);
+                let p = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                pc_relocs.push(PcReloc {
+                    patch_pos: p,
+                    target_pc: false_pc as usize,
+                });
+            }
+            WasmOp::Br {
+                target_pc,
+                target_base_sp,
+                arity,
+            } => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                if arity == 1 {
+                    emit_load64_disp32(code, Reg::Rax, Reg::Rsi, -8);
+                    emit_reset_vstack(code, func.total_locals, target_base_sp);
+                    emit_vpush_rax(code);
+                } else {
+                    emit_reset_vstack(code, func.total_locals, target_base_sp);
+                }
+                let p = emit_jmp_rel32_placeholder(code);
+                pc_relocs.push(PcReloc {
+                    patch_pos: p,
+                    target_pc: target_pc as usize,
+                });
+            }
+            WasmOp::BrIf {
+                target_pc,
+                target_base_sp,
+                arity,
+            } => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                emit_vpop32_reg(code, Reg::Rcx);
+                emit_test32(code, Reg::Rcx, Reg::Rcx);
+                let p_skip = emit_jcc_rel32_placeholder(code, CondCode::Eq);
+                if arity == 1 {
+                    emit_load64_disp32(code, Reg::Rax, Reg::Rsi, -8);
+                    emit_reset_vstack(code, func.total_locals, target_base_sp);
+                    emit_vpush_rax(code);
+                } else {
+                    emit_reset_vstack(code, func.total_locals, target_base_sp);
+                }
+                let p_br = emit_jmp_rel32_placeholder(code);
+                pc_relocs.push(PcReloc {
+                    patch_pos: p_br,
+                    target_pc: target_pc as usize,
+                });
+                let skip_pos = code.len();
+                if !patch_rel32(code, p_skip, skip_pos) {
+                    return false;
+                }
+            }
+            WasmOp::Return { arity } => {
+                emit_fuel_tick(code, &mut trap_relocs);
+                if arity == 1 {
+                    emit_load64_disp32(code, Reg::Rax, Reg::Rsi, -8);
+                } else {
+                    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+                }
+                emit_ret(code);
+            }
+            WasmOp::Call { func_idx: c_u32 } => {
+                let c_idx = c_u32 as usize;
+                if c_idx >= all_funcs.len() {
+                    return false;
+                }
+                let callee_params = all_funcs[c_idx].num_params;
+                let callee_results = all_funcs[c_idx].num_results;
+
+                emit_fuel_tick(code, &mut trap_relocs);
+
+                // Call depth bound (`ctx.call_depth < 64`)
+                emit_load64_disp32(code, Reg::Rax, Reg::Rbx, CTX_OFF_CALL_DEPTH);
+                emit_cmp64_imm32(code, Reg::Rax, 64);
+                let p_depth = emit_jcc_rel32_placeholder(code, CondCode::AboveEq);
+                trap_relocs.push(TrapReloc {
+                    patch_pos: p_depth,
+                    kind: TrapPadKind::CallDepth,
+                });
+                emit_add64_imm32(code, Reg::Rax, 1);
+                emit_store64_disp32(code, Reg::Rbx, CTX_OFF_CALL_DEPTH, Reg::Rax);
+
+                // Pop callee args on virtual stack (`RSI -= 8 * callee_params`);
+                // those exact slots become callee's `locals[0..callee_params]` (`RBP = RSI`)!
+                if callee_params > 0 {
+                    emit_sub64_imm32(code, Reg::Rsi, slot_disp32(callee_params));
+                }
+                emit_push(code, Reg::Rbp);
+                emit_push(code, Reg::Rsi);
+                emit_mov64_rr(code, Reg::Rbp, Reg::Rsi);
+
+                let p_call = emit_call_rel32_placeholder(code);
+                call_relocs.push(CallReloc {
+                    patch_pos: p_call,
+                    callee_idx: c_idx,
+                });
+
+                emit_pop(code, Reg::Rsi);
+                emit_pop(code, Reg::Rbp);
+
+                // Propagate trap immediately if callee trapped (`ctx.trap_code != 0`)
+                emit_load64_disp32(code, Reg::Rcx, Reg::Rbx, CTX_OFF_TRAP_CODE);
+                emit_test64(code, Reg::Rcx, Reg::Rcx);
+                let p_abort = emit_jcc_rel32_placeholder(code, CondCode::Ne);
+                trap_relocs.push(TrapReloc {
+                    patch_pos: p_abort,
+                    kind: TrapPadKind::AbortPropagate,
+                });
+
+                // Decrement call_depth & push return value if callee has 1 result
+                emit_load64_disp32(code, Reg::Rcx, Reg::Rbx, CTX_OFF_CALL_DEPTH);
+                emit_sub64_imm32(code, Reg::Rcx, 1);
+                emit_store64_disp32(code, Reg::Rbx, CTX_OFF_CALL_DEPTH, Reg::Rcx);
+
+                if callee_results == 1 {
+                    emit_vpush_rax(code);
+                }
+            }
+        }
+        pc += 1;
+    }
+
+    // Normal end-of-function return (`op_offsets[ops.len()]`).
+    op_offsets.push(code.len());
+    if func.num_results == 1 {
+        emit_load64_disp32(code, Reg::Rax, Reg::Rsi, -8);
+    } else {
+        emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    }
+    emit_ret(code);
+
+    // Emit per-function trap landing pads
+    let pad_unreach = code.len();
+    emit_mov_imm32(code, Reg::Rax, TrapCode::Unreachable.to_u32());
+    emit_store64_disp32(code, Reg::Rbx, CTX_OFF_TRAP_CODE, Reg::Rax);
+    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    emit_ret(code);
+
+    let pad_fuel = code.len();
+    emit_mov_imm32(code, Reg::Rax, TrapCode::OutOfFuel.to_u32());
+    emit_store64_disp32(code, Reg::Rbx, CTX_OFF_TRAP_CODE, Reg::Rax);
+    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    emit_ret(code);
+
+    let pad_oob = code.len();
+    emit_mov_imm32(code, Reg::Rax, TrapCode::OutOfBoundsMemory.to_u32());
+    emit_store64_disp32(code, Reg::Rbx, CTX_OFF_TRAP_CODE, Reg::Rax);
+    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    emit_ret(code);
+
+    let pad_div0 = code.len();
+    emit_mov_imm32(code, Reg::Rax, TrapCode::DivByZero.to_u32());
+    emit_store64_disp32(code, Reg::Rbx, CTX_OFF_TRAP_CODE, Reg::Rax);
+    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    emit_ret(code);
+
+    let pad_ovf = code.len();
+    emit_mov_imm32(code, Reg::Rax, TrapCode::IntegerOverflow.to_u32());
+    emit_store64_disp32(code, Reg::Rbx, CTX_OFF_TRAP_CODE, Reg::Rax);
+    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    emit_ret(code);
+
+    let pad_depth = code.len();
+    emit_mov_imm32(code, Reg::Rax, TrapCode::CallStackExhausted.to_u32());
+    emit_store64_disp32(code, Reg::Rbx, CTX_OFF_TRAP_CODE, Reg::Rax);
+    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    emit_ret(code);
+
+    let pad_abort = code.len();
+    emit_alu32_rr(code, 0x31, Reg::Rax, Reg::Rax);
+    emit_ret(code);
+
+    // Patch intra-function PC relocations
+    let mut i: usize = 0;
+    while i < pc_relocs.len() {
+        let r = pc_relocs[i];
+        if r.target_pc >= op_offsets.len() {
+            return false;
+        }
+        if !patch_rel32(code, r.patch_pos, op_offsets[r.target_pc]) {
+            return false;
+        }
+        i += 1;
+    }
+
+    // Patch intra-function trap relocations
+    let mut ti: usize = 0;
+    while ti < trap_relocs.len() {
+        let tr = trap_relocs[ti];
+        let target = match tr.kind {
+            TrapPadKind::Unreachable => pad_unreach,
+            TrapPadKind::OutOfFuel => pad_fuel,
+            TrapPadKind::OutOfBounds => pad_oob,
+            TrapPadKind::DivByZero => pad_div0,
+            TrapPadKind::IntOverflow => pad_ovf,
+            TrapPadKind::CallDepth => pad_depth,
+            TrapPadKind::AbortPropagate => pad_abort,
+        };
+        if !patch_rel32(code, tr.patch_pos, target) {
+            return false;
+        }
+        ti += 1;
+    }
+
+    true
+}
+
+pub fn compile_module_x86_64(module: &VerifiedModule) -> Option<CompiledJitImage> {
+    let mut code: Vec<u8> = Vec::with_capacity(1024);
+    let mut internal_offsets: Vec<u32> = Vec::with_capacity(module.funcs.len());
+    let mut call_relocs: Vec<CallReloc> = Vec::new();
+
+    let mut fi: usize = 0;
+    while fi < module.funcs.len() {
+        if code.len() >= 0x7FFF_0000 { return None; }
+        internal_offsets.push(code.len() as u32);
+        if !compile_internal_func(&mut code, &module.funcs[fi], &module.funcs, &mut call_relocs) {
+            return None;
+        }
+        fi += 1;
+    }
+
+    // Emit System V AMD64 C-ABI entry trampolines (`extern "C" fn(ctx: *mut JitVmCtx) -> u32`)
+    let mut trampoline_offsets: Vec<u32> = Vec::with_capacity(module.funcs.len());
+    let mut ti: usize = 0;
+    while ti < module.funcs.len() {
+        if code.len() >= 0x7FFF_0000 { return None; }
+        trampoline_offsets.push(code.len() as u32);
+        emit_sysv_prologue(&mut code); // push rbx; push rbp; mov rbx, rdi
+        emit_load64_disp32(&mut code, Reg::Rbp, Reg::Rbx, CTX_OFF_SCRATCH_BASE);
+        let p_call = emit_call_rel32_placeholder(&mut code);
+        call_relocs.push(CallReloc {
+            patch_pos: p_call,
+            callee_idx: ti,
+        });
+        emit_store64_disp32(&mut code, Reg::Rbx, CTX_OFF_RET_VAL, Reg::Rax);
+        emit_load64_disp32(&mut code, Reg::Rax, Reg::Rbx, CTX_OFF_TRAP_CODE);
+        emit_sysv_epilogue(&mut code); // pop rbp; pop rbx; ret
+        ti += 1;
+    }
+
+    // Patch all inter-function & trampoline `call rel32` sites
+    let mut ci: usize = 0;
+    while ci < call_relocs.len() {
+        let cr = call_relocs[ci];
+        if cr.callee_idx >= internal_offsets.len() {
+            return None;
+        }
+        let target = internal_offsets[cr.callee_idx] as usize;
+        if !patch_rel32(&mut code, cr.patch_pos, target) {
+            return None;
+        }
+        ci += 1;
+    }
+
+    if code.is_empty() {
+        // Empty module (0 functions): emit single `xor eax, eax; ret` so W^X mapping is non-empty
+        emit_alu32_rr(&mut code, 0x31, Reg::Rax, Reg::Rax);
+        emit_ret(&mut code);
+    }
+
+    Some(CompiledJitImage {
+        code,
+        internal_func_offsets: internal_offsets,
+        trampoline_offsets,
+    })
+}

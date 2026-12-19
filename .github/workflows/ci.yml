@@ -1,0 +1,81 @@
+name: VerifiedWasm CI & Proof Gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RATTLE_HOME: /opt/rattle/rattle
+
+jobs:
+  verify-and-fuzz:
+    name: Rattle + Dual-Kernel AnTT + 10k wasm-smith + Cachegrind Ratchet (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout VerifiedWasm
+        uses: actions/checkout@v4
+
+      - name: Install Deterministic CI Dependencies (Valgrind Cachegrind & Bazelisk)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind build-essential python3
+          curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /tmp/bazel
+          chmod +x /tmp/bazel
+          sudo mv /tmp/bazel /usr/local/bin/bazel
+
+      - name: Install Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Restore or Bootstrap Rattle + AnTT + x86-model SDK Cache
+        id: rattle-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/rattle
+          key: verifiedwasm-rattle-sdk-ubuntu2404-v1
+
+      - name: Bootstrap Rattle SDK if Cache Miss
+        if: steps.rattle-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo mkdir -p /opt/rattle && sudo chown -R "$USER:$USER" /opt/rattle
+          git clone --depth 1 "${RATTLE_REPO_URL:-https://github.com/anthropics/rattle.git}" /opt/rattle
+          cd /opt/rattle/antt && cargo build --release --bin antt --bin antt-core
+          cd /opt/rattle/rattle && ./bootstrap.sh
+
+      - name: Link Read-Only Rattle SDK
+        run: |
+          export RATTLE_HOME=/opt/rattle/rattle
+          ./scripts/setup_rattle_link.sh
+
+      - name: Build & Prove VerifiedWasm Core, Whole-Program Verdict Binary & libverified_wasm.so
+        run: |
+          bazel build \
+            //crates/verified_wasm_core \
+            //crates/verified_wasm_verdict \
+            //crates/verified_wasm_ffi:libverified_wasm.so
+          mkdir -p bin lib
+          cp -f bazel-bin/crates/verified_wasm_verdict/verified_wasm_verdict bin/verified_wasm_verdict
+          cp -f bazel-bin/crates/verified_wasm_ffi/libverified_wasm.so lib/libverified_wasm.so
+          chmod +x bin/verified_wasm_verdict
+
+      - name: Build Rust `verified-wasm` Crate & Differential Oracle (`wasmtime` + `wasmi` + `wasm-smith`)
+        run: |
+          cargo build --release --workspace --features verified-wasm/bench-engines
+          ./target/release/gen_corpus
+          cargo test --release -p verified-wasm
+
+      - name: Run Full 5-Gate Adversarial Verifier (Cachegrind Deterministic Backend)
+        run: |
+          python3 verifier/verify_submission.py \
+            --mode full \
+            --metric-backend cachegrind \
+            --fuzz-count 10000 \
+            --salt "0x${{ github.run_id }}20261218"
+
+      - name: Run 14-Exploit Adversarial Red-Team Self-Test
+        run: |
+          python3 verifier/redteam/run_redteam.py

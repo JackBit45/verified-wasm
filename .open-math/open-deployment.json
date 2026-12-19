@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 5,
+  "slug": "verified-wasm",
+  "network": "pnp-fun-v8",
+  "contractTemplate": "ResearchV6",
+  "policyHash": "7282c8eef0a64a983391517013be6b24710b6b46b851ac2fa731adaf7c80d512",
+  "upstreamRoyaltyBps": 2000,
+  "ratchetMinBps": 200
+}

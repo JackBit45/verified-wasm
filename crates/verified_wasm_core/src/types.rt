@@ -1,0 +1,308 @@
+//! Core W3C WebAssembly 2.0 Types, Flat Proved IR, and Deterministic Execution Receipts.
+//! 100% pure standard W3C WebAssembly — zero host-specific or non-standard types.
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct EngineConfig {
+    pub wasm_floats_enabled: bool,
+    pub max_memory_pages: u32,
+}
+
+impl EngineConfig {
+    pub fn default_config() -> EngineConfig {
+        EngineConfig {
+            wasm_floats_enabled: true,
+            max_memory_pages: 256,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ValType {
+    I32,
+    I64,
+    F32,
+    F64,
+    V128,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TrapCode {
+    None,
+    Unreachable,
+    OutOfFuel,
+    OutOfBoundsMemory,
+    DivByZero,
+    IntegerOverflow,
+    CallStackExhausted,
+    IndirectCallFault,
+    InvalidModule,
+    UnverifiedStubSocket,
+}
+
+impl TrapCode {
+    pub fn to_u32(self) -> u32 {
+        match self {
+            TrapCode::None => 0,
+            TrapCode::Unreachable => 1,
+            TrapCode::OutOfFuel => 2,
+            TrapCode::OutOfBoundsMemory => 3,
+            TrapCode::DivByZero => 4,
+            TrapCode::IntegerOverflow => 5,
+            TrapCode::CallStackExhausted => 6,
+            TrapCode::IndirectCallFault => 7,
+            TrapCode::InvalidModule => 8,
+            TrapCode::UnverifiedStubSocket => 9,
+        }
+    }
+
+    pub fn from_u32(code: u32) -> TrapCode {
+        match code {
+            0 => TrapCode::None,
+            1 => TrapCode::Unreachable,
+            2 => TrapCode::OutOfFuel,
+            3 => TrapCode::OutOfBoundsMemory,
+            4 => TrapCode::DivByZero,
+            5 => TrapCode::IntegerOverflow,
+            6 => TrapCode::CallStackExhausted,
+            7 => TrapCode::IndirectCallFault,
+            9 => TrapCode::UnverifiedStubSocket,
+            _ => TrapCode::InvalidModule,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DecodeErr {
+    UnexpectedEof,
+    BadMagicOrVersion,
+    OverlongLeb128,
+    SectionOrderOrBounds,
+    InvalidTypeByte,
+    MemoryLimitInvalid,
+    FloatsDisabled,
+    AlignmentInvalid,
+    TypeMismatch,
+    StackUnderflow,
+    ControlMismatch,
+    UnknownIndex,
+    DuplicateExport,
+    InvalidUtf8Export,
+    CodeCountMismatch,
+    TooManyLocals,
+    UnverifiedStubSocket(u16),
+}
+
+impl DecodeErr {
+    pub fn to_code(self) -> i32 {
+        match self {
+            DecodeErr::UnexpectedEof => -1,
+            DecodeErr::BadMagicOrVersion => -2,
+            DecodeErr::OverlongLeb128 => -3,
+            DecodeErr::SectionOrderOrBounds => -4,
+            DecodeErr::InvalidTypeByte => -5,
+            DecodeErr::MemoryLimitInvalid => -6,
+            DecodeErr::FloatsDisabled => -7,
+            DecodeErr::AlignmentInvalid => -8,
+            DecodeErr::TypeMismatch => -9,
+            DecodeErr::StackUnderflow => -10,
+            DecodeErr::ControlMismatch => -11,
+            DecodeErr::UnknownIndex => -12,
+            DecodeErr::DuplicateExport => -13,
+            DecodeErr::InvalidUtf8Export => -14,
+            DecodeErr::CodeCountMismatch => -15,
+            DecodeErr::TooManyLocals => -16,
+            DecodeErr::UnverifiedStubSocket(id) => -1000 - (id as i32),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum IntBinKind {
+    Add,
+    Sub,
+    Mul,
+    DivS,
+    DivU,
+    RemS,
+    RemU,
+    And,
+    Or,
+    Xor,
+    Shl,
+    ShrS,
+    ShrU,
+    Rotl,
+    Rotr,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum IntUnKind {
+    Clz,
+    Ctz,
+    Popcnt,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum IntRelKind {
+    Eq,
+    Ne,
+    LtS,
+    LtU,
+    GtS,
+    GtU,
+    LeS,
+    LeU,
+    GeS,
+    GeU,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MemLoadKind {
+    I32Load,
+    I64Load,
+    I32Load8S,
+    I32Load8U,
+    I32Load16S,
+    I32Load16U,
+    I64Load8S,
+    I64Load8U,
+    I64Load16S,
+    I64Load16U,
+    I64Load32S,
+    I64Load32U,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MemStoreKind {
+    I32Store,
+    I64Store,
+    I32Store8,
+    I32Store16,
+    I64Store8,
+    I64Store16,
+    I64Store32,
+}
+
+/// Flat, non-recursive (`Copy`) pre-validated W3C WebAssembly instruction.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum WasmOp {
+    Unreachable,
+    Nop,
+    Drop,
+    Select,
+    I32Const(u32),
+    I64Const(u64),
+    F32Const(u32),
+    F64Const(u64),
+    I32Eqz,
+    I64Eqz,
+    I32Un(IntUnKind),
+    I64Un(IntUnKind),
+    I32Bin(IntBinKind),
+    I64Bin(IntBinKind),
+    I32Rel(IntRelKind),
+    I64Rel(IntRelKind),
+    I32WrapI64,
+    I64ExtendI32S,
+    I64ExtendI32U,
+    LocalGet(u32),
+    LocalSet(u32),
+    LocalTee(u32),
+    GlobalGet(u32),
+    GlobalSet(u32),
+    MemLoad { kind: MemLoadKind, offset: u32 },
+    MemStore { kind: MemStoreKind, offset: u32 },
+    MemorySize,
+    MemoryGrow,
+    /// Structured block: costs 1 fuel unit on entry.
+    Block { arity: u8, base_sp: u32, end_pc: u32 },
+    /// Structured loop: costs 1 fuel unit on entry; backedges target `start_pc = pc + 1`.
+    Loop { base_sp: u32, start_pc: u32, end_pc: u32 },
+    /// Structured conditional: costs 1 fuel unit on entry; jumps to `false_pc` when cond == 0.
+    If { arity: u8, base_sp: u32, false_pc: u32, end_pc: u32 },
+    /// End of `then` branch inside `if ... else ... end` (0 fuel structural jump to `end_pc`).
+    ElseJump { end_pc: u32 },
+    /// Structural frame end marker (0 fuel).
+    End,
+    /// Unconditional branch to pre-resolved target PC & stack height (1 fuel).
+    Br { target_pc: u32, target_base_sp: u32, arity: u8 },
+    /// Conditional branch to pre-resolved target PC & stack height (1 fuel).
+    BrIf { target_pc: u32, target_base_sp: u32, arity: u8 },
+    /// Early function return (1 fuel).
+    Return { arity: u8 },
+    /// Direct function call (1 fuel).
+    Call { func_idx: u32 },
+}
+
+#[derive(Clone, Drop)]
+pub struct FuncTypeDef {
+    pub params: Vec<ValType>,
+    pub results: Vec<ValType>,
+}
+
+#[derive(Clone, Copy)]
+pub struct MemLimits {
+    pub min_pages: u32,
+    pub max_pages: Option<u32>,
+}
+
+#[derive(Clone, Copy)]
+pub struct GlobalDef {
+    pub val_type: ValType,
+    pub mutable: bool,
+    pub init_bits: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ExportKind {
+    Func,
+    Table,
+    Mem,
+    Global,
+}
+
+#[derive(Clone, Drop)]
+pub struct ExportDef {
+    pub name: Vec<u8>,
+    pub kind: ExportKind,
+    pub index: u32,
+}
+
+#[derive(Clone, Drop)]
+pub struct DataSegmentDef {
+    pub offset: u32,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Drop)]
+pub struct VerifiedFunc {
+    pub type_idx: u32,
+    pub num_params: u32,
+    pub num_extra_locals: u32,
+    pub total_locals: u32,
+    pub num_results: u8,
+    pub max_stack: u32,
+    pub local_types: Vec<ValType>,
+    pub ops: Vec<WasmOp>,
+}
+
+#[derive(Clone, Drop)]
+pub struct VerifiedModule {
+    pub config: EngineConfig,
+    pub types: Vec<FuncTypeDef>,
+    pub funcs: Vec<VerifiedFunc>,
+    pub memory: Option<MemLimits>,
+    pub globals: Vec<GlobalDef>,
+    pub exports: Vec<ExportDef>,
+    pub datas: Vec<DataSegmentDef>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ExecReceipt {
+    pub trap: TrapCode,
+    pub has_value: bool,
+    pub value_bits: u64,
+    pub result_type: ValType,
+    pub fuel_remaining: u64,
+    pub fuel_consumed: u64,
+}

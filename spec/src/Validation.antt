@@ -1,0 +1,344 @@
+-- W3C WebAssembly Core 2.0 Validation Specification:
+--   1. Canonical LEB128 Binary Decoding Bounds (rejecting overlong encodings & unused high bits)
+--   2. Stack & Structured Control-Frame Typing Judgment (C |- instr* : [t1*] -> [t2*])
+--      with W3C Stack Polymorphism after `unreachable`, `br`, and `return`.
+use X86.Base.Bits
+from X86.Base.Bits use Byte
+from X86.Base.Prelude use compareNat, ◌<ᵇ◌, ◌≤ᵇ◌
+from X86.Init use
+    Bool, List, Nat, Option, [], addNat, eqNat, false, modNat, mulNat, none, refl, some, subNat,
+    suc, true, zero, !◌, if◌then◌else◌, ◌#◌, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌==◌, ◌^◌, ◌∷◌, ◌≡◌
+use X86.Std.BitVec
+use X86.Std.List
+from VerifiedWasmSpec.Syntax use
+    BlockType, Export, ExportDesc, FuncBody, FuncType, GlobalType, Instr, InstrSeq, Limits,
+    MemType, MemWidth, TableType, ValType, WasmModule, eqValType
+
+-- ## 1. Canonical LEB128 Minimal-Width Encoding Spec (W3C Core §5.2.2)
+unfoldable pub decode_uleb_bounded : (max_bytes rem_bits : Nat) → List Byte → Option (Nat × List Byte)
+decode_uleb_bounded zero _ _ = none
+decode_uleb_bounded (suc _) _ [] = none
+decode_uleb_bounded (suc rest_bytes) rem_bits (b ∷ more) =
+    let raw = Bits.toNat b in
+    let payload = raw % 128 in
+    if ! (128 ≤ᵇ raw) then
+      if payload <ᵇ 2 ^ rem_bits then some (payload, more) else none
+    else if rem_bits ≤ᵇ 7 then none
+    else
+      elim (decode_uleb_bounded rest_bytes (rem_bits - 7) more) [
+        | none ↦ none
+        | some (hi, tail) ↦ some (payload + 128 * hi, tail)
+      ]
+abbrev pub decode_uleb32 : List Byte → Option (Nat × List Byte)
+decode_uleb32 = decode_uleb_bounded 5 32
+abbrev pub decode_uleb64 : List Byte → Option (Nat × List Byte)
+decode_uleb64 = decode_uleb_bounded 10 64
+pub overlong_uleb32_rejected :
+    decode_uleb32 [ 0x80 # 8, 0x80 # 8, 0x80 # 8, 0x80 # 8, 0x80 # 8, 0x00 # 8 ] ≡ none
+unfolding decode_uleb_bounded BitVec.toNat BitVec.ofNat
+overlong_uleb32_rejected = refl
+pub highbit_uleb32_rejected :
+    decode_uleb32 [ 0x80 # 8, 0x80 # 8, 0x80 # 8, 0x80 # 8, 0x10 # 8 ] ≡ none
+unfolding decode_uleb_bounded BitVec.toNat BitVec.ofNat
+highbit_uleb32_rejected = refl
+
+-- ## 2. Validation Context & Polymorphic Operand Stack State (W3C Core §3.3)
+pub record ValCtx : Type 0 where
+  pub types : List FuncType
+  pub funcs : List FuncType
+  pub tables : List TableType
+  pub mems : List MemType
+  pub globals : List GlobalType
+  pub locals : List ValType
+  pub labels : List (List ValType)
+  pub return_ty : Option (List ValType)
+pub record StackState : Type 0 where
+  pub poly : Bool
+  pub stack : List ValType
+abbrev pub empty_stack : StackState
+empty_stack = record { poly = false; stack = [] }
+abbrev pub poly_stack : StackState
+poly_stack = record { poly = true; stack = [] }
+unfoldable pub pop_one : ValType → StackState → Option StackState
+pop_one expected st =
+    elim st.stack [
+      | [] ↦ if st.poly then some st else none
+      | top ∷ rest ↦ if top == expected then some (record st { stack = rest }) else none
+    ]
+unfoldable pub pop_any : StackState → Option (Option ValType × StackState)
+pop_any st =
+    elim st.stack [
+      | [] ↦ if st.poly then some (none, st) else none
+      | top ∷ rest ↦ some (some top, record st { stack = rest })
+    ]
+unfoldable pub pop_list : List ValType → StackState → Option StackState
+pop_list [] st = some st
+pop_list (t ∷ ts) st = elim (pop_one t st) [ none ↦ none | some st1 ↦ pop_list ts st1 ]
+unfoldable pub push_list : List ValType → StackState → StackState
+push_list [] st = st
+push_list (t ∷ ts) st = push_list ts (record st { stack = t ∷ st.stack })
+unfoldable pub step_sig : List ValType → List ValType → StackState → Option StackState
+step_sig ins outs st =
+    elim (pop_list (List.reverse ins) st) [
+      | none ↦ none
+      | some st1 ↦ some (push_list outs st1)
+    ]
+unfoldable pub finish_frame : List ValType → StackState → Bool
+finish_frame results st =
+    elim (pop_list (List.reverse results) st) [
+      | none ↦ false
+      | some rem ↦ List.isEmpty rem.stack
+    ]
+unfoldable pub resolve_block_type : List FuncType → BlockType → Option FuncType
+resolve_block_type _ BlockType.empty = some (record { params = []; results = [] })
+resolve_block_type _ (BlockType.val t) = some (record { params = []; results = [ t ] })
+resolve_block_type types (BlockType.type_idx idx) = List.get? types idx
+unfoldable pub max_align_log2 : MemWidth → Nat
+max_align_log2 MemWidth.w8_u = 0
+max_align_log2 MemWidth.w8_s = 0
+max_align_log2 MemWidth.w16_u = 1
+max_align_log2 MemWidth.w16_s = 1
+max_align_log2 MemWidth.w64 = 3
+max_align_log2 _ = 2
+unfoldable pub width_valid_for : ValType → MemWidth → Bool
+width_valid_for ValType.i32 MemWidth.w8_u = true
+width_valid_for ValType.i32 MemWidth.w8_s = true
+width_valid_for ValType.i32 MemWidth.w16_u = true
+width_valid_for ValType.i32 MemWidth.w16_s = true
+width_valid_for ValType.i32 MemWidth.w32 = true
+width_valid_for ValType.i64 MemWidth.w32 = false
+width_valid_for ValType.i64 _ = true
+width_valid_for ValType.f32 MemWidth.w32 = true
+width_valid_for ValType.f64 MemWidth.w64 = true
+width_valid_for _ _ = false
+unfoldable pub check_select : StackState → Option StackState
+check_select st =
+    elim (pop_one ValType.i32 st) [
+      | none ↦ none
+      | some st1 ↦ elim (pop_any st1) [
+        | none ↦ none
+        | some (t2_opt, st2) ↦ elim (pop_any st2) [
+          | none ↦ none
+          | some (t1_opt, st3) ↦ elim t2_opt [
+            | none ↦ elim t1_opt [ none ↦ some st3 | some t1 ↦ some (push_list [ t1 ] st3) ]
+            | some t2 ↦ elim t1_opt [
+              | none ↦ some (push_list [ t2 ] st3)
+              | some t1 ↦ if t1 == t2 then some (push_list [ t1 ] st3) else none
+            ]
+          ]
+        ]
+      ]
+    ]
+-- Structurally recursive W3C instruction & sequence typechecker (zero termination fuel needed!).
+unfoldable mutual
+  pub check_seq : ValCtx → InstrSeq → StackState → Option StackState
+  check_seq _ InstrSeq.snil st = some st
+  check_seq ctx (InstrSeq.scons ins rest) st =
+      elim (check_instr ctx ins st) [
+        | none ↦ none
+        | some st_after ↦ check_seq ctx rest st_after
+      ]
+  pub check_instr : ValCtx → Instr → StackState → Option StackState
+  check_instr _ Instr.nop st = some st
+  check_instr _ Instr.unreachable _ = some poly_stack
+  check_instr _ Instr.drop st = elim (pop_any st) [ none ↦ none | some (_, st1) ↦ some st1 ]
+  check_instr _ Instr.select st = check_select st
+  check_instr _ (Instr.i32_const _) st = some (push_list [ ValType.i32 ] st)
+  check_instr _ (Instr.i64_const _) st = some (push_list [ ValType.i64 ] st)
+  check_instr _ (Instr.f32_const _) st = some (push_list [ ValType.f32 ] st)
+  check_instr _ (Instr.f64_const _) st = some (push_list [ ValType.f64 ] st)
+  check_instr _ (Instr.v128_const _) st = some (push_list [ ValType.v128 ] st)
+  check_instr _ Instr.i32_eqz st = step_sig [ ValType.i32 ] [ ValType.i32 ] st
+  check_instr _ (Instr.i32_unop _) st = step_sig [ ValType.i32 ] [ ValType.i32 ] st
+  check_instr _ (Instr.i32_binop _) st = step_sig [ ValType.i32, ValType.i32 ] [ ValType.i32 ] st
+  check_instr _ (Instr.i32_relop _) st = step_sig [ ValType.i32, ValType.i32 ] [ ValType.i32 ] st
+  check_instr _ Instr.i64_eqz st = step_sig [ ValType.i64 ] [ ValType.i32 ] st
+  check_instr _ (Instr.i64_unop _) st = step_sig [ ValType.i64 ] [ ValType.i64 ] st
+  check_instr _ (Instr.i64_binop _) st = step_sig [ ValType.i64, ValType.i64 ] [ ValType.i64 ] st
+  check_instr _ (Instr.i64_relop _) st = step_sig [ ValType.i64, ValType.i64 ] [ ValType.i32 ] st
+  check_instr _ Instr.i32_wrap_i64 st = step_sig [ ValType.i64 ] [ ValType.i32 ] st
+  check_instr _ Instr.i64_extend_i32_s st = step_sig [ ValType.i32 ] [ ValType.i64 ] st
+  check_instr _ Instr.i64_extend_i32_u st = step_sig [ ValType.i32 ] [ ValType.i64 ] st
+  check_instr _ (Instr.f32_binop _) st = step_sig [ ValType.f32, ValType.f32 ] [ ValType.f32 ] st
+  check_instr _ (Instr.f64_binop _) st = step_sig [ ValType.f64, ValType.f64 ] [ ValType.f64 ] st
+  check_instr _ (Instr.simd_binop _) st = step_sig [ ValType.v128, ValType.v128 ] [ ValType.v128 ] st
+  check_instr ctx (Instr.local_get idx) st =
+      elim (List.get? ctx.locals idx) [ none ↦ none | some t ↦ some (push_list [ t ] st) ]
+  check_instr ctx (Instr.local_set idx) st =
+      elim (List.get? ctx.locals idx) [ none ↦ none | some t ↦ pop_one t st ]
+  check_instr ctx (Instr.local_tee idx) st =
+      elim (List.get? ctx.locals idx) [ none ↦ none | some t ↦ step_sig [ t ] [ t ] st ]
+  check_instr ctx (Instr.global_get idx) st =
+      elim (List.get? ctx.globals idx) [ none ↦ none | some gt ↦ some (push_list [ gt.val_type ] st) ]
+  check_instr ctx (Instr.global_set idx) st =
+      elim (List.get? ctx.globals idx) [ none ↦ none | some gt ↦ if gt.mutable then pop_one gt.val_type st else none ]
+  check_instr ctx (Instr.mem_load ty w arg) st =
+      if ! List.isEmpty ctx.mems && width_valid_for ty w && arg.align ≤ᵇ max_align_log2 w
+      then step_sig [ ValType.i32 ] [ ty ] st else none
+  check_instr ctx (Instr.mem_store ty w arg) st =
+      if ! List.isEmpty ctx.mems && width_valid_for ty w && arg.align ≤ᵇ max_align_log2 w
+      then step_sig [ ValType.i32, ty ] [] st else none
+  check_instr ctx Instr.memory_size st =
+      if ! List.isEmpty ctx.mems then some (push_list [ ValType.i32 ] st) else none
+  check_instr ctx Instr.memory_grow st =
+      if ! List.isEmpty ctx.mems then step_sig [ ValType.i32 ] [ ValType.i32 ] st else none
+  check_instr ctx (Instr.block bt body) st =
+      elim (resolve_block_type ctx.types bt) [
+        | none ↦ none
+        | some ft ↦ elim (pop_list (List.reverse ft.params) st) [
+          | none ↦ none
+          | some outer ↦
+              let inner_ctx = record ctx { labels = ft.results ∷ ctx.labels } in
+              elim (check_seq inner_ctx body (push_list ft.params empty_stack)) [
+                | none ↦ none
+                | some end_st ↦ if finish_frame ft.results end_st then some (push_list ft.results outer) else none
+              ]
+        ]
+      ]
+  check_instr ctx (Instr.loop bt body) st =
+      elim (resolve_block_type ctx.types bt) [
+        | none ↦ none
+        | some ft ↦ elim (pop_list (List.reverse ft.params) st) [
+          | none ↦ none
+          | some outer ↦
+              let inner_ctx = record ctx { labels = ft.params ∷ ctx.labels } in
+              elim (check_seq inner_ctx body (push_list ft.params empty_stack)) [
+                | none ↦ none
+                | some end_st ↦ if finish_frame ft.results end_st then some (push_list ft.results outer) else none
+              ]
+        ]
+      ]
+  check_instr ctx (Instr.if_else bt then_body else_body) st =
+      elim (pop_one ValType.i32 st) [
+        | none ↦ none
+        | some st_c ↦ elim (resolve_block_type ctx.types bt) [
+          | none ↦ none
+          | some ft ↦ elim (pop_list (List.reverse ft.params) st_c) [
+            | none ↦ none
+            | some outer ↦
+                let inner_ctx = record ctx { labels = ft.results ∷ ctx.labels } in
+                let init = push_list ft.params empty_stack in
+                elim (check_seq inner_ctx then_body init) [
+                  | none ↦ none
+                  | some t_end ↦ elim (check_seq inner_ctx else_body init) [
+                    | none ↦ none
+                    | some e_end ↦
+                        if finish_frame ft.results t_end && finish_frame ft.results e_end
+                        then some (push_list ft.results outer) else none
+                  ]
+                ]
+          ]
+        ]
+      ]
+  check_instr ctx (Instr.br l) st =
+      elim (List.get? ctx.labels l) [
+        | none ↦ none
+        | some ltys ↦ elim (pop_list (List.reverse ltys) st) [ none ↦ none | some _ ↦ some poly_stack ]
+      ]
+  check_instr ctx (Instr.br_if l) st =
+      elim (pop_one ValType.i32 st) [
+        | none ↦ none
+        | some st1 ↦ elim (List.get? ctx.labels l) [ none ↦ none | some ltys ↦ step_sig ltys ltys st1 ]
+      ]
+  check_instr ctx Instr.return_instr st =
+      elim ctx.return_ty [
+        | none ↦ none
+        | some rtys ↦ elim (pop_list (List.reverse rtys) st) [ none ↦ none | some _ ↦ some poly_stack ]
+      ]
+  check_instr ctx (Instr.call fidx) st =
+      elim (List.get? ctx.funcs fidx) [ none ↦ none | some ft ↦ step_sig ft.params ft.results st ]
+  check_instr ctx (Instr.call_indirect tidx) st =
+      if ! List.isEmpty ctx.tables then
+        elim (pop_one ValType.i32 st) [
+          | none ↦ none
+          | some st1 ↦ elim (List.get? ctx.types tidx) [ none ↦ none | some ft ↦ step_sig ft.params ft.results st1 ]
+        ]
+      else none
+abbrev pub TypedInstrs : ValCtx → InstrSeq → (t1 t2 : List ValType) → Type 0
+TypedInstrs ctx code t1 t2 =
+    elim (check_seq ctx code (push_list t1 empty_stack)) [
+      | none ↦ ⊥
+      | some out ↦ finish_frame t2 out ≡ true
+    ]
+pub unreachable_is_stack_polymorphic :
+    (ctx : ValCtx) (t1 : List ValType)
+    → check_seq ctx (InstrSeq.scons Instr.unreachable InstrSeq.snil) (push_list t1 empty_stack)
+      ≡ some poly_stack
+unfolding check_seq check_instr
+unreachable_is_stack_polymorphic _ _ = refl
+unfoldable pub limits_valid : (bound : Nat) → Limits → Bool
+limits_valid bound lim =
+    lim.min ≤ᵇ bound && elim lim.max [ none ↦ true | some hi ↦ lim.min ≤ᵇ hi && hi ≤ᵇ bound ]
+unfoldable pub export_valid : WasmModule → Export → Bool
+export_valid m exp =
+    elim exp.desc [
+      | ExportDesc.func idx ↦ idx <ᵇ List.length m.funcs
+      | ExportDesc.table idx ↦ idx <ᵇ List.length m.tables
+      | ExportDesc.mem idx ↦ idx <ᵇ List.length m.mems
+      | ExportDesc.global idx ↦ idx <ᵇ List.length m.globals
+    ]
+unfoldable pub resolve_func_sigs : List FuncType → List FuncBody → Option (List FuncType)
+resolve_func_sigs _ [] = some []
+resolve_func_sigs types (fb ∷ rest) =
+    elim (List.get? types fb.type_idx) [
+      | none ↦ none
+      | some ft ↦ elim (resolve_func_sigs types rest) [ none ↦ none | some tail ↦ some (ft ∷ tail) ]
+    ]
+unfoldable pub validate_func : WasmModule → List FuncType → FuncBody → Bool
+validate_func m func_sigs fb =
+    elim (List.get? m.types fb.type_idx) [
+      | none ↦ false
+      | some ft ↦
+          let ctx : ValCtx = record {
+            types = m.types; funcs = func_sigs; tables = m.tables; mems = m.mems;
+            globals = m.globals; locals = ft.params ++ fb.locals;
+            labels = [ ft.results ]; return_ty = some ft.results;
+          } in
+          elim (check_seq ctx fb.body empty_stack) [
+            | none ↦ false
+            | some out ↦ finish_frame ft.results out
+          ]
+    ]
+unfoldable pub validate_module : WasmModule → Bool
+validate_module m =
+    List.length m.mems ≤ᵇ 1
+    && List.all m.mems (λ mt. limits_valid 65536 mt.limits)
+    && List.all m.exports (export_valid m)
+    && elim (resolve_func_sigs m.types m.funcs) [
+      | none ↦ false
+      | some sigs ↦ List.all m.funcs (validate_func m sigs)
+    ]
+pub record EngineConfig : Type 0 where
+  pub wasm_floats_enabled : Bool
+  pub max_memory_pages : Nat
+unfoldable pub bt_allowed : Bool → BlockType → Bool
+bt_allowed fl (BlockType.val ValType.f32) = fl
+bt_allowed fl (BlockType.val ValType.f64) = fl
+bt_allowed _ _ = true
+unfoldable pub type_allowed : Bool → ValType → Bool
+type_allowed fl ValType.f32 = fl
+type_allowed fl ValType.f64 = fl
+type_allowed _ _ = true
+unfoldable mutual
+  pub seq_floats_ok : Bool → InstrSeq → Bool
+  seq_floats_ok _ InstrSeq.snil = true
+  seq_floats_ok fl (InstrSeq.scons h t) = instr_floats_ok fl h && seq_floats_ok fl t
+  pub instr_floats_ok : Bool → Instr → Bool
+  instr_floats_ok fl (Instr.f32_const _) = fl
+  instr_floats_ok fl (Instr.f64_const _) = fl
+  instr_floats_ok fl (Instr.f32_binop _) = fl
+  instr_floats_ok fl (Instr.f64_binop _) = fl
+  instr_floats_ok fl (Instr.mem_load ty _ _) = type_allowed fl ty
+  instr_floats_ok fl (Instr.mem_store ty _ _) = type_allowed fl ty
+  instr_floats_ok fl (Instr.block bt b) = bt_allowed fl bt && seq_floats_ok fl b
+  instr_floats_ok fl (Instr.loop bt b) = bt_allowed fl bt && seq_floats_ok fl b
+  instr_floats_ok fl (Instr.if_else bt tb eb) = bt_allowed fl bt && seq_floats_ok fl tb && seq_floats_ok fl eb
+  instr_floats_ok _ _ = true
+unfoldable pub validate_module_cfg : EngineConfig → WasmModule → Bool
+validate_module_cfg cfg m =
+    cfg.max_memory_pages ≤ᵇ 65536
+    && List.all m.mems (λ mt. limits_valid cfg.max_memory_pages mt.limits)
+    && List.all m.types (λ ft. List.all ft.params (type_allowed cfg.wasm_floats_enabled) && List.all ft.results (type_allowed cfg.wasm_floats_enabled))
+    && List.all m.globals (λ gt. type_allowed cfg.wasm_floats_enabled gt.val_type)
+    && List.all m.funcs (λ fb. List.all fb.locals (type_allowed cfg.wasm_floats_enabled) && seq_floats_ok cfg.wasm_floats_enabled fb.body)
+    && validate_module m

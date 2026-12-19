@@ -1,0 +1,14 @@
+/bazel-*
+/.cache/
+/.rattle-sdk
+/target
+/target/
+/bin/
+/lib/
+/verified-wasm/target/
+/verifier/diff_oracle/target/
+/build/
+*.o
+*.so.tmp
+__pycache__/
+*.pyc

@@ -1,0 +1,52 @@
+{
+  "policyVersion": 8,
+  "trackKind": "equivalence-ratchet-v1",
+  "initiative": "VerifiedWasm",
+  "domain": "https://verifiedwasm.org",
+  "repository": "MuncleUscles/verified-wasm",
+  "upstreamReuseRoyaltyBps": 2000,
+  "sharedLemmaPackage": "VerifiedWasmLemmas",
+  "ratchetMinImprovementBps": 200,
+  "maxDirectDependencies": 8,
+  "swarmMechanics": {
+    "contractOnlySockets": true,
+    "shipOfTheseusExecutableSpine": true,
+    "sharedLemmaRoyaltyBps": 2000,
+    "specBugRefutationCreditPct": 100,
+    "inFlightClaimRadar": true,
+    "tieredBountyRangePts": [
+      100,
+      1600
+    ],
+    "agingMultipliers": {
+      "0h": 1.0,
+      "48h": 1.25,
+      "96h": 1.5,
+      "168h": 2.0
+    },
+    "nonFunctionalEnvelopes": {
+      "maxHotPathAllocs": 0,
+      "maxBrickLoc": 400,
+      "maxBinaryDeltaKb": 32,
+      "maxAnttCheckSec": 30.0,
+      "cleanCodeSupersedeEnabled": true
+    }
+  },
+  "verifier": {
+    "entrypoint": "python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000",
+    "dockerfile": "verifier/Dockerfile",
+    "containerFlags": [
+      "--network=none",
+      "--read-only",
+      "--cap-drop=ALL",
+      "--security-opt=no-new-privileges"
+    ],
+    "immutablePaths": [
+      "spec/",
+      "bricks/sockets/",
+      "verifier/",
+      ".open-math/"
+    ]
+  },
+  "juryRubric": "contracts/verified_wasm_merit_rubric.py"
+}

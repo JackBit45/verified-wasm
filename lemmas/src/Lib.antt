@@ -1,0 +1,7 @@
+-- VerifiedWasm Shared AnTT Proof-Lemma Standard Library (`lemmas/`).
+-- Reusable AnTT proof modules earn 20% (`2,000 bps`) passive upstream royalties on pnp.fun
+-- whenever downstream Stage 1/2/3/4 socket proofs import them via `from VerifiedWasmLemmas.<Mod> use ...`.
+pub mod SfiBounds
+pub mod X86Frame
+pub mod Leb128Bits
+pub mod FuelMonotone

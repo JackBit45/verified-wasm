@@ -1,0 +1,125 @@
+-- W3C WebAssembly Core 2.0 Abstract Syntax (Types, Instructions, Sections & Modules).
+from X86.Base.Bits use Bits, Byte
+from X86.Init use Bool, DecidableEq, List, Nat, Option, ofDiscrete
+abbrev pub U32 : Type 0
+U32 = Bits 32
+abbrev pub U64 : Type 0
+U64 = Bits 64
+abbrev pub V128 : Type 0
+V128 = Bits 128
+-- W3C WebAssembly Core Value Types (including v128 SIMD).
+pub data ValType : Type 0 where
+  i32 i64 f32 f64 v128 : ValType
+instance abbrev pub eqValType : DecidableEq ValType
+eqValType = ofDiscrete hlevel
+pub record FuncType : Type 0 where
+  pub params : List ValType
+  pub results : List ValType
+pub record Limits : Type 0 where
+  pub min : Nat
+  pub max : Option Nat
+pub record MemType : Type 0 where
+  pub limits : Limits
+pub record TableType : Type 0 where
+  pub limits : Limits
+pub record GlobalType : Type 0 where
+  pub val_type : ValType
+  pub mutable : Bool
+pub data ExportDesc : Type 0 where
+  func : (idx : Nat) → ExportDesc
+  table : (idx : Nat) → ExportDesc
+  mem : (idx : Nat) → ExportDesc
+  global : (idx : Nat) → ExportDesc
+pub record Export : Type 0 where
+  pub name : List Byte
+  pub desc : ExportDesc
+pub record MemArg : Type 0 where
+  pub align : Nat
+  pub offset : Nat
+pub data BlockType : Type 0 where
+  empty : BlockType
+  val : (t : ValType) → BlockType
+  type_idx : (idx : Nat) → BlockType
+pub data I32UnOp : Type 0 where
+  clz ctz popcnt : I32UnOp
+pub data I32BinOp : Type 0 where
+  add sub mul div_s div_u rem_s rem_u : I32BinOp
+  and or xor shl shr_s shr_u rotl rotr : I32BinOp
+pub data I32RelOp : Type 0 where
+  eq ne lt_s lt_u gt_s gt_u le_s le_u ge_s ge_u : I32RelOp
+pub data I64UnOp : Type 0 where
+  clz ctz popcnt : I64UnOp
+pub data I64BinOp : Type 0 where
+  add sub mul div_s div_u rem_s rem_u : I64BinOp
+  and or xor shl shr_s shr_u rotl rotr : I64BinOp
+pub data I64RelOp : Type 0 where
+  eq ne lt_s lt_u gt_s gt_u le_s le_u ge_s ge_u : I64RelOp
+pub data FloatBinOp : Type 0 where
+  add sub mul div min max copysign : FloatBinOp
+pub data SimdOp : Type 0 where
+  v128_and v128_or v128_xor : SimdOp
+  i32x4_add i32x4_sub i32x4_mul : SimdOp
+  i64x2_add i64x2_sub : SimdOp
+pub data MemWidth : Type 0 where
+  w8_u w8_s w16_u w16_s w32_u w32_s w32 w64 : MemWidth
+-- Mutually inductive structured W3C WebAssembly Core Instruction & Sequence AST.
+mutual
+  pub data InstrSeq : Type 0 where
+    snil : InstrSeq
+    scons : (head : Instr) (tail : InstrSeq) → InstrSeq
+  pub data Instr : Type 0 where
+    nop : Instr
+    unreachable : Instr
+    drop : Instr
+    select : Instr
+    i32_const : (v : U32) → Instr
+    i64_const : (v : U64) → Instr
+    f32_const : (bits : U32) → Instr
+    f64_const : (bits : U64) → Instr
+    v128_const : (bits : V128) → Instr
+    i32_eqz : Instr
+    i32_unop : (op : I32UnOp) → Instr
+    i32_binop : (op : I32BinOp) → Instr
+    i32_relop : (op : I32RelOp) → Instr
+    i64_eqz : Instr
+    i64_unop : (op : I64UnOp) → Instr
+    i64_binop : (op : I64BinOp) → Instr
+    i64_relop : (op : I64RelOp) → Instr
+    i32_wrap_i64 : Instr
+    i64_extend_i32_s : Instr
+    i64_extend_i32_u : Instr
+    f32_binop : (op : FloatBinOp) → Instr
+    f64_binop : (op : FloatBinOp) → Instr
+    simd_binop : (op : SimdOp) → Instr
+    local_get : (idx : Nat) → Instr
+    local_set : (idx : Nat) → Instr
+    local_tee : (idx : Nat) → Instr
+    global_get : (idx : Nat) → Instr
+    global_set : (idx : Nat) → Instr
+    mem_load : (ty : ValType) (w : MemWidth) (arg : MemArg) → Instr
+    mem_store : (ty : ValType) (w : MemWidth) (arg : MemArg) → Instr
+    memory_size : Instr
+    memory_grow : Instr
+    block : (bt : BlockType) (body : InstrSeq) → Instr
+    loop : (bt : BlockType) (body : InstrSeq) → Instr
+    if_else : (bt : BlockType) (then_body else_body : InstrSeq) → Instr
+    br : (label_idx : Nat) → Instr
+    br_if : (label_idx : Nat) → Instr
+    return_instr : Instr
+    call : (func_idx : Nat) → Instr
+    call_indirect : (type_idx : Nat) → Instr
+pub record FuncBody : Type 0 where
+  pub type_idx : Nat
+  pub locals : List ValType
+  pub body : InstrSeq
+pub record DataSegment : Type 0 where
+  pub offset : Nat
+  pub init : List Byte
+pub record WasmModule : Type 0 where
+  pub types : List FuncType
+  pub funcs : List FuncBody
+  pub tables : List TableType
+  pub mems : List MemType
+  pub globals : List GlobalType
+  pub exports : List Export
+  pub datas : List DataSegment
