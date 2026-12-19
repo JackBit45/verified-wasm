@@ -35,7 +35,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual cryptographic root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "fb573f0ceda491987bfb669e0ed01242da0490c4140489bb30c424b558b4c010"
+PINNED_LOCKS_CORE_SHA256 = "4917268bddbbb451fc1ba990e129427709a5604632e7daf61c37c283f870b31f"
 
 DEFAULT_DAY0_CACHEGRIND_BASELINE_IR = 39_578_893
 

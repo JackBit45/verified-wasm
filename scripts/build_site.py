@@ -1,16 +1,23 @@
 #!/usr/bin/env python3
 """
-Generates `site/index.html`, `site/bricks.json`, `site/favicon.svg`, and `site/og-card.svg`
+Generates `site/index.html`, `site/bricks.json`, `site/favicon.svg`, `site/og-card.svg`,
+`site/og-card.png` (1200x630), `site/apple-touch-icon.png` (180x180), and `site/.nojekyll`
 for `verifiedwasm.org` (`verifiedwasm · runs on pnp.fun`) directly from `bricks/manifest.json`,
 `lemmas/manifest.json`, `benchmarks/results.json`, `verifier/last_full_verify.json`, and `verifier/locks.json`.
+
+100% pure Python 3 standard library — zero external binary or third-party package dependencies.
 """
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import math
 import shutil
+import struct
+import urllib.parse
+import zlib
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -38,6 +45,7 @@ locks_doc: dict[str, Any] | None = (
 )
 
 shutil.copy2(ROOT / "bricks/manifest.json", SITE_DIR / "bricks.json")
+(SITE_DIR / ".nojekyll").write_text("", encoding="utf-8")
 
 
 def esc(val: Any) -> str:
@@ -59,32 +67,65 @@ def safe_json_for_script(obj: Any) -> str:
     )
 
 
+def classify_brick(b: dict[str, Any]) -> str:
+    """
+    Matches `check_bricks_manifest` in `verifier/verify_submission.py`:
+      - `refuted`: `status == "refuted_spec_bug"`
+      - `proved`: `status in ("proved_day0", "proved_swarm")` or non-open `PROVED_RATTLE_ANTT`
+      - `ratchet`: `status == "open_bounty"` speed ratchet target
+      - `stub`: `status == "open_bounty"` unverified stub socket
+    """
+    st = str(b.get("status") or "")
+    sp = str(b.get("spine_status") or "")
+    if st == "refuted_spec_bug":
+        return "refuted"
+    if st in ("proved_day0", "proved_swarm") or (sp == "PROVED_RATTLE_ANTT" and st != "open_bounty"):
+        return "proved"
+    if sp == "SPEED_RATCHET_TARGET" or b.get("bounty_tier") == "speed_ratchet":
+        return "ratchet"
+    return "stub"
+
+
+def is_open_bounty(b: dict[str, Any]) -> bool:
+    return classify_brick(b) in ("stub", "ratchet")
+
+
+repo_slug = str(manifest.get("repository") or "MuncleUscles/verified-wasm")
 bricks: list[dict[str, Any]] = manifest.get("bricks", [])
-total = max(1, int(manifest["summary"]["total_bricks"]))
-proved = sum(1 for b in bricks if b.get("spine_status") == "PROVED_RATTLE_ANTT")
-stubs = sum(1 for b in bricks if b.get("spine_status") == "UNVERIFIED_STUB")
-ratchets = sum(1 for b in bricks if b.get("spine_status") == "SPEED_RATCHET_TARGET")
+total = max(1, len(bricks) or int(manifest.get("summary", {}).get("total_bricks", 180)))
+
+proved = sum(1 for b in bricks if classify_brick(b) == "proved")
+proved_day0_cnt = sum(1 for b in bricks if b.get("status") == "proved_day0")
+proved_swarm_cnt = max(0, proved - proved_day0_cnt)
+stubs = sum(1 for b in bricks if classify_brick(b) == "stub")
+ratchets = sum(1 for b in bricks if classify_brick(b) == "ratchet")
+refuted_cnt = sum(1 for b in bricks if classify_brick(b) == "refuted")
 open_cnt = stubs + ratchets
+
 idle_open_cnt = sum(
-    1 for b in bricks if b.get("hour1_unlocked") and len(b.get("inFlightPRs", [])) == 0
+    1 for b in bricks if is_open_bounty(b) and len(b.get("inFlightPRs") or []) == 0
 )
-in_flight_total = sum(len(b.get("inFlightPRs", [])) for b in bricks)
-refutation_eligible_cnt = sum(1 for b in bricks if b.get("refutation_bounty_eligible"))
-max_dag_depth = int(manifest["summary"].get("max_dag_depth", 21))
-total_edges = int(manifest["summary"].get("total_dependency_edges", 356))
-total_open_base_pts = sum(
-    int(b.get("base_points", 0))
-    for b in bricks
-    if b.get("spine_status") != "PROVED_RATTLE_ANTT"
+busy_open_cnt = sum(
+    1 for b in bricks if is_open_bounty(b) and len(b.get("inFlightPRs") or []) > 0
 )
+in_flight_total = sum(
+    len(b.get("inFlightPRs") or []) for b in bricks if is_open_bounty(b)
+)
+refutation_eligible_cnt = sum(
+    1 for b in bricks if classify_brick(b) == "stub" and bool(b.get("refutation_bounty_eligible"))
+)
+max_dag_depth = int(manifest.get("summary", {}).get("max_dag_depth", 21))
+total_edges = int(manifest.get("summary", {}).get("total_dependency_edges", 356))
+total_open_base_pts = sum(int(b.get("base_points", 0)) for b in bricks if is_open_bounty(b))
 
 pct_proved = round(100.0 * proved / total, 1)
 pct_ratchet = round(100.0 * ratchets / total, 1)
-pct_stub = round(max(0.0, 100.0 - pct_proved - pct_ratchet), 1)
+pct_stub = round(100.0 * stubs / total, 1)
 
 w_proved = round(100.0 * proved / total, 4)
 w_ratchet = round(100.0 * ratchets / total, 4)
-w_stub = max(0.0, round(100.0 - w_proved - w_ratchet, 4))
+w_refuted = round(100.0 * refuted_cnt / total, 4)
+w_stub = max(0.0, round(100.0 - w_proved - w_ratchet - w_refuted, 4))
 
 # Verifier live telemetry
 gates = (last_verify or {}).get("gates", {})
@@ -105,6 +146,11 @@ oracle_mismatches = int(oracle_stats.get("mismatches", 0))
 baseline_ir = int(ratchet_gate.get("retired_ir", 39582323))
 lock_count = len((locks_doc or {}).get("locked_sha256", {})) or 78
 
+# Stage 4 numeric stretch targets (inspired by pnp.fun/rattle-json)
+ir_step_2pct = math.floor(baseline_ir * 0.98)
+ir_leap_6pct = math.floor(baseline_ir * 0.94)
+ir_arch_15pct = math.floor(baseline_ir * 0.85)
+
 # Radial semi-circle instrument geometry (R = 96)
 arc_r = 96.0
 arc_c = math.pi * arc_r
@@ -115,18 +161,31 @@ STAGE_SHORT = {
     1: ("Stage 1", "Binary Decoder & Bytecode Validator", "LEB128 · sections · UTF-8 · polymorphic typechecker"),
     2: ("Stage 2", "Deterministic Interpreter & C-ABI", "Small-step fuel metering · canonical NaNs · libverified_wasm.so"),
     3: ("Stage 3", "Single-Pass x86-64 Baseline JIT", "x86-model encoder · 8 GiB SFI guard · W^X r-xp · SysV ABI"),
-    4: ("Stage 4", "v128 SIMD & Cycle-Count Ratchets", "128-bit AVX2 lowering · >= 2.0% Cachegrind Ir superblocks"),
+    4: ("Stage 4", "v128 SIMD & Cycle Speed Ratchets", "128-bit vector lanes · >=2% Cachegrind Ir superblock & reg ratchets"),
 }
+
+stage_counts: dict[int, int] = {s: sum(1 for b in bricks if b.get("stage") == s) for s in (1, 2, 3, 4)}
+tier_counts: dict[str, int] = defaultdict(int)
+for b in bricks:
+    tier_counts[str(b.get("bounty_tier") or "")] += 1
+
+# Default featured brick
+featured_brick = next(
+    (b for b in bricks if b["id"] == "s4-ratchet-superblock-fuel"),
+    bricks[0] if bricks else {},
+)
+featured_id = str(featured_brick.get("id") or "")
 
 wafer_bands_parts: list[str] = []
 stage_cards_parts: list[str] = []
+wafer_idx = 0
 
 for s_num in (1, 2, 3, 4):
-    s_bricks = [b for b in bricks if int(b["stage"]) == s_num]
+    s_bricks = [b for b in bricks if b["stage"] == s_num]
     s_tot = max(1, len(s_bricks))
-    s_prv = sum(1 for b in s_bricks if b["spine_status"] == "PROVED_RATTLE_ANTT")
-    s_rat = sum(1 for b in s_bricks if b["spine_status"] == "SPEED_RATCHET_TARGET")
-    s_stb = sum(1 for b in s_bricks if b["spine_status"] == "UNVERIFIED_STUB")
+    s_prv = sum(1 for b in s_bricks if classify_brick(b) == "proved")
+    s_rat = sum(1 for b in s_bricks if classify_brick(b) == "ratchet")
+    s_stb = sum(1 for b in s_bricks if classify_brick(b) == "stub")
     s_open = s_rat + s_stb
     s_pct = round(100.0 * s_prv / s_tot, 1)
     s_w_prv = round(100.0 * s_prv / s_tot, 3)
@@ -137,41 +196,47 @@ for s_num in (1, 2, 3, 4):
     cells_html = []
     ticks_html = []
     for b in s_bricks:
-        st = b["spine_status"]
+        kind = classify_brick(b)
         cls = (
             "is-proved"
-            if st == "PROVED_RATTLE_ANTT"
-            else ("is-ratchet" if st == "SPEED_RATCHET_TARGET" else "is-stub")
+            if kind == "proved"
+            else ("is-ratchet" if kind == "ratchet" else ("is-refuted" if kind == "refuted" else "is-stub"))
         )
         status_word = (
             "PROVED"
-            if st == "PROVED_RATTLE_ANTT"
-            else ("SPEED RATCHET" if st == "SPEED_RATCHET_TARGET" else "OPEN STUB")
+            if kind == "proved"
+            else ("SPEED RATCHET" if kind == "ratchet" else ("REFUTED" if kind == "refuted" else "OPEN STUB"))
         )
-        label = f"{b['id']} · {status_word} · {b['base_points']} pts — {b['title']}"
+        is_roving_entry = (b["id"] == featured_id) or (not featured_id and wafer_idx == 0)
+        tab_attr = "0" if is_roving_entry else "-1"
+        sel_cls = " is-selected" if b["id"] == featured_id else ""
+        short_aria = f"{b['id']} ({status_word}, {b['base_points']} pts)"
         cells_html.append(
-            f'<button type="button" class="wafer-cell {cls}" '
+            f'<button type="button" class="wafer-cell {cls}{sel_cls}" '
+            f'tabindex="{tab_attr}" data-wafer-idx="{wafer_idx}" '
             f'data-jump-brick="{esc(b["id"])}" '
-            f'data-wafer-tip="{esc(label)}" '
-            f'aria-label="{esc(label)}"></button>'
+            f'aria-label="{esc(short_aria)}"></button>'
         )
         ticks_html.append(
-            f'<button type="button" class="stage-tick {cls}" '
-            f'data-jump-brick="{esc(b["id"])}" '
-            f'title="{esc(label)}" aria-label="{esc(label)}"></button>'
+            f'<span class="stage-tick {cls}" data-jump-brick="{esc(b["id"])}"></span>'
         )
+        wafer_idx += 1
 
-    open_note = (
-        f"{s_rat} ratchets + {s_stb} SIMD"
-        if s_num == 4 and s_rat > 0
-        else f"{s_open} open"
-    )
+    if s_open == 0:
+        open_note = "100% sealed"
+    elif s_num == 4 and s_rat > 0 and s_stb > 0:
+        open_note = f"{s_rat} ratchets + {s_stb} SIMD"
+    elif s_rat > 0 and s_stb == 0:
+        open_note = f"{s_rat} ratchets open"
+    else:
+        open_note = f"{s_open} open"
+
     wafer_bands_parts.append(
         f"""
         <div class="wafer-band">
           <div class="wafer-band-hdr">
             <span><strong>S{s_num}</strong> {esc(s_title)}</span>
-            <span class="wafer-band-count">{s_prv}/{s_tot} proved · <em>{esc(open_note)}</em></span>
+            <span class="wafer-band-count">{s_prv}/{len(s_bricks)} proved · <em>{esc(open_note)}</em></span>
           </div>
           <div class="wafer-cells">{"".join(cells_html)}</div>
         </div>
@@ -188,30 +253,35 @@ for s_num in (1, 2, 3, 4):
         if s_stb > 0
         else '<span class="stage-pill is-proved">0 stubs</span>'
     )
+    cta_label = (
+        f"Explore {s_open} open {esc(s_code)} sockets &rarr;"
+        if s_open > 0
+        else f"Inspect all {len(s_bricks)} proved {esc(s_code)} sockets &rarr;"
+    )
 
     stage_cards_parts.append(
         f"""
         <article class="stage-card">
           <div class="stage-card-top">
-            <span class="eyebrow">{esc(s_code)} · {s_tot} sockets</span>
+            <span class="eyebrow">{esc(s_code)} · {len(s_bricks)} sockets</span>
             <strong class="stage-pct">{s_pct}%</strong>
           </div>
           <h3>{esc(s_title)}</h3>
           <p class="stage-desc">{esc(s_desc)}</p>
           <div class="stage-fraction">
-            <span><strong>{s_prv}</strong> / {s_tot} proved</span>
+            <span><strong>{s_prv}</strong> / {len(s_bricks)} proved</span>
             <span class="stage-pills">{extra_pill}{stub_pill}</span>
           </div>
-          <div class="meter-track stage-meter" role="img" aria-label="{esc(s_code)}: {s_prv} of {s_tot} proved ({s_pct}%)">
+          <div class="meter-track stage-meter" role="img" aria-label="{esc(s_code)}: {s_prv} of {len(s_bricks)} proved ({s_pct}%)">
             <div class="meter-seg is-proved" style="width:{s_w_prv}%"></div>
             <div class="meter-seg is-ratchet" style="width:{s_w_rat}%"></div>
             <div class="meter-seg is-stub" style="width:{s_w_stb}%"></div>
           </div>
-          <div class="stage-ticks" aria-label="{esc(s_code)} individual socket status ticks">
+          <div class="stage-ticks" aria-hidden="true">
             {"".join(ticks_html)}
           </div>
-          <button type="button" class="text-btn stage-filter-btn" data-filter-stage="{s_num}">
-            Explore {s_open} open {esc(s_code)} sockets &rarr;
+          <button type="button" class="text-btn stage-filter-btn" data-filter-stage="{s_num}" data-stage-has-open="{1 if s_open > 0 else 0}">
+            {cta_label}
           </button>
         </article>
         """
@@ -247,25 +317,25 @@ CAT_LABELS = {
 sorted_cats = sorted(
     cat_groups.items(),
     key=lambda kv: (
-        -(sum(1 for x in kv[1] if x["spine_status"] == "PROVED_RATTLE_ANTT") / max(1, len(kv[1]))),
+        -(sum(1 for x in kv[1] if classify_brick(x) == "proved") / max(1, len(kv[1]))),
         -len(kv[1]),
         kv[0],
     ),
 )
 
 cat_cards_parts: list[str] = []
-cat_options_parts: list[str] = ['<option value="all">All 16 Subsystems</option>']
+cat_options_parts: list[str] = [f'<option value="all">All {len(sorted_cats)} Subsystems</option>']
 for cat_id, c_bricks in sorted_cats:
     c_tot = len(c_bricks)
-    c_prv = sum(1 for x in c_bricks if x["spine_status"] == "PROVED_RATTLE_ANTT")
-    c_rat = sum(1 for x in c_bricks if x["spine_status"] == "SPEED_RATCHET_TARGET")
-    c_stb = sum(1 for x in c_bricks if x["spine_status"] == "UNVERIFIED_STUB")
+    c_prv = sum(1 for x in c_bricks if classify_brick(x) == "proved")
+    c_rat = sum(1 for x in c_bricks if classify_brick(x) == "ratchet")
+    c_stb = sum(1 for x in c_bricks if classify_brick(x) == "stub")
     c_pct = round(100.0 * c_prv / max(1, c_tot))
     c_w_prv = round(100.0 * c_prv / max(1, c_tot), 2)
     c_w_rat = round(100.0 * c_rat / max(1, c_tot), 2)
     c_w_stb = max(0.0, round(100.0 - c_w_prv - c_w_rat, 2))
     c_label = CAT_LABELS.get(cat_id, cat_id)
-    sealed = c_prv == c_tot
+    sealed = (c_prv == c_tot)
     state_tag = (
         '<span class="cat-tag is-proved">100% SEALED</span>'
         if sealed
@@ -321,26 +391,98 @@ for mod in lemmas.get("modules", []):
     )
 lemmas_html = "".join(lemma_cards_parts)
 
-# SSR Default Featured Brick
-featured_brick = next(
-    (b for b in bricks if b["id"] == "s4-ratchet-superblock-fuel"),
-    bricks[0],
-)
-fb_sig = featured_brick.get("rattle_signature") or featured_brick.get("signature") or ""
-fb_inspector_ssr = f"""
-<div class="insp-head">
-  <span class="badge is-ratchet">{esc(featured_brick["spine_status"])}</span>
-  <span class="insp-stage">Stage {featured_brick["stage"]} · Depth {featured_brick["dag_depth"]} · {fmt_int(featured_brick["base_points"])} pts</span>
+# SSR Default Featured Brick & Initial Stage Columns (non-empty even with JS disabled)
+if featured_brick:
+    fb_kind = classify_brick(featured_brick)
+    fb_cls = "is-proved" if fb_kind == "proved" else ("is-ratchet" if fb_kind == "ratchet" else "is-stub")
+    fb_badge_txt = (
+        "PROVED_RATTLE_ANTT"
+        if fb_kind == "proved"
+        else ("SPEED_RATCHET_TARGET" if fb_kind == "ratchet" else str(featured_brick.get("spine_status") or "UNVERIFIED_STUB"))
+    )
+    fb_sig = featured_brick.get("rattle_signature") or featured_brick.get("signature") or ""
+    fb_inspector_ssr = f"""
+    <div class="insp-head">
+      <span class="badge {fb_cls}">{esc(fb_badge_txt)}</span>
+      <span class="insp-stage">Stage {featured_brick.get("stage")} · Depth {featured_brick.get("dag_depth")} · {fmt_int(featured_brick.get("base_points", 0))} pts</span>
+    </div>
+    <h3 class="insp-id">{esc(featured_brick.get("id"))}</h3>
+    <p class="insp-title">{esc(featured_brick.get("title"))}</p>
+    <div class="insp-label">FROZEN SOCKET SIGNATURE &amp; ANTT CONTRACT</div>
+    <pre class="code-pre"><code>{esc(fb_sig)}
+requires {{ {esc(featured_brick.get("requires"))} }}
+ensures  {{ {esc(featured_brick.get("ensures"))} }}</code></pre>
+    """
+else:
+    fb_inspector_ssr = ""
+
+ssr_cols_parts: list[str] = []
+for s_num in (1, 2, 3, 4):
+    s_bricks = [b for b in bricks if b.get("stage") == s_num]
+    preview_items = []
+    for b in s_bricks[:6]:
+        bk = classify_brick(b)
+        bcls = "is-proved" if bk == "proved" else ("is-ratchet" if bk == "ratchet" else "is-stub")
+        preview_items.append(
+            f'<button type="button" class="brick-pill {bcls}" data-select-brick="{esc(b["id"])}">'
+            f'<div class="bp-top-row"><span class="bp-id">{esc(b["id"])}</span></div>'
+            f'<div class="bp-title">{esc(b["title"])}</div>'
+            f'<div class="bp-meta"><span>{esc(b["category"])}</span>'
+            f'<span><strong class="bp-pts">{fmt_int(b.get("base_points", 0))} pts</strong></span></div>'
+            f"</button>"
+        )
+    ssr_cols_parts.append(
+        f'<div class="brick-col">'
+        f'<div class="col-hdr"><span>Stage {s_num}</span><span>{len(s_bricks)} sockets</span></div>'
+        f'<div class="col-list">{"".join(preview_items)}</div>'
+        f"</div>"
+    )
+ssr_brick_columns_html = "".join(ssr_cols_parts)
+
+# SSR Default Agent Prompt & Deep Links (functional even before JS runs)
+default_agent_prompt = f"""Join the VerifiedWasm multi-agent proof swarm (https://verifiedwasm.org · repository https://github.com/{repo_slug}).
+Read AGENTS.md, skills/rattle/SKILL.md, skills/antt/SKILL.md, and https://verifiedwasm.org/bricks.json first.
+Hard rules: 0 axioms, 0 proof holes, 0 unsafe/asm!, 0 hot-path heap allocations, <= 400 LOC per brick, and never modify locked TCB files in verifier/locks.json.
+
+Assignment: Dissolve the highest-EV idle open UNVERIFIED_STUB socket (100–1,600 base pts + 48h/96h/168h aging multipliers).
+1. Fetch https://verifiedwasm.org/bricks.json and pick an open socket with status == "open_bounty", spine_status == "UNVERIFIED_STUB", and inFlightPRs == [].
+2. Remove its UnverifiedStubSocket fallback path in crates/verified_wasm_core/ and prove its frozen contract against VerifiedWasmSpec & VerifiedWasmSockets (importing VerifiedWasmLemmas.* where helpful).
+3. Build //bricks/sockets, //crates/verified_wasm_core, //crates/verified_wasm_verdict, and //crates/verified_wasm_ffi:libverified_wasm.so, run cargo test --release -p verified-wasm, and pass python3 verifier/verify_submission.py --mode full --fuzz-count 10000."""
+
+enc_default_prompt = urllib.parse.quote(default_agent_prompt, safe="")
+ssr_claude_href = f"claude://code/new?q={enc_default_prompt}"
+ssr_codex_href = f"codex://new?prompt={enc_default_prompt}"
+ssr_cursor_href = f"https://cursor.com/link/prompt?text={enc_default_prompt}"
+ssr_antigravity_href = f"antigravity://open?prompt={enc_default_prompt}"
+
+# Stretch targets card (inspired by pnp.fun/rattle-json)
+ratchet_stretch_html = f"""
+<div class="stretch-wrap" aria-label="Stage 4 deterministic Cachegrind Ir stretch targets">
+  <div class="stretch-hdr">
+    <span>Stage 4 Deterministic Speed Ratchet Frontier · Active Baseline: <code>{fmt_int(baseline_ir)} Ir</code></span>
+    <span>Valgrind Cachegrind · <code>&ge;2.0%</code> (<code>200 bps</code>) minimum step</span>
+  </div>
+  <div class="stretch-grid">
+    <div class="stretch-card is-step">
+      <div class="stretch-top"><span>Step · &minus;2.0%</span><em>Min Gate 5 Step</em></div>
+      <strong>&le; {fmt_int(ir_step_2pct)}</strong>
+      <small>retired instructions (Ir)</small>
+    </div>
+    <div class="stretch-card is-leap">
+      <div class="stretch-top"><span>Leap · &minus;6.0%</span><em>Superblock / ToS Cache</em></div>
+      <strong>&le; {fmt_int(ir_leap_6pct)}</strong>
+      <small>retired instructions (Ir)</small>
+    </div>
+    <div class="stretch-card is-arch">
+      <div class="stretch-top"><span>Architectural · &minus;15.0%</span><em>Reg-Pinning + Hoisting</em></div>
+      <strong>&le; {fmt_int(ir_arch_15pct)}</strong>
+      <small>retired instructions (Ir)</small>
+    </div>
+  </div>
 </div>
-<h3 class="insp-id">{esc(featured_brick["id"])}</h3>
-<p class="insp-title">{esc(featured_brick["title"])}</p>
-<div class="insp-label">FROZEN SOCKET SIGNATURE &amp; ANTT CONTRACT</div>
-<pre class="code-pre"><code>{esc(fb_sig)}
-requires {{ {esc(featured_brick["requires"])} }}
-ensures  {{ {esc(featured_brick["ensures"])} }}</code></pre>
 """
 
-# Benchmarks SSR
+# Benchmarks SSR (zero hardcoded claims when benchmarks/results.json is absent)
 if bench and bench.get("engines") and bench.get("workloads"):
     engines = bench["engines"]
     workloads = bench["workloads"]
@@ -353,6 +495,26 @@ if bench and bench.get("engines") and bench.get("workloads"):
     winch_compile_lead = round(winch_eng["compile_latency_us"] / max(0.1, vw_jit_eng["compile_latency_us"]), 1)
     crane_compile_lead = round(cranelift_eng["compile_latency_us"] / max(0.1, vw_jit_eng["compile_latency_us"]), 1)
     size_lead = round(winch_eng["binary_or_lib_kb"] / max(1, vw_jit_eng["binary_or_lib_kb"]), 1)
+
+    wins_summary = []
+    for w in workloads:
+        jc = max(1, int(w.get("verified_wasm_jit_cycles", 1)))
+        wc = max(1, int(w.get("wasmi_cycles", 1)))
+        if jc < wc:
+            short_wl = str(w["workload"]).split("(")[0]
+            wins_summary.append(f"<code>{esc(short_wl)}</code> ({wc / jc:.2f}&times;)")
+    bench_annotation_html = (
+        f'Stage 3 JIT beats <code>wasmi</code> on {", ".join(wins_summary)}'
+        if wins_summary
+        else f"Single-pass W^X JIT compiles {winch_compile_lead}&times; faster than Wasmtime Winch"
+    )
+    bench_intro_html = (
+        f"All five engines run with deterministic fuel metering enabled on identical <code>.wasm</code> binaries. "
+        f"VerifiedWasm’s single-pass <code>W^X</code> x86-64 baseline JIT compiles "
+        f"<strong>{winch_compile_lead}&times; faster than Wasmtime Winch</strong> inside a "
+        f"<strong>{fmt_int(vw_jit_eng['binary_or_lib_kb'])} KiB</strong> proved shared library — and Stage 4 opens "
+        f"<strong>{ratchets} speed ratchets</strong> to close the execution gap to Winch and Cranelift."
+    )
 
     eng_rows_ssr = "".join(
         f"""
@@ -381,31 +543,34 @@ if bench and bench.get("engines") and bench.get("workloads"):
         for w in workloads
     )
 
-    # SSR initial cycle bars so page renders complete visuals even without JS
+    # SSR initial log-scaled cycle bars so Winch, Cranelift, wasmi, JIT, and Interp are all visually distinct
     ssr_race_cards = []
     for w in workloads:
         r_list = [
-            ("is-jit", "VerifiedWasm x86-64 JIT (Stage 3 · Proved)", int(w["verified_wasm_jit_cycles"])),
+            ("is-jit", "★ VerifiedWasm x86-64 JIT (Stage 3 · Proved)", int(w["verified_wasm_jit_cycles"])),
             ("is-wasmi", "wasmi 0.40 (Unverified Rust Interp)", int(w["wasmi_cycles"])),
             ("is-interp", "VerifiedWasm Interp (Stage 2 · Proved)", int(w["verified_wasm_interp_cycles"])),
             ("is-winch", "Wasmtime 29 Winch (Unverified Baseline JIT)", int(w["wasmtime_winch_cycles"])),
             ("is-crane", "Wasmtime 29 Cranelift (Unverified Opt JIT)", int(w["wasmtime_cranelift_cycles"])),
         ]
-        max_v = max(1, *(x[2] for x in r_list))
+        vals = [max(1, x[2]) for x in r_list]
+        lo_log = math.log10(min(vals)) * 0.82
+        hi_log = max(lo_log + 0.1, math.log10(max(vals)))
         jit_v, wasmi_v, interp_v = r_list[0][2], r_list[1][2], r_list[2][2]
         hl = (
-            f"{wasmi_v / max(1, jit_v):.2f}x faster than wasmi · {interp_v / max(1, jit_v):.1f}x vs S2"
+            f"{wasmi_v / max(1, jit_v):.2f}× faster than wasmi · {interp_v / max(1, jit_v):.1f}× vs S2"
             if jit_v < wasmi_v
-            else f"{interp_v / max(1, jit_v):.2f}x faster than S2 Interp"
+            else f"{interp_v / max(1, jit_v):.2f}× faster than S2 Interp"
         )
+        sorted_rows = sorted(r_list, key=lambda item: item[2])
         bars_str = "".join(
             f"""
             <div class="wl-row {rc}">
               <div class="wl-row-meta"><span>{esc(rn)}</span><span>{fmt_int(rv)} cyc</span></div>
-              <div class="wl-bar-track"><div class="wl-bar-fill" style="width:{max(1.8, min(100.0, 100.0 * rv / max_v)):.2f}%"></div></div>
+              <div class="wl-bar-track"><div class="wl-bar-fill" style="width:{max(6.0, min(100.0, 6.0 + 94.0 * (math.log10(max(1, rv)) - lo_log) / (hi_log - lo_log))):.2f}%"></div></div>
             </div>
             """
-            for rc, rn, rv in r_list
+            for rc, rn, rv in sorted_rows
         )
         ssr_race_cards.append(
             f"""
@@ -438,20 +603,28 @@ if bench and bench.get("engines") and bench.get("workloads"):
       </article>
     </div>
 
+    {ratchet_stretch_html}
+
     <div class="bench-viz-card">
       <div class="bench-viz-head">
         <div>
-          <h3>Per-Workload Execution Race (All 5 Engines Fuel-Metered)</h3>
+          <h3>Per-Workload Execution Race (All 5 Engines Fuel-Metered, Fastest First)</h3>
           <p class="fine">Measured on <code>{esc(bench.get('platform', 'Linux x86_64'))}</code> · {'pinned single core' if bench.get('pinned_core') else 'unpinned'} · hardware PMU <code>instructions:u</code> {'enabled' if bench.get('pmu_instructions_u_available') else 'unavailable'}. Lower is faster.</p>
         </div>
-        <div class="metric-toggle" role="group" aria-label="Benchmark metric selector">
-          <button type="button" class="toggle-btn is-active" data-bench-metric="cycles" aria-pressed="true">Pinned CPU Cycles</button>
-          <button type="button" class="toggle-btn" data-bench-metric="insns" aria-pressed="false">Retired Instructions (Ir)</button>
+        <div class="bench-controls">
+          <div class="metric-toggle" role="group" aria-label="Benchmark metric selector">
+            <button type="button" class="toggle-btn is-active" data-bench-metric="cycles" aria-pressed="true">Pinned CPU Cycles</button>
+            <button type="button" class="toggle-btn" data-bench-metric="insns" aria-pressed="false">Retired Instructions (Ir)</button>
+          </div>
+          <div class="metric-toggle" role="group" aria-label="Chart scale selector">
+            <button type="button" class="toggle-btn is-active" data-bench-scale="log" aria-pressed="true">Log&#8321;&#8320; Scale</button>
+            <button type="button" class="toggle-btn" data-bench-scale="linear" aria-pressed="false">Linear Scale</button>
+          </div>
         </div>
       </div>
       <div id="benchRaceBars" class="bench-race-grid">{"".join(ssr_race_cards)}</div>
       <div class="graph-legend">
-        <span><i class="swatch is-frontier"></i>VerifiedWasm Stage 3 x86-64 JIT (Proved, W^X r-xp)</span>
+        <span><i class="swatch is-frontier"></i>★ VerifiedWasm Stage 3 x86-64 JIT (Proved, W^X r-xp)</span>
         <span><i class="swatch is-proved-muted"></i>VerifiedWasm Stage 2 Interpreter (Proved)</span>
         <span><i class="swatch is-boss"></i>Unverified wasmi 0.40 Interpreter</span>
         <span><i class="swatch is-winch"></i>Unverified Wasmtime 29 Winch / Cranelift (Stage 4 Ratchet Target)</span>
@@ -494,37 +667,575 @@ if bench and bench.get("engines") and bench.get("workloads"):
     </details>
     """
 else:
+    bench_annotation_html = f"Deterministic Cachegrind baseline: <code>{fmt_int(baseline_ir)} Ir</code>"
+    bench_intro_html = (
+        f"VerifiedWasm ships a deterministic fuel-metered interpreter (Stage 2) and single-pass "
+        f"<code>W^X</code> x86-64 baseline JIT (Stage 3) inside a <strong>{so_kib} KiB</strong> proved shared library, "
+        f"with <strong>{ratchets} open Stage 4 speed ratchets</strong> targeting &ge;2.0% Cachegrind <code>Ir</code> reductions."
+    )
     bench_ssr_html = (
-        '<p class="fine">Run <code>cargo run --release -p verified-wasm --features bench-engines '
-        '--bin bench_compare &amp;&amp; python3 scripts/build_site.py</code> to populate hardware benchmark numbers.</p>'
+        ratchet_stretch_html
+        + '<div class="panel-box"><p class="fine">Hardware comparison dataset (<code>benchmarks/results.json</code>) is not present in this checkout. '
+        "Run <code>cargo run --release -p verified-wasm --features bench-engines --bin bench_compare &amp;&amp; "
+        "python3 scripts/build_site.py</code> to populate head-to-head numbers against <code>wasmi</code> and <code>wasmtime</code>.</p></div>"
     )
 
+# Vector favicon & OG SVG
 favicon_svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <rect width="64" height="64" rx="10" fill="#141310"/>
   <rect x="4" y="4" width="56" height="56" rx="7" fill="none" stroke="#f1d7a9" stroke-opacity="0.28" stroke-width="1.5"/>
-  <path d="M13 18h7l6 21 6-21h6l6 21 6-21h7L47 47h-7l-6-19-6 19h-7L13 18z" fill="#f4ead5"/>
-  <rect x="13" y="51" width="24" height="4" rx="2" fill="#4ec982"/>
-  <rect x="39" y="51" width="12" height="4" rx="2" fill="#c94d20"/>
+  <path d="M12 18h7l6 21 6-21h6l6 21 6-21h7L46 47h-7l-6-19-6 19h-7L12 18z" fill="#f4ead5"/>
+  <rect x="13" y="51" width="25" height="4" rx="2" fill="#4ec982"/>
+  <rect x="40" y="51" width="11" height="4" rx="2" fill="#c94d20"/>
 </svg>
 """
 (SITE_DIR / "favicon.svg").write_text(favicon_svg, encoding="utf-8")
 
 og_svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
   <rect width="1200" height="630" fill="#12110e"/>
-  <rect x="36" y="36" width="1128" height="558" fill="none" stroke="#343028" stroke-width="2"/>
-  <text x="84" y="112" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="22" letter-spacing="3">VERIFIEDWASM.ORG · RUNS ON PNP.FUN</text>
-  <text x="84" y="215" fill="#f4ead5" font-family="Georgia, serif" font-size="74" font-weight="bold">Pure WebAssembly.</text>
-  <text x="84" y="300" fill="#f4ead5" font-family="Georgia, serif" font-size="74" font-style="italic" font-weight="bold">Proved to x86-64 bytes.</text>
-  <rect x="430" y="314" width="470" height="6" fill="#c94d20"/>
-  <text x="84" y="376" fill="#aba08a" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="26">W3C Core 2.0 Decoder, Validator, Metered Interpreter &amp; Single-Pass W^X JIT in Rattle + AnTT</text>
-  <rect x="84" y="432" width="1032" height="28" rx="4" fill="#1e1c17" stroke="#343028"/>
-  <rect x="84" y="432" width="{int(round(1032 * proved / total))}" height="28" rx="4" fill="#4ec982"/>
-  <rect x="{84 + int(round(1032 * proved / total))}" y="432" width="{int(round(1032 * ratchets / total))}" height="28" fill="#7393ef"/>
-  <text x="84" y="516" fill="#4ec982" font-family="ui-monospace, Menlo, monospace" font-size="30" font-weight="bold">{proved} / {total} BRICKS PROVED ({pct_proved}%)</text>
-  <text x="610" y="516" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="24">{stubs} STUBS + {ratchets} RATCHETS OPEN · 0 AXIOMS</text>
+  <rect x="32" y="32" width="1136" height="566" fill="none" stroke="#343027" stroke-width="2"/>
+  <text x="68" y="106" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="19" font-weight="bold" letter-spacing="2.5">VERIFIEDWASM.ORG · RUNS ON PNP.FUN</text>
+  <text x="68" y="198" fill="#f5ecda" font-family="Georgia, serif" font-size="56" font-weight="bold">Pure WebAssembly.</text>
+  <text x="68" y="270" fill="#f5ecda" font-family="Georgia, serif" font-size="56" font-style="italic" font-weight="bold">Proved to x86-64 bytes.</text>
+  <rect x="345" y="284" width="388" height="5" fill="#c94d20"/>
+  <text x="68" y="340" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">W3C Core 2.0 Decoder, Validator, Metered Interpreter</text>
+  <text x="68" y="372" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">&amp; Single-Pass W^X JIT — Zero Axioms in Rattle + AnTT</text>
+  <rect x="68" y="440" width="1064" height="28" rx="3" fill="#1e1c17" stroke="#343027"/>
+  <rect x="68" y="440" width="{int(round(1064 * proved / total))}" height="28" rx="3" fill="#4ec982"/>
+  <rect x="{68 + int(round(1064 * proved / total))}" y="440" width="{int(round(1064 * ratchets / total))}" height="28" fill="#7393ef"/>
+  <text x="68" y="520" fill="#4ec982" font-family="ui-monospace, Menlo, monospace" font-size="26" font-weight="bold">{proved} / {total} BRICKS PROVED ({pct_proved}%)</text>
+  <text x="640" y="520" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="18" font-weight="bold">{stubs} STUBS + {ratchets} RATCHETS OPEN · 0 AXIOMS</text>
 </svg>
 """
 (SITE_DIR / "og-card.svg").write_text(og_svg, encoding="utf-8")
+
+# ---------------------------------------------------------------------------
+# Pure-Python Stdlib Anti-Aliased PNG Social Card (1200x630) & Touch Icon (180x180)
+# ---------------------------------------------------------------------------
+ATLAS_B85 = (
+    "c-rl~3w&coc_=<d4@<UeS$RSpYb$9fB-xE+ub)eZ73d=*5IMA$h87|x+!op-*a^3{+(M8-+k0>S4ajK=w@XN5E|1=(WaaSYwuzkZ"
+    "3^XgJTp(G%@`gZQA3p21Y)d--`M!CaIp;{WymsOQG{4<r&73peeBaFXee=yXFG3o>@!pGXzIEj7x4iq}1Mj`~kN(>q-F(N$pI?07"
+    "54*d2_jc{y8`;~_*){OCy%)c;lP31`cJA%z!=$~PJp=vtqKm%h?d^jXU7eks{d+qHBApTX=G}jGGi2)S?FUHRk<PCEy*>N;yVxtp"
+    "*4<C@bnor%>FJ~e^>=sESATxfAOF!E@pt~`JLvn)f!@6oU{B}%p6<P!eZBDhPu@QAt~g-W*&o>p|NDA+y6CUou1Mr<ckaFTk4N71"
+    "UyzpDx_aOb{j{@>qIvOw{at%6zUe>zR~qlxd+|HqT?A;_4>))A0a{4o{`~_H9`C|<Z*Lcm@5lJS{%#)chIn^Zq?gBgFy7rK;Pqm>"
+    "uSdY^gLqG*OTg>Lc-Me{H-Pb;UIFhajQ8&s@LtQ>pi{tm9mZ*u^7wCJythZd`z?$QbP0IB4e`Ft0RiuKFy7rK;9ZUJzHR~U^$_om"
+    "bP9OaV7#kez`GXX6hj_=1IGLJ3wUpY_&{ewz`G9P`}+jE7{+_M1-v1Q56Jeo9#|{VDcj>s81I(t@w*uBlkM?)5buo0_V`a2?~?8D"
+    "W{mg9_V|5__sjOU0peW|*&c7f_<q?Qe}M5`*&ZDjACT>FImGvO%Jz5##=B*Eyb9xevOO-r_<(GW%OKv}CEMeze-??{+=q!hvQZ9T"
+    "yk9oTK8W{3WTS*JzMnVBom3=l>+BPf(1nsf#gR)wM3IDE%1Ts__V;s1=<VsFqRZka<UIqlW?6hc3Vo!zo5#B`4wSQa561U*33$C2"
+    "@9q)skSGdJ!0Ts9WWRtnfbsr50S_dhw~y)-9)B&yJG%wE*I^tulf{1%<K0~X-fv;Nr&qxHZH)It1iatDI7k|cUybpBJ^>FTp|`)Y"
+    "Q^30h<6S)h-nAG9&B5Ytz<5uWfcHj>_x1{S*I~RrBH+a^KF}@Tfh6<}MEV6hl!Sq<P5}=kVPJocfQOPW&^;jFp(G5@2H<g&gaJx0"
+    "kE0|E&;ocIB!SjOw}5v8#yk53ytiO{f0uyw2N>_}74SMRPP+sizZ~Oz`vtsLV7$LizynF>>!e)*k6(iE&K?2pGK_ci3wTlzXq$Hl"
+    "pa(GC(<^}P!+2jr01acjzncMNlF-E^VE_dIdIl7PK1B|wf}|RwuaApCUst53hef+E+DU5_qx&&R^#zM|vnb_3jP_u3fA4-4?Zs#}"
+    "MFyitOIHs?0HggZO4|>k0~n<Y&Z1Xgw6B|E^;(Ql?qku{VRRtEvHDFG?c-Ph=lAW8^l+?x8>5~3Iaa@e(XLL8)zvK8&#`(vM)&t}"
+    "tggXmcQ?oCT8#E|a;)CKq5~YOH)52^B#T~$(Y|huRScv3T^y?+j1ELNR@bv=KgSA~y{|jc!?F5ZjCStlSp6PGsp-L@|A|HWIaY7R"
+    "=>A@g74ms^cQ?lh*}S`_lVkN379HSNA(MAgt;C|p<Jg;H6j{8xzl&pq9Ns+;;aI(jMf*8c$lpDY9*z~VH<&dnYI1i^S0_j90E_l>"
+    ")R4Eq7GY6jZE9*DYIo8=>Y*O$p&sgCt6^k;G#C+*G7Mv!G#kd#VL}o#GDMRNqbMSN`dlL<XB>$Vq7TvJNkZZV{g_-j{d9zQj2X8v"
+    "CxB}Am6Ak2BM0;!gesPuGfIC)NPB?<N)+f(lA7euL^v=16p?RONE@Y35)v$j{6!HFlu#5WZO}-^GHEOmlRV?-#^f0V`W&W^#{oM1"
+    ";ihj+QSugjCV3a)#~d2K8LdK|Q4UFjmH{CKP1I5jkm7G7d4NvP7-r-_q#}7dPjHPiuT%06wdSIhUZH<mXbLte5fQ(E4Un6>!ibU#"
+    "Z5sHW*J<HR<*N<=d4+&UUSj#>v{(+UqZEC074jy}ql62DihvM<#)HqeDYYct2=Y#ytxr+%CXqahn0!cx6&l5^1Syg{(!RPec`jO?"
+    ">9Oosc9gh`)C_w)O38b;Jv(ROtx?K3wA3OYLsiJrj4_Fj9-#;^Xgp8=ZENC<B#&g~D040_@*q-?Jf5e)2*nn+Kpx3Yk;H^PnWNlW"
+    "?w}9@WsonAks3*ek^t%4lz^6-sV4VU^3r1zAqI^Hn!8!Pv68pCx(RtakK2d>S|EF2WT!=wJi}Nt$uo?3Brki4#2+(G<s+nNJy-z3"
+    "ei4OdOpl3@Tt*T;<Iwa;m8ABPl{uplp&Mr?LJS%Y9rTSM-dLG)Y1YY{6h#{}&`YD4Nl6}+_0dhp%bX&E&#o`%ArdS!(IUtjj8c@M"
+    ")mrQj<hdz%^fL}kpXe}VDwAgz&zbdo!xA8b(0CXukS0UEF;&YjB`<YDQA8?|C-P(`@=3{@hOtgIVNTjC?JG+wwAewaEFrZ|U!dd#"
+    "Ry*vi$Drwx8<00)lJ}-{L<peST93a`JBFo>FFQI03v-G*iKCQeDSJL+baUAYt{+`5i7o@sSf%9AKMvVLXjJy%GgV|Sv0@@Ll+8?X"
+    "Xg1jsZ@BD%zF!Kg6-A^Xc_Po?GGH!MOZMpInzPxM$kD_sC2x%QDVMHW$s>88IRP5goK?vS(0(tt3SUx$;#5i*G#*;G=EOHP^1S8B"
+    "<XNCWyaWOy$%_>>CT}lo>n0<aUZrhBS&+8T_s>X}t*04NO23EDE-ytA)yVTu7=iLtBddT=8|{@DG+V!iZ*1ggx=9`@l#yqF25|$x"
+    "ajT_Bpgx7wg5*`OS{jX^kpiVCN)q#En>=G9Zx2cxhXyLD8hOyX9t1!UY6S9Fgfn>_g_FIpkw?;%$+JMiDq2#>^H6@<h&-@4eMWeY"
+    "+H$l(=^xkK`jLo@Jneq8IT<u^jjouHHu7S$Zm-pkMF1f;MTkL@Hm8m@C%&<hH&~fG3$%KuhkB@odZ>r$LHo5gzvrV*oOodhJG18<"
+    "fAg8?NwxIfddL6wZ_{HhzIuT^pN6Ryq_7m0rHnfWD}C)n$S_V^U&uyiWhvt?!iwq5zHkiVzQx`MXWzdm!?+C@$|t|_?$cKp5)4D2"
+    "#b7Qw0pDSIW~wlZrW@-!T{BINM%cG0!wec~DF5B*mfbF4Oo{p!Rp1vZR%9iH89`6Y&W3hJBaCdSVP5e;CT-fUe+d2-PPgn=WLVAq"
+    "by%nnRu{kaCpu03RM`G~OBIHJ^yE%gOy1rIS`8Y;C#3Cs_;LDN{2Hv7s7W4gcP(oa!xcUGl^6zwwdI|zmu5#JwARoiwTQ|KY>Q*S"
+    "NnqgM9KCgByEho6P%XHcnrC^ZE5_LfwRA~YQF*8hPG7v^2D-(Fa8HzEzdS^0W|)qOdU{tFCLk*h1hL8tR;_YeHZeiRH^QGGH8Tt|"
+    "I3h1DhH2cMit(G3fr2EMM=y|?8Aby=ZLGe?7$&hjE*>;110j`}Vu@93|0)bKf;D>d#l<iU+qBS4NkT#5YS>@7sw*>0vys@IG(Rs4"
+    "gRM2G{ra2V^Dj^QjB+*oaqkm92Seny-ucmgn+=hdJyQC6-lhKSbooag4mmshB_>F-@Oy$)*NW_il}sGh*B?Ilt%%xFkLy+<Tz@fL"
+    "KJn>rkU4N)`Jg`g?VE`naR796zxi+e<?vB}SU!TPzF+(hjo|s%?2rEPbQp$NGmXql9VPt77+1-(v$|1o!TXsdcbBs}VIsMPre282"
+    "m#|<gnGjbGLjIi6Q!grd3c{-y5=YQDa%b6iBeUoL*uuUGdjPKSRa$5G<1wWX-iQh`qA*N=+v&@EJiAndVUU>7G=96nCM!`5ibB(("
+    "FZbq+^7SvHk!KykfodgS{2qq^waxg(mI-lflz54%Eh)9jjpyesIy=K~rgc`n<BV&>JfH<2Z#y4@_!BXhe#UGBMh>5TWrbu7k;XnB"
+    "s?0D!Mt861vd>C$hB=$n2($N-$XVqu^4C&DNz#m&7OBN^%kr(732;5m@meu^wNZww;IT9#?K;G{5g`zd&LCI-YOhB~mvD$rHt`=5"
+    "q7llX5=Kpi(cX$F-=IL<bS$(Msmw49oIhN;z%?!UP1HTPpAE9U+|R0~4O_-8Nr1`78sp3`CWd5Bu4F>xynemw{T9K|j}otHddGSB"
+    "`+%vuyvK9pvDIw=5&L5K4i}buulNxajbMBs^h#Z(aGH^0neuA0$&tx0Zd7_9-teQsSuiFcKjdLt;N|j^vG?p*u2up@)FsGk;DTh&"
+    "l;iJl<o~4TsfF0im;)7T;49%zo;R0UU#S3))pUp}i#7gZRrZictWidx?2?+zQA@5+rAzWcy_6$pb#M$i1Y|#Bg&4-c04oW>i7Jp9"
+    "xVoT%#7cy|IJ+dRHZ_y%K4VJX+zjSU!jyHlH1tLa%tjhx<s_W|u^QIJka^wW(hzomM~bZwl9;r$+RLFz45R(}oydt{k$qG^9upqO"
+    "d1lK-`P?lNuT_ULW`ec*2*+2HXU`;U7{ybCQ>dC^dXGrunNMQ1vsFqhg$e-uVi?gZWEg)~Y#8aOk~WOsTUx)#N({rpb0MNKOuL0)"
+    "!d$4^I4rNj$HcWJ6(mO9Dm3mm7hr29iL2KXa*|mV$j_U){Ac)Um2pxTdz8eO6CiIpUeof&oW+ogi^>xW<B>LY{%9o|hP&5pm%fmS"
+    "3`0DR6o;9-3=0`hA$b|2f*>*Sj)GNU3YnTo;@WOX5@W8IDfP&8<$qA*R4)8-0Q3t!X|((ZsSKkDNs<gBRZM)9RA!j+kN(f~Jf$kb"
+    "sIHPT&N#;q4I)AtQ_WaLj46uta^*~>fu56wxsNr1IjG=%;_|0MigWbXO_i~b43k!WSQ(~SFp4ykgo+6m;i^Wj>O8B=FhrU<GKB5k"
+    "B_rH~novhY;pO8=M<$7DlR0M1FQ^LKG-bI5I?rRj2v-7F3&S9SMaw8D%LLNx92*22BZf^F#)8qjQ<6}SSe7{<NRCV<u4(xzu6#17"
+    "jIw2~FG8{s7PT-;qfkeZW}#xz3uL<t({89s8Z7}^af%5mT6&{xr7D>uu6}8=sC@wUQDj7PU9grgWgP%(Vwe;cQj=i<tfJf3$#xk="
+    "Gpajdanx|Yv^0xeu0tJ}Ok5K}p}5t0Sycdvc%ytfRsoAz7{(_W!K9g~7@x%$J3WSJt?ntooCSSGDvE{7LX}KbhQVLyb%pJC&-pe{"
+    "6$@;<DA~yYux5rSS^Y3f#pI{9%`m7_t2lRpN@F9d-(RYd$%<={b!bDT|6I`Q%}O4j;SWvrabQsk!}x{rGHGTiCcaFz%`kxt{GMrL"
+    "LMdY?^f@wFyQDGX@+n1Bq0-#&IOl#o**i#IYj4r{45tHN&0W%}m0=Lj-DR?UhDkWOXxrrXj9I<1Htm^AT(iOhkuRvT%g~h#E}A?u"
+    "<7V}ZJX5ZKMJ)^y5F;>!=9r;Qd>uX>t;#TN@nL0#ajCA8|5;(eZdH-0Vzo>X*Ps}{#Uz=7yxVbcj<^!5qJzQ0(f^DSU`-68bKRwS"
+    "db5g+8c@`hlVLhUuF4D(P&8xAW<#fxp?1o!m!f2nxXO9TfGHO_UR(#)Inbt)F77Dtu<CYTQ47O#h{2*lvqx#mM%8`iU>KrvX=s$$"
+    "Rfdu6i5|6xQ<7$s-&He7Toar=w>cr~<)~_6+C>L)+IckuSw-3b*1|A8!JI0?1k6U)R32}3Xwm?;n-DOL@cou4LF9zbGNMMEvlFYz"
+    "?{!iolXMES2rp>fbhHL}=iJVbgm^>~Sn90fwqubJ!}GLbe4P_N@|+(uvr-v5PAJ;ul&UR<9P`e1xNa+A#oQcXkXNk(@n5_t^cy+D"
+    "zML<i_^c8Zv(%O;&zr1)^R_Fea4mlOUEp`{#G$Z_K_frJrD3%Kz-A%00ml!yP+>&q*qGYTIq6bmy#@X}>ju{Oed#LOY#HFqR{xaA"
+    "uVc5n{&w!#(lVCuiW*#sYeut-x^0<SxVzkqLPA_ugCFj%FM==6ydlSme-o{WQiQeqL#P$L%Q`HqEh|9n8vOP5guD`e{H6Hu$q=V!"
+    "h^cTW{LFVDU4JR%wx|wtCanvo6vu&E=N1%uGn23mUBn~~1wB+@o^MrI(4}fFYbM?JeBLO8!7Ke!Zl&`&H3!Vg`ct~`$?(}(>==Wk"
+    "4;gE()vlE#r~n0kC8oB41^ACLKwN*LVSE7G?O1rwI^t+H<s~ib24!TTI6B=}!(Su8lmGW0|Lk=a`BaM>!^?HW&u5=*jwk}DR-7eM"
+    "tMRDD3A;;}I9xyK5~X)7YacS?)R;cZA$+a^K+$$X&HP7H{Gc6yQ4GC|eOm~rC5#C?C68w}SrPQ7)8(h58+~xY!+QDgp)JlDE15Lo"
+    "QJhpY>{Gjrf!E#n*~f1dv8$gbpZG|4t5~!bX&F~Ptd}0YzVbA?ITX0H{CTpgq4Cidu&|G9T=&goQV$h}Fr)QKu!e@*51_|;vR)H5"
+    "amG$_aJgO+PK%3e;H?L{VPP!!tN2cSg##LAKds`<|5Xk#)x@g@t6Q~RFBMd8zUs8tuXfPhr$1HKyY)~H^-vF|7tZW{^Lsw}Z_~*a"
+    "DQ<uBFHij9rBj(H`x^8YQAiuc^RTbvc?`{!7LL70LW|As{NfL1{i!mIzpe0!znw0h{HKUB`KhV~><tfZs9(-{pYeQb!&R65&HnHs"
+    "JIY6HeMb(NcqN}C`M%Yz{R6$~7Nm0yZCY-#I!(EA6kFB{+A!W`@b83X(qMm2=Q(-9y8rtc%2^-jteC@-F^pflePfq8`gaOD&YCW^"
+    "7-*TCb*o&kzf&Qx1DXl8S3Js2ic^jhZJ^OlRmpK1<;zWHb{g!PFm`f?3=@2~_@ETpImk`+#qKRz7koe8OyjlS_BOe*&RP3;%MQPd"
+    "%#FECzR91)nJ;qTZ1YYZrIWX5CfC*l-!HhkRk5^O+3Hr;Wwm)vnk$_%VhbJWKDw<KUh6`WY}#I12px9K6yLJod*xyqrDYm)wgRG3"
+    "co$zPv013WmFGR30|Vr;6qm8Hs>Evt*Ju~~+PHgEU|BNtN3}_|OpU54=GbRjnafUXwa1j(AKQ%@ir6C0TR1(pWs_t?Vq_jOb3ygW"
+    "gcTAsRi>|oF-7y~92*f6i&eA=`+v7P5VB~d_AQ$vO%kJ4N!o?>9kfbi=J?*qN^lm{gzV-AcWK6HoINC0fwSEni#t}Cnq4z_wysC="
+    "qW;~o`?|3DupcV3Vh7Y@Tit}?m9-kUY|FJF*Bi1Gc_Ht8`f=Fv_p(Py;y8kH?wv0G=p!7Ps}GmIh(BJQKPE)Q^{0pRlV6csea>g}"
+    "lV1)yG?T?7(cbc~e)92~Y(t(0@i1WAR2U`d7K?<~CK}kFE6!F~z~5wFkLqU2QD1+!^rf(sD00oeJ~6#0xlFdeZ+vF9{KF4R0{?c}"
+    "I9X}^QLEe^gloGV!!`c@LGYvprkuovh)+P|Re53GUug=}t?YxJ@p@w01pe8onaur}IB4hlDlGfw&&`RYn0_wbXa_&U>u^QV7^!YR"
+    "E>x?`Rl7D`V4Gf&7NP`vbBh&@;~Ut(mhERH?nCU=&z(asxeOWstczucDJiCJpnCm!IK^T`)Hw1+i?pRFR_mQNN`%3B`F?1?cKl(x"
+    "Wt$Tmbn(5=tF5-@m2&M}Bk#W1wy>{?#Sen1s`O)nRXU9(M|S`z<qPD7vxIWST@IVuJSPzAfQ}SCcaAP9<UIQ0>laikOm6H#>!`$+"
+    "6AouYvuJ6iU~))Kv-DQFrPuO&1RED(4VXU4+jy<Y81p>Fg3T7aDwbwO*^qBen7_tq7}|D4>d_@~?#J|#pRVX&8`A#daQVovvoh!H"
+    "+W5zEg>JLrf(?pF@|iLK%Xuf5wKv4|b`nu@Xm8tDCf8i$#{G4fHNM>6m1EF7tT*@q@)Kl;i;Net_4GRDnG2YnV7r2c?Ikfaw3mMy"
+    "v-Fw&Bk~Hiz}qcW#Ij?hjPhM=Vx)*|&z7Z@q7_V@8MZ3*|5+-tY(EwVd)u|nb9JVRz7V=p5F<CrpkkVnUE5K!o&$)yR#8Ueu^w?="
+    "^{gv;mhUeBM+54<plIF>CKFyE8yB)l3vi5^)iX}!?Ip2}V2^mE+e|*Jy%{VMb%fX$dt9hjY@)x`E4j=uZ{bGUp(;?BOZGi9i2Jj="
+    ">Iw=`igg>5q7Rk1Y?@RJ?2E=q2T~0Rn<XaJb7Q;xhnve<Ry`qPT#Uyi_-9kB7H2qTPcivk7o1qO^TVoSQh9F2n!~9RNy++<n?@f}"
+    "-mi(oA%~T3WaQ#;voaS4?PKjUS2^Z6rGnAqo)(vB++`UdO}zSYtin1fctaZa?hOqG>S4j^Pa<wbWp_`&zCR|*fctps23Re6q_WX%"
+    "r8P+U&8<{f`ypu1Q>_e|r)T)AhgYywGNpH)@doAKHOq|24?54zS&mj~f}5{wMt~es#D(r@SI^Rzv5vqJT=cW%4(Vl<_a_y`v=s1J"
+    ";K4S&CcP3%LgPvSKv;{43&_Rf7XL&z8tix(bEkxZALeCeHz^fq)NU?5T<m?&_y)HMg;iCKn(8jZw2O62#T*PD=k~i)##GFa##5EX"
+    "6do}tBnJlVq8%lVlFRuw&5R(oIBMtG+0Rv(W`gikgeZ)&2Qg|gREGn0DREw_9vxdV%|)eyl@S;HTtg*(D9Z+1k({>dkQ8N*?S8LB"
+    "Z<LrvIC1?n<&g6+Q8Oi_GJ|$wKPHOp5Un{Ph>{H<c~q!J7sm|qe6O;Pn4@~~+kYKaxPyXu`Sgh))`$y|@B&e`$iZw6I~Zoo^gznJ"
+    "Xb#_t*#oxAdTw@%f;$Y0Z=DVa{y1-#=Zcx9!Lf~ynrU7)Nk?L{VhurMy6mO+Evj)z9d#yD=g+$A+Q#{~Ai@=xQTjlo+KfBgV?os<"
+    "m6j+Q-zAA@1_3HuAB-}l5nbez;Q4hsKdhK$jO^nJjv=n>s6BWs-)-guvUyTkBXcK+lQPDchAB#o!qo><rfCKfE59fmurM}ct;!AP"
+    "n0tkBFDe^;$i#XD$55lgWO6&U%}z+a>WW1hHUohfhUukDV`2NPRrI}>r(k7eJv&cP@T*<CkFi)oULLG(jt;TYAM%?=%(coM*l+ge"
+    "O~R0Icstf5tqUqqd3F2iqT;}EWth6=f^M^C6;>!Xtc*p~K3p}8-C@fRIYY}uW_jH^DHvQ`XiBcb_aaYV3QDqF&IKSbW!~K<3V**C"
+    "*>}j%06)etD~C=BEOSdWR;J_ZP`3q1BczOZWXEp$o1lIdd+#=7J8s>PXER5vU8==xWgeCy`##fM+XT%ZdWbJYBm*xweJ{KY&C{Be"
+    "O`mGS;lGP0&I8n-ui=93Hl2ki%#onEyHd)ma_}Cj%=Sv7+eIlZQ%Z;9m9nA>GF!z#GV)%4>x?RwP<Wg(KzYS&<u)u9SJ`5JQ@)5W"
+    "W;yZYx2vPIXeGCpX$cQXqtoYH01{M;s+<IIIj^5VS-)6gr^FI~qGkJfTJ!{s*k~U6=+@*HaiXKF@06%#Nhac5{?30_+Wb7n=s@va"
+    "6&=jFY8fO&BnIQE{Y_<jl9e@Q6`=)DE35X-ZrS<`%KlnaEk0=KpoGGjbF!w_9pkx>?9eA<Wjg2bb<5FRL!2XrRWE`}Vf<m86mi|D"
+    "oY`sjL5w+O#D>+%nU@$W5oMn|!9y9^t)eO=*KHs4HOdc7{t7xqh7HQzU!V1iMX5DIGV8FN_2(q2%VuR(AKkiyXox|k=|zw!TBQ|V"
+    "?zB;9p3up!7FTP#a?-Eq&friIMF#+>Td^mbw|91@Bzop;BC>OE-B<orkD++D(q=E#p>*hG)}sz@w?q}jo4hhjdrob!VS!|Un{s7K"
+    "J)2~<R-7ZdOki^D>^H2^5w<gH*&-5ivP%(O@KfB86SdmjmxaxapwZ3`=2#>s$xf*)!FJ}4o3oisCfB<;*nlPLvSaqbM0MD#%t5=&"
+    "BH6B)SGy)m*hX2;rl(6Wd0d~xOSeNxZKrJ3oNdO=(vVgoVS=dRoF-HdDRTg~ryMdn>%6UZQ7!|Kc9PY&M~m_qb7XAx2aJa%xB{FP"
+    "S&LO>a(O2zD$}vbsKs*N*|6e>Gfe^02r!QUBU=6_jJ07qI$|_sTMy<u9md*_F@gPvm>iP#YWTsit{N=+g!g*f(jyS7s47-ZgJm=x"
+    "V+|3P-zoZA-2RCJyeNNHwoZb#2}I)T<3?c^*yr-i(JgleNv(02VVQpzxB4oHD__7iTjvOfV}<7w46I#{ts%2KwnxldHwfR!`RG_@"
+    "qW272r!vls<_NdP*23p}+|t!gNma5)_)52krQkJIUu&Ibe^_1i<rSq1zaPmvXUh}H`6EA3PhPZJhH|bm#->_$=kUMJx_?zyU0)@$"
+    "3b5fC^fkszi@dZ5pEZgqa%^1?k+GUPx_QLkccr`B_+IGj53$N*X5e!dX;<f=GMQy|(^;7Z>~}ID!k;*!@3U+UZH)1ZvP@`%q0(rM"
+    "$74e3Tym{Zz&z*HvBD_J==XC}v$onadw=2a-zO?loI<i9*Gy<^hU2XFhMBLid`IZ)4?=_RQ=`RIN$pZH`Ju{2>A!@mDy3w#?4M!n"
+    "{E&4>#n02{+djqcL3nk?F1ODyWX)OB7;EbheiDtzyTEO2<}sfmd}0Zle)kZ$xMLI<V?9)1J;DmZ;2~l^AJt;v>|;U<f9^3=4{ZZ;"
+    "u~fjEqV`A-D`uzN#PvX4=rfo7AWmCX!DytPfA5R~w1$UN|Doc`c#Rl}m<B!&jLAPY6`M;pv%Ll;lF!Om-GfcsIfDnDuOUfqM6N&c"
+    "76F_OK|TOC2mH*rx`VQM;i7B!RJU!Bw8gprAb$sE;E3rtR0`!$R8upi#4$c~3t!+@;RQ@Lt(<uqr=&sFgn8iWsS2YNfg(T8#<Zxe"
+    "5L2-{@B?eUuJ{aLY3j=!k=JC%X5mf|!q2TKT4rbc`KR$^!^7nxeAx$g8yV%lH)VxiNpX7xx8k+z>mP*V$Vmz6T#7qmBg%cBapJ?4"
+    "*{Ro<-b;R5Pmxh`sd_#zlDn0qY2LeGrHs;fy8m{%{B32Gi*~~k`pJKi>t^0NUHXTL>w<34&21Er#XL2qdg%Mubos}Rzul7bpkDrV"
+    "<vR)8e=%*Guy569ujJ=B_g?ztr^A(8=A2v4rOY5oIfqukkvo)CKE}zf@Rc&&M@|frU!CCH!cxD)3wFunOEsiwzu&E8XBVvg5{Bl@"
+    "ud>qaKOud$^^;vT3^m*emE*Qw_IbDn@0TmYHs2&WqAY}}AKtZ5@NK@2qKS`^T3)0VK);AWcJocLY37k@tXJk{A-MTI3VxdL`OnAw"
+    "#J^m@Rl`0C6!Zl;PAo?26}ElN%Do3)uUExRgsUIc%Rl;XxLy(UP!IL+5(p!-yB(P%q+^o2Zx*Li4@@7&5i@Z=IQzv4Id0+e)~@?b"
+    "-o=KE<)^FI=9U3>Blt30MgHP({M$NNDO)RBW53bJ9x_(WTs3siu~ue|ka+UK(m&^)1h44hhl*?#yZBMvdB$~9`GGuoO|L9Ih~JeD"
+    "el%C8fl@aZguWI2;)sRPoRtiuu}$R8ZANLXswYHUoZCVpI<4(=G?gTNxOed}N+ZDV6~n~ubb}-wB2740%?**%I3vfMOKwgn$<umi"
+    "p5re<8&Qf**2E4|+PFyEYm~rg@?%1@B5}bof+k?J4p`!makwohzAl`ch0S5}oSZ%LHBg!uW-O$<s6wd@H8{P)lzLZ)Z}G=O!?6Y>"
+    "!4K`_`Uo&DNb4oT<ks2Glh&{1i1+YuAp5^!h0rQmAf#c1W8Fa6_pP&E;1>q5TZ8UAF<NA)kedriYDl}U{0W+ezVc0fvvm@qt%kue"
+    "6|Vr?TE9bE-cx`rOtegRiDkn}ECe$mrNvA2uMzP96jOZp^w&*nVQxnvKuHYDq{3d5pYs<5dqGVx25T%opbxkH_yLkSc8E{ldkUQG"
+    "-D{juO1qzaH%ijS4lT0>mFHES3b|<r(1xE5?J3?{jv%F(W0~|MMjQ2mEK}(Sv}WtqXhBW$uvLbZ2`{m1`jQob8IjV`k3MFE#RpJK"
+    ">5&KYq{R0A)iDKu!=!aQHteS@)cDa8Q4*A+@>%vL{wUcu-?~IR>me=2bnG6O`wvbL#tB9CaqJ;-;exjqa!sE@ANerNcV&^KwlWVg"
+    "<pB38NhHb0I8aKzb?cKDrTpi`OnmeFB$cH0i6SpE$N$ooq7a%9DWwCo)EMC(4ANo@itU2LmU6FxKq?X&4vsg^fFd{+A+2(fKur2a"
+    "C~vmT&^jh0hKfha0zUX*QBayEnJ{hZ0Ijgszj^^WFUVJ9sjaN`v=hX?NY120Oai6w?Z_lXDXthxmbnlnhDah><YnggU;0uOGQueh"
+    "flTlZQnVPuf-R*~K_E7o3OCKP1J`J8TXeSREHoVj8eBbiFoXIefJ|&}Q~lt<kFH~Gc(hN<V&{peLUm-qEmK5$=fN~m3ZHdMVwB>_"
+    "G8H+c?Gsc%7I~RD{+GU#g>-Q4#V7wDOVi30Y$>G*0>SZrCk+cRG#1=Nr<_957U`$0a%Vy|Nh-)GPFrF_!=rT)^YK(pX>61-1+2V4"
+    "O4(-^rMR+~ptNb8DvlyAGspiHiCKuyNSspqAUA2pmQt!95I9;Ou9Z|6d$?()d)-p^4h+jS6>J?~W`bS!o+P|EEp2*I?Ms4_=`hLN"
+    "jueSD#i*lA-G#s$e8Mi&=6~r+SxASKQv9G*ZPO{<%P0u=3X6pN@Co9A_BqM>(`DJ84l_BOM9q0tST?DnKh1`T)&(N;7FA9$RZ!|*"
+    "IDxg^p~xvlrJM>%$>EN1_yo($@xSz?EM&w=DSiOd8y0LSr3wP>GOeQ2D%w1a1+<a0w6KxRD{|dCNxbVJN;hp%oKOxqY@|5YPFCG}"
+    "d6A_GO5H`u1NpF)o#eXLrB7m%N($4xlG2fU1U|ts=}Y`eU&=ys3#IG>pq}Yofh`q96#+0vVpI)ZUi@hOA!hfM!ou$T58j{BPt(U9"
+    "1O=3(vVIWE*2}GSZzI~nW`7zeKS29_Or^QAY$F#{0*PaXm_{PmW0}+>MoH?+EE8?UIYb_e-Xbp(U(&xtQ3z&KDCHjjlB_=!*!tI#"
+    "0s+*Bw4s6&zV<;jNI8&~V;MXd18t;9Fn@4XkS%O}+&PxH6|$=~(n)9qNTs=tGkcKgZeRWfOirn(^ZnLIjFR(pZX=Q41R~$KjFe)T"
+    "_>%rDib61>LMi_M(wL1Tu+<Ko5(vCt?%0|S0_)h`{MD{c%zEZ){W2DQX;bQ}d3na2<fTpN3l{3j3hJRA>Y;kL;iWPo)R5<g9^axL"
+    "iIC>8YHE&}P2b$mmyEYNXK38FDqLPLkTx7gIJO#<Pj%GfHi_oShisb3aJT7Qn`&eUkRj13HnlaB525Q*%N_ZcG0eTSHU}U6UOjlo"
+    "InfW!#3my|ywpAptSu8wj}X_%kU)c)#|ICVsWoj0)V#j85{e^oE%lMg&0{80lRW>V=|Id?HVXwnj>N%(>0cbgt8~L1Xa=N{#G{9`"
+    "s&z+yU*NO>P4_Y-yX7by&`?W1sx)&I*L<$REJ5?MSmCHuCRwvIMtV%TM(Mvwb!Y+<NbucmQzS12#{LzjJ68SO?!=zbI+z(FEi*(r"
+    "8H$a=m^hv!W;0h|x^x8}x~niUz7^A=v{^H&0E;R?*)XF7JWpqaXwy7)2o_D;SsF%^(MKyXO_THT$09ItiO^xj=d2#*^bl0Qo}+u7"
+    "B%3yKe3F=MU>I-VK(mv|2(7ke7^AY$(W_4mT{fE}yfBFz!lWFA*ibp8|G0nI(o_f#y~@^Rb{8+e4J`q7ghG+|W0`*z#*xBf44Hy6"
+    "=<4;AA1Fr>$1<?tseOVx;-4q+Q8G9VElpzoyg)W>=F90f(yNQ3T#%9}@S9|Y8VaN+T-N_rzws;j7~zEp<U}(I$20v$(PNHfr9=eS"
+    "`s2rQ^R{MgfYU_)4dct#V@(!d(uesWxEEN!@vQj@q+yNdA<rruC&$JtPH4fj1+r-~gM&+YhS62RyzsF}T5V^Xpjo(6dDLShH9f=&"
+    "6UZ@`sU*WjNVDnY<|Q(K%+YLVW^aBC)evm!SPO%<5L~p(6$Cy&;Y6mH&ebF6{iTBMjZ#VYJ#;;JmdP<nxty^xHzHPTW?zXA>F8w+"
+    "DwdEBQ$3ggzm4!>x6Fadi5JF^<9?J!iSR`;X-0r*Gb6y(IqX@~W<G!I(iQGQ?!CVprZqVQA21gpcMLaz<A$A=cJALCERys$!lbcy"
+    "GqL%lxy!wBGXo3=>?9-F8q!%j%N^8hlsOB~?Imdz>64@cWg@&VfgJ1J?;#8u(agg0{Ra<Z)*cv_0GaPuZDyKy;gV3s=dZG+VXy&Z"
+    "=BdTbeD&ae4>A8RxzqRo@#RY>I>(wP$w;@k40q)2%F--$-#~wpPZA=1zrtbMz&C&m&Y{?HS23lgX+admk;7k<t%-0?vu5Vo3H{RQ"
+    "K!E7wu{N_FB74?ob`36YZ=YmMV>a_iYd_t*5`rJDTc}9=Ms`efRSVrTH8{DMG~*Sy(tj+PIs27^2aPBR7-NoR=7kC5m_KixV<Ve+"
+    "%GSR!fJH|$2j^k$FU2@Efd&<?Ng>VB)yy-YkNE5`2_AhdpHxYtqNL^DWO0E-s#!o_KgXa|lID>`)<H6Nu#jeu(uP&iu%bvaZ)S}b"
+    "rZzK4j1l3nX3dNM6=`MwD>QTF<HUvgK=PwR%M6Q}6iPcTCgfSBmU(hPQKJg=WIO#}O7&iIyM2{1E@)0_38Y6WH}mBv@1{$cDQzDV"
+    "(>9}>aGjJ&TQoB-%+kzMIUzPM-P1fLebveg0t4u5W>@~$XACe}-TIMx^>JB~qHpHjX8{M@#{LrRH&aJgj~ZNqZ5(1s-!&UT%ah{z"
+    "c<#x{&D?DKGiXHVA?AHEELxy8O(yDFk$tm}W?q=3nQ0d#o!F@_gGX1a4B;g*fN^ItYj@8+9ZA3~BX{f6f{`_O=gHf#gj>ZK5G>Q3"
+    "rO_goM?>_*7c35KuCgidO<=%iA1d8LDmOD9V<}!{Fu?`^UC(-aj5N<n6HG`mE6m!=Eei}A?a(RuuP9ySREOao4$#@mRe~1cd47e$"
+    "$XKP}(=T_(9(nLr&L8@|*>Bc;T=h^7_3)w(&Bg?AAO3&Dm1W0DdJcb`xN`LOZO20K;n+AGRE;M1X#s<DC^a(FF&3L>O+s2LoPj-_"
+    "fWJ7r`Z@8=6KWO(4I>F@@I9Ch6Qudk`$K^zAHhL&+s7{@El*~`4TW=}@taSET5-=Kb8QSJGf^yIzBP$y^nYq5JJHH5g>RFFIWj#*"
+    "f|Cdqzh@=1CgYLzdvtU=4$`s6;Am{Lh1$gN_x^-fOBfl(5}s2^`0hzr!oLo_V@4}1DJ6^yvl0T7hQa^FC~aShkdfhzF&K=-smX4m"
+    "A%Z2`r<Cx(k7Nn=#Scz;=YOHn5Md>_^<@&vq!5f(UnPm5j`8*hINbu5A%$cK#u96X>tbdJBcGXQ<>x28|L$*3G|oH-?GS;qLAGt2"
+    "meBU`L}YL+HaY@h(R1}7NyC?ytTg=98Y|&I+ALx4R!Kwri|b=8h7p!D{M8ySVQ{Epxc!-U6iXoSQP~bRowU_bHXI-7NXEK#vjoyC"
+    "OBkHbk9JU4W-VpIl7?vD$wNr#KxZl{d1*K`Y%L)+*75PgP%M(KSVG54W_TnL95+h<j})b9+?)G>l!u1t?-O_Kdt4scrjXZV2`xvx"
+    "`KL%MlEM;D9-ss+53Q4lXofUTVF@4)^!vKTc_|0ieI>l%#>0<dz|*o|1#Zf?X~aPGnIPFR>|9)-V!8mExueZ+Tt<Vj;48r~K?&nx"
+    "J!T|{&zR5N4(Hw^jKow2O=vKTMaV|8tkVBO6h=AJ05AY(rp!u-Ln*RYfd_FtSpLK=){EzEc9=qgSlKzkPgiL8(gATuYle>lnsz=R"
+    "Ag;d2@}t%RhOw(BkMupl){PDFgRb1-9*8UcDs-vXAKW5#U1#}}PLOY|_VMHKJp5Q6x6Zbuh`%oJH*f#TPrec-bT*0!*2+hAzHs3;"
+    "9xmezSV3{7gw89b`5!_r6GwJ5ih18OOVCD8je5*up4r)0knmY1j_(qD5Epmdh(i`YfP7!<(%uFFl;C$u;JE=%SDugMOP|_RP2v^@"
+    "W#u>*BzQsx-;Cc}Mv<pDzXuas`eX_dvI~Ap7%31;xV%U(p@~)jCS>{XWC3v=S5~<PJH?Cj3+8hq>_*7&Q<s{=33O&clz*`(Bwr+y"
+    "U`YZoZ-mHj5%d4m83#<3S}@sx@eZF3PSe`*e6jPaG-!z!FV-V&D0APPKk<RxWDn1Sv)=?+zJQ-xCC)1L8pW&5`bTJFt_j=aDZ%si"
+    "VHXfLa@Z%Z^B0eTDqcA=V+_-*>$Kxo1!_mB**}hb6v?fDR8p%7WGrpmeks(0OPqFy*Y}38<D30fXxD1PD~{=l^HcP^>YZ46QRo2X"
+    "kPPtSd|l$quM}4fL9Q*lLP=!#WilOnEr?&ROTH-BW|(u`QLbJ%$iyxmck_ojTgaSI&Wwc?Y&O1oRt}h7U!vT63Obn~5<}ae6uAQR"
+    "XojDH2-ku=MEFJ0F#nt@cD@><VUUg@+VC1P8p*9d#X`a`<uUkTfpa5N(LTW+FFRcR=I-$a(cU+U{VmcmBy?aHX!-29&}Kekjy59I"
+    "aA}yPp>G-~FZe)CQj|C@9v6)OV+6$kn^Y^5kW&umzv$p<$0LptMfrPA=UG{Ko5BQPr+H!B-l88F+D-mw<{D5FQWEE9hBg^GGb;2I"
+    "aj!=^(&jTJ*=E-4svqSfXbeNcQ<CTLv~%bwT0l^mxsjy_Aspc~h7}Cp;XgzMq0A8@>VvPe=iyHI8UytEsLvDpka3?-jtK)U(jKM>"
+    "r<gvZ2~-^nVZx<gV`G+|@+@ByFxCiu@k(aEgG9_=0<se%G*OZv;auo|6Z~F7R_vpgV7uk-g%+5*bu`Gl{O&0)SFm(s@d;Nt0<A{P"
+    "wBH57gqAId4rkn|U4`=0#37VHVR&cx8P^T)#)}8Iu0<|cAY6}wz}_g1Uw!%E(kFMbe>wT-5XTD+NA-$xh2uta0C?R?yTvBx8fgM$"
+    ">m()+c5!5sip3O50M%<r$n%6&yn%6%3R8h4WaxjI;70o+&g~Czdmc@Yr-|-L(D@PPQWu&D<NS*?>zGAJ;Kz~b+}1Y}s%NPL!&<CS"
+    "+m-guQ^@g~Vw%MTrDg&jfaHoo@j4Qe`}m--&4lV%YEIZa`&54#^vC(UpAGP?paIUyPKV+2WBU3{pdBW-4p<hJQ&ieoId<7#q}jmU"
+    "c#$Q<u{VaxN+>(Ti(tbnU;<T2KRqK=6y5tIy8@jZ+J4P$8tfq1ZXl3phvBUyFxK{pOI*!_?Eqy7yQ)8CxZIYNgbE|E=OMvSY|wr("
+    "^$Q)c+%63Whh0`4qPwFN0S!;?;3Ju)LgzU;m~a`ciktYo-EfupiQ9LtHqg_PrMRaJkpCnm#6eTggv;T21Ddc0J)CLdd~^sj8U-fk"
+    "X>K_*ii7sjyh<C5@^xr=q>Z5zyJ+N;ro#x20`);=D5V9gJ}4I4wTMTa>Muy}Zh8^@^A}zSq1Z5iUrG_<R}jgB-3dY3T0Zbs>Qu>R"
+    "X(Lhj4YgxJdC6PGgzQ*43kfUbmK97GTs8(FVLqoni3zVVR@*TlW?YX67a4Ob0gP2h2!lDhm4saiey|$Ts~{^=lxfFcz!~KUYa(He"
+    "B@~TOmT+&0C9IAtvV?o|F_zF+J`WSd2A5d^$vw^z8jKuEXfs#>RUItBBNAG80`17hc29#`qaTYBKHyFgJ_H>GQ{ks)gUox7gO-@@"
+    "2Sz9XXg!@Oj9i(ZdESEFjS@4_n`xvOItqvYTY*aqbSRE;z+sjEQPIoM>p*`rh#P?X;$V5tq4Fnpv3r5>?OzhUd#XVAs=p;j7;~jT"
+    "u>zWU851a_rz{El3z@})!GVgMQey8`?Fqkh{86;?N1+;jtXTO&4qsB@M_Ozj`={r-HUOXFw~K0!m-C=S9ib*d1g0lheb59nz*)i~"
+    "|Dq(W?uhc+ph7(183fvyV0R5JP<4U6gNO_IW=Lq{FmND%vzajRg#_1bp1*#Je&WL+?k_Be0YwtLVP8GtngT<ec!tf1CAYX5g<5c5"
+    "L{H~lxU&drHzzIy@6Q`g3VTnu<teb=CyYnDc!xQ^Wf!goLYp6Mw(;COUH;PU`A>slrby>AMM3i_mt8hZb|nNr_Vep(W)^1OcQhfx"
+    "6QsK|f#Q**#1}iS0C|xvf_<Dnz`wqW^Dn}Wi`atE+=R+;9Z(NZ11U-Qd=dXs&Kbo-l3i!B^gc>uzJM(n#>pzpSn{H2*=!_nFi&lk"
+    "0KZFqMqgq+#yGzRyvTfsjpF_m;l|c#zBS`{8Qw0S1N2lg`Z8iAl37MCz(ga?M2@VH#45U-lU`%I-3X_a$zYMPcB2v1j45h3Wfy2g"
+    "H5tWbN@i{@mpPT6p|v%*Xj}<L;Gju6L9=HkGTBuiy3hb~oNhW~9Ap=d&Qnp1qEi+fv@o5Q+P(Sx7`u2YN;2gzH6162O9!(Qwv!kO"
+    "ZhkT5B%5uE8yP0rS-w=nB`)Cdo7etMa<J^n7JjW89mF9lO<!xm=1-TyZP4?8Ll%l}2K7t3=mw}H&t~^6JbwXu!9imjd%-5`1s9k*"
+    "tAnDOfl)=;h@j(~rZQUm#uB5yO<eJq;#UJ|I-h;?i5Zlanm+Z4?R0UzAVnsy=4Qs?2=6>E=lsyj$@OtV!7c7@%yA1U#eIu|ynb3Z"
+    "v4W92;x@oEpFeICx3Hy+N;liSz(T{ff&};^v|F5XpXTH4j#V-GV`OVOU%8mzYav>S!o1^co8uENvE?eDGe@nU8zpG&flu%{39j2f"
+    "|8fSukf;=|AxFaQgb(t|46<AU#+J^<={Ns6>A-$3HQ~ah^BUJ@rnp(UMBMj<h+qGjcIz7Ey5=PM_+B}U7twjMUkqJ3OD)!a48yH^"
+    "C~J+SU(2KL<%fN2XW=qQpz_T;_8N9gw9bXd^~kaCF4RObXW<6k9-7WsIK{nnZG1kVL9AcO$VsG8K2f<Ste6N_3-dxJhPikwh^fpd"
+    "@8G#?Hi?-jadL*HFAC1#Z`wG5upWy`;q$l1w@n=WkXRA;JR>BT^Xs6%C%-J-*l2JI`USa~=p@8qB3WfIIfHAf+!n5a-Qw!(^s1<i"
+    "Fjv~69Kl__|1BuYBK=fN32t#G=pgSb+{z`PHNtplhpM{Jzk4e<UZUi`So@cqp4tNO2ngdU`yw!|>Y-}T4jqr6i{TkK_Fx~?+nI?L"
+    "+BM|IVC|Crfpyx1#(Td;pL)KVKJx`HERj3vFN^P4UIu6T!GnED3}@f2{X^_u0<}I9=+#Z^(Atn!<zYo}4wvHmQ}{YGfdlw#L8(nc"
+    "U+crmlM~P4PpE*zPnbV~j#9Lpx>WLIcus8^oyh+)ycc2ag&sCrz6V7P?{$C88XH_Oqb5YY5Wb>}ZhPAE59E*UkmU~N3lUtwM+R{o"
+    "Y&uS#jmt4ORcD+&wdoLj;+o-6mspJ*LmNYVZa0h=%s-7!G+Oy{_BiuO(^mWai>~AQP(t`5<Wpz7v50L-_0c78hSW}kTW9Y<pA`81"
+    "3m3hEwiJ%ca`!^(<Z-oAe(~khcFIj^;1$8=2u%sWb?vkrU583La>HXDowRxGs%=3VERLEN4r`}v0%GAui!kVXIfO5FhD$tn333eU"
+    "B=zWdu*&w)^Uzxedo`NyPWaSg=Tm9Q54mVPz%xv;kDXt}T$In<kDS;Mj`ik1FU3(u<saHdaWIB}O8SIyAKFLDO`wm(H~lT-6F;@8"
+    "f9Ili;Yw$8S>~VG8DDE^ow+MQpdj*;I&U#WdA6|-r$%vbseK+!5TZjaytE#B(lY&!)=U&sZaxWD-lQjY01<W~B3m(G44+4V8^a!2"
+    "1N3(Z)4z((@59@3D6dk!(UbT)Nm!>&QTzOk)X9O_uQ7)ZjAlA-#G`k-luR68WT(t0OJQ%@N>|+|a*=BQ!Vbtz8E$UR<J?XDo*RqM"
+    "1Nxx98*@|1$d74MkBKKs!ME&7maF{qjtq&@$c_BTXjh-8G5E96TbXzJA%Ux2`4j8k@<jgOPv=|Zxg$FE^Qb+j<i^)8dKcx2qreHw"
+    "QDr0(lttN-rsRgfvqhh=wKM3mk*%$ghv{sSPsUIft37eO41aF;<&N-4Q9MZpj@fH|TJmn+hC~}f<5wEDZ}!xN$lwyuR?f)Gqm48H"
+    ">ouR=5gls`yY(^p+=H4e`y_q-37BO@ZVB}sE@UWya2O8(?-;}2;xvZAcWMlSdy}$IZYO*cTWk>P6K9`0cIHM{k1^S3Bt6Dl3w@TC"
+    "2lb?<_?<+CK2!gmrq5Ubp1}op!jYuao;%SxlSHSz$pSuC@i`rWXKEOpS5Ct7k_CAF+A2K5hw%w>jYhZ)pN+yPx2-^}izrMjfc2R9"
+    "$zIy)=}9lFQy8ZIsCuV*o;_I#d&|FMxfq1)hm3LJE?klcCn8UtM>!De!%_Lf6!zADTPQNjAM1F&&~-9Yu};_&%;jiYy1#n*b}U$r"
+    "c@)=tav#{VNgtX(?75HixsSoK3}4=r0qZWg2P|!h744mqB>Uvf*s-_cXo6yrd+eO206saF*3Wn0?F9zza(jIqPgrfDc*0JQ2>H=f"
+    "mr)gy$DZ+$=@WPD1R^++^6>H0c9hF@g9|LuE&S7fd7>o$*!i^WM$m3)I9%EZbppe>+_(#7(W!)vf(4ry_kmwxrfCh%3<<(sktLWS"
+    "X)45L;O-u{n#XPAU>u~Q|3AAU1D@al{BNd1&h|MtnXzNWztXxmIN7i|xDuQ2u8*w6$K1saJ)9WT%Kw^3Q`z}>OplP<Qaj*0-wf-X"
+    "XEwaivi3TOX!$Xcn}A{7;8Mpj%<8}ZPh<3sppzi6&gOF9z`$af3QBCT4P<S+!3g_k#@r4Z#n(jPWT#x9G=@p~XaJ7FT!D+=8p|A?"
+    "s2meLzZ{G9Sdu@%Uj-GB!dtpfU+uvWae5KO44eq;#?8zE_v9Gknz3_N-Q)FVZq$$g^n?r|U_A8)FQ0^KD+wNZ3oQkMU=7c8ZD0pS"
+    "qeUG@f5G7wehm<trdFTZ4j+PJp?nK*$_`DFtx5b1RDb9>at;0K`iq-ryZj@q9_>@)isLY@IdTED&|FKtIq{pPZ)<Q4I>Ck7pb6c3"
+    "?btXYY*>X&geT|{cJV3u&C*9^%<oxV28Y4iYA?*D+OwE7hNTCQADWP5@R(`E$tQlZboNbf$;^vz-0M5k`Ym&np16;7+{b0a`OQm~"
+    "Gk3W3-N6uju;Z>B)L<{da9Jrz;6yoXwQZ5Wv232T!U}=2&9w3>76~2@2H(`Cp+Q{mT(Igt^0jUcy6t#`TyhbdB@fp<;#t56sykwj"
+    "QZt!$ynFrw9a)RD0edU8(3>uTgY$f_JNw}f3Bde=mZ93uvrMkOC>?>z=xTMLQ##sUN!s)T@hl!E+7E*hWF&kX)^Y=NaFboIMoS<M"
+    "Yve&QJ_TYA4n(pS)&hVg_b!oFok{zu+iIO5^3RTv#%Es+M+nmH@$k=yyZp)}+D~>QwKdlY2|SaC(AKPtOgGyOmZe3*ttNQyHgv&o"
+    "_O>71OhXy9nxj{ojN<8qq~Kk^BLK;j)VhIl^xR9XWju_IytP(m{u_!Bn&T1TS@JEC*id3vTf1O|G)#keO2PXt{&zy&c&x@gz7enK"
+    "p!&8wHALV*L2`c+Y+EqGF2D?qwre^?o~UuKK}m=Wr=p%^&kFkirc-P<K1#W4o&Jc8d5rSMYcxrxKThC8KCEdtUJ%cZ$AkMJ1z*88"
+    "wY4VYp}`Lv4!H|nD&NVDF?YeW#(zKxyfSL#Gni<wiZ|?=vZvIjsdYL=groh)2@sn}Oj)p{oTycw`DgDTjmzgmv8v#*3cLkk@GfIa"
+    "J5HXajN3Lw{QB2xtFwZ4nbuHz*!%&WI%^92sIkr#*qMqRsF%t=YM$;7;zA-&j?IoAEmP#pXRQ<MgEh9MciFQ>-~>_c$|DgxhSQ7N"
+    "$G^NpU$spUI1tjitevdUEdw{(&TaC;sLihOuld&T+){t(${*t4pZ?{w@8AiV{!`>Tcnl@}s7W^0NrAwDsGjmD{c#`tvG^?gaUh-a"
+    "EL=x_MDp~9zs9vGdug8tCuX`=Xyd{0pS~q3PVfU$;1#)|RNF+HW|Z$C?c*b$q}SLFmO@`acOrjm0kcCJV}_%(yF;664XV%Ja9DSt"
+    "VHr<Yg|+i|OsTs-2Vrp5r@KI=Yg4svI5C8$*5Virj(#OK0v_k;LwG9^970NNtFaUIp^s=2aq`rtff|-vt9VYU^M`lIRUmNuDS2Cs"
+    "t{49T)mHIg+U2g&{<~!|9U|%GDblb&dzOwgrEYefxx8wU^CXFf;k4es=a%1(N8b8={_p>S=f=8?eJgnQDk=JEvx0n!uH$6S6df>+"
+    "z=dD1zOn(>Do+tgB*y8$ITi6QXtn8D+WJ2xgJUDZB)e~hUB!&cq~ZFmEjNIh?Lp5_Mu$ZadkSna8QfnuV2m9_W3SdZ7wxBDKY}U*"
+    "g8=j*93+1o#V$axbHjM^0dSJ+#3}|@JkhXPBbh&@^nB@U6pcTl7S(H>?H?uQ{;v>u{Z)@pJpZC2M1237s>cg|Rs$sHCqVBF(wsgZ"
+    "=n%BY4F7>C@Cv_iZ``S9&jHth&Dk-`jaLZ>e;ntp;2Zq7_W3Qa6WfQ_k2EX_kSW`7)vXe-Xl19{ZY!->4JakE!7%E#*VaQl)I&Yg"
+    "Lp{_(J=8-z)I&YgLp|(L(9Vz{RQ+ve!;EKCguG`~hUcokeQv86iMV`(9VFz$EV22kswWV7HiVqo{1rc~y+Y8<FC24vnqKwQhWR!x"
+    "+k~9lfYxej$YUGSmruTOY)bc=*{aQI1kF!Ys%LjVZrdQ6v+zRo>?<2UuC~xbWsd6E3mY(9)d_H=k)u_!+Y8mQo3e(5IYz5zw->rO"
+    "Ygm|LqIz~)p&orx*03<gT-EG&8$#uFukK>6{*h0?`BbgwRA!EKYn5G~Kz_F7Dy+;L))%ctRdNzFu!hPUWh)0<XH*s8Yz?eop)6UA"
+    "A8i0MqXyQnw8qiOn$AJAuNKy@FvkXvlU1^8v^>pI1p$@mY=s7EVhxo!)~g_9ha9VkH7qO?s;nsO<fJz0JeAO183QZiLgg0NcrrRr"
+    "xt$Ug$SQIQ<c((xm8P1h#?BVVRWejCq>PFvSeVXIQ5RH`El0>!YA25su&PH}tM>?1nPa^gJ6rVVb=AAh>dX<Us6%afG*u&OSeRq9"
+    "q7JoHRIRLGA^af+$xl1F1y8N4VPTF_j>`X*qg(LR%o-|lJnKkHI=Y2G&8(p^N5M`<IhwWO*IqMgSiTL}Ne-p#+AdKuYpC=|$bQ*y"
+    "F+1c`&8%T*lTn+dTajvh#mRItn?lx{eMFnY)Ndo*vjx^rnPbjYnMWl-qN4m;U=6iVR&14-G`S>X?-6QQ9MW!YZlT<Pi?h}yXxjp7"
+    "SeV1sZ72jK?ex{M1jT2sJD;L0VirzN?Dd%%AZvEEyFjV-pcTa}v4+YV6BZphr!d2c-CmE@0y$x0yX%y41T3aU{aa!Ul{r={C5@`|"
+    "+bplz7QO|nhQDm4s1jj%G`1zyurP<(Ol2nli7l~)${dK9sM>->HYTiXT@!2AGg#T7O=(=s*cxl7L>{%lvX<l9B5SD3anw$~rEdIN"
+    "WDS)$R_twNwr5CXx*C`7D^#v4Iy7og73Gl1bTc(V)>I2j>QGxFjH;brjjW+E$Ebu{uytKY)hLhF3OS)5<Fj=zW~XREu6?g&yHbIE"
+    "Tc_xEbc)6nj&chqjUKdh<bv&16x(;PX2?E;?P7MDS8A))EwhHo9P6^qqjrx{=(?@5hRPhFti6#ELR+P`&KfFn3_BW0FvsX=u!hPU"
+    "pL7f$+H7x(EuHdbGRIR64};(KW-F|rT7t(N9tOd7$7}OGY~ZSL3|oy2-fbRI_T15mj?7IRQyaRf9L=Awz1!O6$Dl2Dp{lc^=A9uG"
+    "-8<IYcF0@XH|g0Rx4qOY?(Ej9=k{!eH5|+_x<RR1+~yps>ff=Ky48KL!3`iMw!s?qW-3(kuAIg-T%Kx97^{O|>#SjGrc<Q4mvqag"
+    "+oh^FyBzdvc?W!K1HANYu!fa6?7r00Hdw>T9CpZwZLo&5G7Ht6dd6v-2ccJ;L9wviX&ii*(yPt-5MOy4tYKk}hc=ii+B#t3`yYQU"
+    "f@8bJd*rKklX|F!dZ>qbsE2x}hkB@odZ>qbsE2x}ht0$P56=VLk^"
+)
+
+
+def _encode_png_rgb(width: int, height: int, rgb_buf: bytearray) -> bytes:
+    stride = width * 3
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        raw.extend(rgb_buf[y * stride : (y + 1) * stride])
+    comp = zlib.compress(bytes(raw), 6)
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack("!I", len(data))
+            + tag
+            + data
+            + struct.pack("!I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+        )
+
+    ihdr = struct.pack("!IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", comp) + chunk(b"IEND", b"")
+
+
+def _fill_rect(
+    buf: bytearray, width: int, height: int, x0: int, y0: int, rw: int, rh: int, rgb: tuple[int, int, int]
+) -> None:
+    x1 = min(width, max(0, x0 + rw))
+    y1 = min(height, max(0, y0 + rh))
+    x0 = max(0, x0)
+    y0 = max(0, y0)
+    if x1 <= x0 or y1 <= y0:
+        return
+    span = bytes(rgb) * (x1 - x0)
+    n = (x1 - x0) * 3
+    for y in range(y0, y1):
+        off = (y * width + x0) * 3
+        buf[off : off + n] = span
+
+
+def _stroke_rect(
+    buf: bytearray, width: int, height: int, x0: int, y0: int, rw: int, rh: int, t: int, rgb: tuple[int, int, int]
+) -> None:
+    _fill_rect(buf, width, height, x0, y0, rw, t, rgb)
+    _fill_rect(buf, width, height, x0, y0 + rh - t, rw, t, rgb)
+    _fill_rect(buf, width, height, x0, y0, t, rh, rgb)
+    _fill_rect(buf, width, height, x0 + rw - t, y0, t, rh, rgb)
+
+
+def _draw_crosshair(buf: bytearray, width: int, height: int, cx: int, cy: int, arm: int, rgb: tuple[int, int, int]) -> None:
+    _fill_rect(buf, width, height, cx - arm, cy, arm * 2 + 1, 1, rgb)
+    _fill_rect(buf, width, height, cx, cy - arm, 1, arm * 2 + 1, rgb)
+
+
+def _blit_q4(
+    buf: bytearray,
+    width: int,
+    height: int,
+    x0: int,
+    y0: int,
+    mw: int,
+    mh: int,
+    qbytes: memoryview | bytes,
+    rgb: tuple[int, int, int],
+) -> None:
+    r, g, b = rgb
+    idx = 0
+    for py in range(mh):
+        dy = y0 + py
+        if dy < 0 or dy >= height:
+            idx += mw
+            continue
+        base_off = (dy * width + x0) * 3
+        for px in range(mw):
+            dx = x0 + px
+            bv = qbytes[idx >> 1]
+            nib = (bv >> 4) if (idx & 1) == 0 else (bv & 0x0F)
+            idx += 1
+            if nib == 0 or dx < 0 or dx >= width:
+                continue
+            off = base_off + px * 3
+            if nib == 15:
+                buf[off] = r
+                buf[off + 1] = g
+                buf[off + 2] = b
+            else:
+                inv = 15 - nib
+                buf[off] = (buf[off] * inv + r * nib + 7) // 15
+                buf[off + 1] = (buf[off + 1] * inv + g * nib + 7) // 15
+                buf[off + 2] = (buf[off + 2] * inv + b * nib + 7) // 15
+
+
+def _draw_mono_text(
+    buf: bytearray,
+    width: int,
+    height: int,
+    font_info: dict[str, Any],
+    bdata: memoryview,
+    x0: int,
+    y0: int,
+    text: str,
+    rgb: tuple[int, int, int],
+    tracking: int = 0,
+) -> int:
+    gw = int(font_info["w"])
+    gh = int(font_info["h"])
+    adv = int(font_info["adv"]) + tracking
+    glyphs = font_info["g"]
+    cx = x0
+    for ch in text.upper():
+        entry = glyphs.get(ch) or glyphs.get(" ")
+        if entry:
+            off, ln = entry
+            _blit_q4(buf, width, height, cx, y0, gw, gh, bdata[off : off + ln], rgb)
+        cx += adv
+    return cx
+
+
+def generate_raster_brand_assets() -> None:
+    raw_all = zlib.decompress(base64.b85decode(ATLAS_B85))
+    hlen = int.from_bytes(raw_all[:4], "big")
+    atlas_meta = json.loads(raw_all[4 : 4 + hlen])
+    bdata = memoryview(raw_all)[4 + hlen :]
+    blocks = atlas_meta["blocks"]
+    fonts = atlas_meta["fonts"]
+
+    # 1. Generate 1200x630 site/og-card.png
+    W, H = 1200, 630
+    buf = bytearray(bytes((18, 17, 14)) * (W * H))
+
+    # Double architectural border & corner registration crosshairs
+    _stroke_rect(buf, W, H, 28, 28, W - 56, H - 56, 2, (52, 48, 39))
+    _stroke_rect(buf, W, H, 36, 36, W - 72, H - 72, 1, (38, 35, 28))
+    for cx, cy in ((28, 28), (W - 29, 28), (28, H - 29), (W - 29, H - 29)):
+        _draw_crosshair(buf, W, H, cx, cy, 7, (241, 215, 169))
+
+    # Brand mark badge top-left + Eyebrow
+    _fill_rect(buf, W, H, 68, 76, 28, 28, (25, 24, 20))
+    _stroke_rect(buf, W, H, 68, 76, 28, 28, 1, (94, 84, 65))
+    _fill_rect(buf, W, H, 73, 98, 11, 3, (78, 201, 130))
+    _fill_rect(buf, W, H, 86, 98, 5, 3, (201, 77, 32))
+
+    for key, x, y, col in (
+        ("eyebrow", 108, 79, (241, 215, 169)),
+        ("h1", 68, 138, (245, 236, 218)),
+        ("h2", 68, 212, (245, 236, 218)),
+        ("sub1", 68, 314, (176, 165, 143)),
+        ("sub2", 68, 346, (176, 165, 143)),
+    ):
+        bw, bh, boff, blen = blocks[key]
+        _blit_q4(buf, W, H, x, y, bw, bh, bdata[boff : boff + blen], col)
+
+    # Rust editorial underline beneath "x86-64 bytes."
+    _fill_rect(buf, W, H, 336, 282, 392, 5, (201, 77, 32))
+
+    # Right-side Live 180-Socket Silicon Wafer Panel (x=762..1132, y=76..396)
+    px0, py0, pw, ph = 762, 76, 370, 320
+    _fill_rect(buf, W, H, px0, py0, pw, ph, (25, 24, 20))
+    _stroke_rect(buf, W, H, px0, py0, pw, ph, 1, (58, 53, 43))
+    for cx, cy in ((px0, py0), (px0 + pw - 1, py0), (px0, py0 + ph - 1), (px0 + pw - 1, py0 + ph - 1)):
+        _draw_crosshair(buf, W, H, cx, cy, 5, (241, 215, 169))
+
+    wh_w, wh_h, wh_off, wh_len = blocks["wafer_hdr"]
+    _blit_q4(buf, W, H, px0 + 18, py0 + 14, wh_w, wh_h, bdata[wh_off : wh_off + wh_len], (241, 215, 169))
+    _draw_mono_text(buf, W, H, fonts["m12"], bdata, px0 + pw - 90, py0 + 15, f"{pct_proved}%", (78, 201, 130))
+    _fill_rect(buf, W, H, px0 + 16, py0 + 38, pw - 32, 1, (52, 48, 39))
+
+    wy = py0 + 48
+    cols_per_row = 22
+    cell_sz, cell_gap = 12, 3
+    for s_num in (1, 2, 3, 4):
+        sb = [b for b in bricks if b.get("stage") == s_num]
+        sp_cnt = sum(1 for b in sb if classify_brick(b) == "proved")
+        _draw_mono_text(
+            buf, W, H, fonts["m12"], bdata, px0 + 18, wy, f"S{s_num}  {sp_cnt}/{len(sb)} PROVED", (176, 165, 143)
+        )
+        wy += 18
+        for idx, b in enumerate(sb):
+            r_i = idx // cols_per_row
+            c_i = idx % cols_per_row
+            cx = px0 + 18 + c_i * (cell_sz + cell_gap)
+            cy = wy + r_i * (cell_sz + cell_gap)
+            bk = classify_brick(b)
+            if bk == "proved":
+                _fill_rect(buf, W, H, cx, cy, cell_sz, cell_sz, (78, 201, 130))
+            elif bk == "ratchet":
+                _fill_rect(buf, W, H, cx, cy, cell_sz, cell_sz, (115, 147, 239))
+            else:
+                _fill_rect(buf, W, H, cx, cy, cell_sz, cell_sz, (78, 59, 26))
+                _stroke_rect(buf, W, H, cx, cy, cell_sz, cell_sz, 1, (232, 170, 66))
+        rows_used = max(1, (len(sb) + cols_per_row - 1) // cols_per_row)
+        wy += rows_used * (cell_sz + cell_gap) + 10
+
+    # Bottom full-width Ship-of-Theseus Dissolution Bar (x=68..1132, y=436..466)
+    bx0, by0, bw_tot, bh_tot = 68, 434, 1064, 28
+    _fill_rect(buf, W, H, bx0, by0, bw_tot, bh_tot, (28, 24, 18))
+    # Diagonal amber hatch in stub background
+    for hy in range(by0 + 1, by0 + bh_tot - 1):
+        for hx in range(bx0 + 1, bx0 + bw_tot - 1):
+            if ((hx + hy) % 12) < 5:
+                off = (hy * W + hx) * 3
+                buf[off] = 96
+                buf[off + 1] = 72
+                buf[off + 2] = 30
+    w_p_px = int(round(bw_tot * proved / total))
+    w_r_px = int(round(bw_tot * ratchets / total))
+    if w_p_px > 0:
+        _fill_rect(buf, W, H, bx0, by0, min(bw_tot, w_p_px), bh_tot, (78, 201, 130))
+    if w_r_px > 0 and w_p_px < bw_tot:
+        _fill_rect(buf, W, H, bx0 + w_p_px, by0, min(bw_tot - w_p_px, w_r_px), bh_tot, (115, 147, 239))
+    _stroke_rect(buf, W, H, bx0, by0, bw_tot, bh_tot, 1, (66, 60, 48))
+
+    # Live dynamic telemetry line below bar
+    left_stat = f"{proved} / {total} BRICKS PROVED ({pct_proved}%)"
+    right_stat = f"{stubs} STUBS + {ratchets} RATCHETS OPEN · 0 AXIOMS"
+    _draw_mono_text(buf, W, H, fonts["m25"], bdata, 68, 490, left_stat, (78, 201, 130))
+    r_adv = int(fonts["m17"]["adv"])
+    rx0 = max(620, 1132 - len(right_stat) * r_adv)
+    _draw_mono_text(buf, W, H, fonts["m17"], bdata, rx0, 497, right_stat, (241, 215, 169))
+
+    # Bottom fine metadata strip
+    _fill_rect(buf, W, H, 68, 544, 1064, 1, (46, 42, 34))
+    _draw_mono_text(
+        buf,
+        W,
+        H,
+        fonts["m12"],
+        bdata,
+        68,
+        558,
+        f"DUAL ANTT KERNELS ({fmt_int(antt_items)} ITEMS) · 100% W3C SPECTEST · {so_kib} KIB LIBVERIFIED_WASM.SO · X86-MODEL",
+        (176, 165, 143),
+    )
+
+    (SITE_DIR / "og-card.png").write_bytes(_encode_png_rgb(W, H, buf))
+
+    # 2. Generate 180x180 site/apple-touch-icon.png
+    IW, IH = 180, 180
+    ibuf = bytearray(bytes((20, 19, 16)) * (IW * IH))
+    _stroke_rect(ibuf, IW, IH, 10, 10, IW - 20, IH - 20, 2, (92, 81, 62))
+    iw_w, iw_h, iw_off, iw_len = blocks["icon_w"]
+    _blit_q4(ibuf, IW, IH, 0, 0, iw_w, iw_h, bdata[iw_off : iw_off + iw_len], (244, 234, 213))
+    _fill_rect(ibuf, IW, IH, 34, 142, 74, 11, (78, 201, 130))
+    _fill_rect(ibuf, IW, IH, 114, 142, 32, 11, (201, 77, 32))
+    (SITE_DIR / "apple-touch-icon.png").write_bytes(_encode_png_rgb(IW, IH, ibuf))
+
+
+generate_raster_brand_assets()
+
+# Compact lossless brick payload (~50% smaller than duplicating constant fields 180x)
+bricks_compact = [
+    {
+        "id": b["id"],
+        "s": b["stage"],
+        "c": b["category"],
+        "t": b["title"],
+        "d": b.get("dependencies", []),
+        "st": b.get("status", "open_bounty"),
+        "sp": b.get("spine_status", "UNVERIFIED_STUB"),
+        "sig": b.get("rattle_signature") or b.get("signature") or "",
+        "req": b.get("requires") or "",
+        "ens": b.get("ensures") or "",
+        "m": b.get("day0_module"),
+        "dp": b.get("dag_depth", 0),
+        "dn": b.get("downstream_dependents", []),
+        "sk": b.get("socket_id", ""),
+        "ca": b.get("compile_against", "socket_contract_only"),
+        "lm": b.get("recommended_lemmas", []),
+        "rf": 1 if b.get("refutation_bounty_eligible") else 0,
+        "pr": b.get("inFlightPRs", []),
+        "bt": b.get("bounty_tier", ""),
+        "pts": b.get("base_points", 100),
+        **(
+            {"ag": b["aging_multiplier_schedule"]}
+            if b.get("aging_multiplier_schedule")
+            and b.get("aging_multiplier_schedule") != {"0h": 1.0, "48h": 1.25, "96h": 1.5, "168h": 2.0}
+            else {}
+        ),
+        **(
+            {"env": b["ci_envelope"]}
+            if b.get("ci_envelope")
+            and (
+                b["ci_envelope"].get("max_brick_loc") != 400
+                or b["ci_envelope"].get("max_binary_delta_kb") != 32
+                or b["ci_envelope"].get("max_antt_check_sec") != 30.0
+            )
+            else {}
+        ),
+        **({"rt": b["ratchet"]} if b.get("ratchet") else {}),
+    }
+    for b in bricks
+]
 
 CSS = """
     :root {
@@ -535,7 +1246,7 @@ CSS = """
       --paper: #f1d7a9;
       --paper-deep: #dfc08a;
       --cream: #f5ecda;
-      --muted: #b0a58f;
+      --muted: #b3a892;
       --line: #343027;
       --rule: rgba(241, 215, 169, 0.20);
       --rust: #c94d20;
@@ -544,9 +1255,10 @@ CSS = """
       --proved: #4ec982;
       --proved-dim: rgba(78, 201, 130, 0.14);
       --proved-border: rgba(78, 201, 130, 0.44);
-      --ratchet: #7393ef;
-      --ratchet-dim: rgba(115, 147, 239, 0.15);
-      --ratchet-border: rgba(115, 147, 239, 0.45);
+      --ratchet: #7d9cf5;
+      --ratchet-bright: #9bb4ff;
+      --ratchet-dim: rgba(125, 156, 245, 0.15);
+      --ratchet-border: rgba(125, 156, 245, 0.46);
       --stub: #e8aa42;
       --stub-dim: rgba(232, 170, 66, 0.15);
       --stub-border: rgba(232, 170, 66, 0.44);
@@ -610,11 +1322,11 @@ CSS = """
     .masthead {
       max-width: 1380px; margin: 0 auto;
       display: flex; align-items: stretch; justify-content: space-between;
-      min-height: 58px; padding: 0 24px; gap: 16px;
+      min-height: 58px; padding: 0 24px; gap: 14px;
     }
     .lockup {
       display: flex; align-items: center; gap: 12px;
-      padding: 8px 18px 8px 0; border-right: 1px solid var(--line);
+      padding: 8px 16px 8px 0; border-right: 1px solid var(--line);
       flex-shrink: 0;
     }
     .lockup-mark {
@@ -636,11 +1348,11 @@ CSS = """
     .runs-on:hover { text-decoration: underline; color: var(--paper); }
 
     .site-nav {
-      display: flex; align-items: stretch; flex: 1; justify-content: center;
+      display: flex; align-items: stretch; flex: 1; justify-content: center; min-width: 0;
     }
     .site-nav a {
-      display: flex; align-items: center; padding: 0 14px;
-      font-size: 0.82rem; font-family: var(--mono); color: var(--muted);
+      display: flex; align-items: center; padding: 0 13px;
+      font-size: 0.81rem; font-family: var(--mono); color: var(--muted);
       text-decoration: none; white-space: nowrap;
       border-right: 1px solid rgba(241, 215, 169, 0.07);
       transition: background 0.14s, color 0.14s;
@@ -649,10 +1361,10 @@ CSS = """
     .site-nav a:hover { background: var(--surface); color: var(--cream); }
 
     .header-actions {
-      display: flex; align-items: center; gap: 14px; flex-shrink: 0;
+      display: flex; align-items: center; gap: 12px; flex-shrink: 0;
     }
     .header-link {
-      font: 500 0.78rem/1 var(--mono); color: var(--muted); text-decoration: none;
+      font: 500 0.78rem/1 var(--mono); color: var(--muted); text-decoration: none; white-space: nowrap;
     }
     .header-link:hover { color: var(--paper); text-decoration: underline; }
 
@@ -678,10 +1390,10 @@ CSS = """
       background: var(--rust); border: 1px solid var(--rust);
       color: #fff; font-weight: 600; font-size: 0.9rem;
       text-decoration: none; border-radius: 2px; line-height: 1.2;
-      transition: background 0.14s, border-color 0.14s;
+      transition: background 0.14s, border-color 0.14s; white-space: nowrap;
     }
     .button:hover { background: var(--rust-deep); border-color: var(--rust-deep); color: #fff; }
-    .button.small { min-height: 38px; padding: 8px 15px; font-size: 0.8rem; font-family: var(--mono); }
+    .button.small { min-height: 38px; padding: 8px 14px; font-size: 0.79rem; font-family: var(--mono); }
     .button.outline {
       background: transparent; border-color: var(--rule); color: var(--cream);
     }
@@ -713,7 +1425,7 @@ CSS = """
       gap: clamp(28px, 4vw, 56px); align-items: center;
     }
     .hero h1 {
-      font: 700 clamp(2.45rem, 4.9vw, 4.55rem)/0.98 var(--serif);
+      font: 700 clamp(2.35rem, 4.8vw, 4.55rem)/0.98 var(--serif);
       letter-spacing: -0.035em; margin-bottom: 24px; color: var(--cream);
     }
     .hero h1 em {
@@ -727,7 +1439,7 @@ CSS = """
       height: 4px; background: var(--rust); transform: rotate(-1.1deg); border-radius: 99px;
     }
     .motto {
-      font: italic clamp(1.18rem, 1.9vw, 1.52rem)/1.3 var(--serif);
+      font: italic clamp(1.16rem, 1.9vw, 1.52rem)/1.3 var(--serif);
       color: var(--paper); margin-bottom: 18px; max-width: 48ch;
     }
     .hero-lede {
@@ -756,7 +1468,7 @@ CSS = """
     }
     .reticle-card::before, .reticle-card::after {
       content: "+"; position: absolute; font: 400 14px/1 var(--mono);
-      color: var(--paper); opacity: 0.55; pointer-events: none;
+      color: var(--paper); opacity: 0.6; pointer-events: none;
     }
     .reticle-card::before { top: -8px; left: -5px; }
     .reticle-card::after { bottom: -8px; right: -5px; }
@@ -802,9 +1514,15 @@ CSS = """
     }
     .wafer-cell.is-proved { background: var(--proved); }
     .wafer-cell.is-ratchet { background: var(--ratchet); }
+    .wafer-cell.is-refuted { background: var(--rust); }
     .wafer-cell.is-stub { background: rgba(232, 170, 66, 0.42); border: 1px solid rgba(232, 170, 66, 0.75); }
+    .wafer-cell.is-selected {
+      transform: scale(1.38); z-index: 2; outline: 1.5px solid #fff; outline-offset: 0;
+    }
+    .wafer-cell.is-wafer-up { outline: 1.5px solid var(--ratchet-bright); z-index: 1; }
+    .wafer-cell.is-wafer-down { outline: 1.5px solid var(--rust); z-index: 1; }
     .wafer-cell:hover, .wafer-cell:focus-visible {
-      transform: scale(1.45); z-index: 2; outline: 1.5px solid #fff; outline-offset: 0;
+      transform: scale(1.5); z-index: 3; outline: 2px solid #fff; outline-offset: 0;
     }
     .wafer-readout {
       margin-top: 12px; padding: 8px 10px;
@@ -844,12 +1562,20 @@ CSS = """
       box-shadow: 0 0 0 3px rgba(62, 107, 78, 0.25); flex-shrink: 0;
     }
 
-    /* Section Layout */
+    /* Section Layout with ethpq-inspired Architectural Corner Reticles */
     .section {
+      position: relative;
       max-width: 1380px; margin: 0 auto;
       padding: clamp(52px, 6.5vw, 84px) 24px;
       border-bottom: 1px solid var(--line);
     }
+    .section::before, .section::after {
+      content: "+"; position: absolute; bottom: -8px;
+      font: 400 13px/1 var(--mono); color: var(--paper); opacity: 0.36; pointer-events: none;
+    }
+    .section::before { left: 19px; }
+    .section::after { right: 19px; }
+
     .section-heading {
       display: flex; justify-content: space-between; align-items: flex-end;
       flex-wrap: wrap; gap: 16px 28px; margin-bottom: 18px;
@@ -884,7 +1610,8 @@ CSS = """
     }
     .meter-seg { height: 100%; transition: width 0.3s ease; }
     .meter-seg.is-proved { background: linear-gradient(90deg, #33a867 0%, #4ec982 100%); }
-    .meter-seg.is-ratchet { background: linear-gradient(90deg, #5676d6 0%, #7393ef 100%); }
+    .meter-seg.is-ratchet { background: linear-gradient(90deg, #5676d6 0%, #7d9cf5 100%); }
+    .meter-seg.is-refuted { background: var(--rust); }
     .meter-seg.is-stub {
       background-color: rgba(232, 170, 66, 0.22);
       background-image: repeating-linear-gradient(
@@ -947,13 +1674,14 @@ CSS = """
     .stage-pills { display: inline-flex; gap: 5px; flex-wrap: wrap; }
     .stage-pill { padding: 2px 6px; border-radius: 2px; font-size: 0.68rem; font-weight: 600; }
     .stage-pill.is-proved { background: var(--proved-dim); color: var(--proved); }
-    .stage-pill.is-ratchet { background: var(--ratchet-dim); color: var(--ratchet); }
+    .stage-pill.is-ratchet { background: var(--ratchet-dim); color: var(--ratchet-bright); }
     .stage-pill.is-stub { background: var(--stub-dim); color: var(--stub); }
     .stage-meter { height: 10px; margin-bottom: 10px; }
     .stage-ticks { display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: 14px; }
-    .stage-tick { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 1px; }
+    .stage-tick { width: 8px; height: 8px; border-radius: 1px; cursor: pointer; }
     .stage-tick.is-proved { background: var(--proved); }
     .stage-tick.is-ratchet { background: var(--ratchet); }
+    .stage-tick.is-refuted { background: var(--rust); }
     .stage-tick.is-stub { background: rgba(232, 170, 66, 0.45); }
     .stage-tick:hover { transform: scale(1.5); outline: 1px solid #fff; }
     .stage-filter-btn { margin-top: auto; padding-top: 8px; }
@@ -979,7 +1707,7 @@ CSS = """
       font: 700 0.64rem/1.2 var(--mono); padding: 2px 6px; border-radius: 2px; white-space: nowrap;
     }
     .cat-tag.is-proved { background: var(--proved-dim); color: var(--proved); }
-    .cat-tag.is-ratchet { background: var(--ratchet-dim); color: var(--ratchet); }
+    .cat-tag.is-ratchet { background: var(--ratchet-dim); color: var(--ratchet-bright); }
     .cat-tag.is-stub { background: var(--stub-dim); color: var(--stub); }
     .cat-card-meta {
       display: flex; justify-content: space-between; gap: 8px;
@@ -990,7 +1718,7 @@ CSS = """
     /* Interactive 180-Brick 4-Stage DAG Explorer */
     .dag-toolbar {
       background: var(--surface); border: 1px solid var(--line);
-      padding: 14px 16px; margin-bottom: 16px; display: grid; gap: 12px;
+      padding: 14px 16px; margin-bottom: 12px; display: grid; gap: 12px;
     }
     .stage-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
     .stage-tab {
@@ -1013,7 +1741,7 @@ CSS = """
       border: 1px solid var(--line); border-radius: 2px;
       padding: 8px 11px; font: 400 0.8rem/1.3 var(--mono);
     }
-    .dag-filters input::placeholder { color: #877e6c; }
+    .dag-filters input::placeholder { color: #8c8370; }
     .dag-status-bar {
       display: flex; justify-content: space-between; align-items: center;
       flex-wrap: wrap; gap: 10px; font: 500 0.76rem/1.4 var(--mono); color: var(--muted);
@@ -1021,6 +1749,27 @@ CSS = """
     .lineage-key { display: flex; flex-wrap: wrap; gap: 14px; }
     .lineage-key span { display: inline-flex; align-items: center; gap: 6px; }
     .key-dot { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+    /* ethpq-inspired Interlocking Dependency Closure Ribbon */
+    .closure-ribbon {
+      background: var(--surface); border: 1px solid var(--line);
+      border-left: 3px solid var(--paper);
+      padding: 12px 16px; margin-bottom: 16px;
+      display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: 12px 16px; align-items: center;
+      font-family: var(--mono); font-size: 0.75rem;
+    }
+    .closure-col { min-width: 0; }
+    .closure-lbl {
+      display: block; font-size: 0.67rem; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 5px;
+    }
+    .closure-focus {
+      background: var(--ink); border: 1px solid var(--paper-deep);
+      padding: 8px 14px; text-align: center; min-width: 0;
+    }
+    .closure-focus strong { display: block; color: var(--paper); font-size: 0.82rem; overflow-wrap: anywhere; }
+    .closure-focus span { font-size: 0.68rem; color: var(--muted); }
 
     .dag-layout {
       display: grid; grid-template-columns: minmax(0, 1fr) 415px;
@@ -1042,27 +1791,29 @@ CSS = """
     .col-list {
       max-height: 640px; overflow-y: auto; padding: 8px;
       display: flex; flex-direction: column; gap: 7px;
+      -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
     }
     .brick-pill {
       width: 100%; text-align: left;
       background: var(--ink); border: 1px solid var(--line);
       border-left-width: 3px; border-radius: 2px;
       padding: 9px 10px; display: flex; flex-direction: column; gap: 4px;
-      transition: border-color 0.12s, background 0.12s;
+      transition: border-color 0.12s, background 0.12s; min-width: 0;
     }
     .brick-pill.is-proved { border-left-color: var(--proved); }
     .brick-pill.is-stub { border-left-color: var(--stub); }
     .brick-pill.is-ratchet { border-left-color: var(--ratchet); }
+    .brick-pill.is-refuted { border-left-color: var(--rust); }
     .brick-pill:hover { border-color: var(--paper); background: var(--surface-2); }
     .brick-pill.is-active {
       background: var(--surface-3); border-color: var(--paper);
       box-shadow: 0 0 0 1px var(--paper);
     }
     .brick-pill.is-upstream {
-      border-color: var(--ratchet); background: rgba(115, 147, 239, 0.08);
+      border-color: var(--ratchet); background: rgba(125, 156, 245, 0.09);
     }
     .brick-pill.is-downstream {
-      border-color: var(--rust); background: rgba(201, 77, 32, 0.09);
+      border-color: var(--rust); background: rgba(201, 77, 32, 0.10);
     }
     .bp-top-row {
       display: flex; justify-content: space-between; align-items: flex-start; gap: 6px;
@@ -1075,8 +1826,8 @@ CSS = """
       font: 700 0.62rem/1.1 var(--mono); padding: 2px 5px; border-radius: 2px;
       white-space: nowrap; flex-shrink: 0;
     }
-    .bp-rel.is-up { background: var(--ratchet-dim); color: var(--ratchet); }
-    .bp-rel.is-down { background: var(--rust-dim); color: #f49d7e; }
+    .bp-rel.is-up { background: var(--ratchet-dim); color: var(--ratchet-bright); }
+    .bp-rel.is-down { background: var(--rust-dim); color: #f7a88c; }
     .bp-title {
       font-size: 0.75rem; line-height: 1.35; color: var(--muted);
       display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
@@ -1088,11 +1839,20 @@ CSS = """
     }
     .bp-pts { color: var(--paper); font-weight: 700; }
     .radar-tag {
-      padding: 1px 5px; border-radius: 2px; font-size: 0.63rem; font-weight: 600;
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px;
+      padding: 2px 6px; border-radius: 2px; font-size: 0.65rem; font-weight: 600;
+      max-width: 100%; overflow-wrap: anywhere; word-break: break-word;
     }
     .radar-tag.is-open { background: var(--proved-dim); color: var(--proved); }
     .radar-tag.is-busy { background: var(--stub-dim); color: var(--stub); }
     .radar-tag.is-sealed { background: rgba(241, 215, 169, 0.08); color: var(--muted); }
+    .radar-tag.is-refuted { background: var(--rust-dim); color: #f7a88c; }
+    .pr-chip {
+      display: inline-block; padding: 1px 5px; background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--stub-border); border-radius: 2px;
+      color: var(--cream); text-decoration: underline; max-width: 100%;
+      overflow-wrap: anywhere; word-break: break-word;
+    }
 
     /* Sticky Socket Inspector */
     .inspector {
@@ -1118,7 +1878,8 @@ CSS = """
     }
     .badge.is-proved { background: var(--proved-dim); color: var(--proved); border: 1px solid var(--proved-border); }
     .badge.is-stub { background: var(--stub-dim); color: var(--stub); border: 1px solid var(--stub-border); }
-    .badge.is-ratchet { background: var(--ratchet-dim); color: var(--ratchet); border: 1px solid var(--ratchet-border); }
+    .badge.is-ratchet { background: var(--ratchet-dim); color: var(--ratchet-bright); border: 1px solid var(--ratchet-border); }
+    .badge.is-refuted { background: var(--rust-dim); color: #f7a88c; border: 1px solid var(--rust); }
 
     .code-pre {
       background: #0c0b09; border: 1px solid var(--line); border-left: 2px solid var(--rust);
@@ -1152,12 +1913,12 @@ CSS = """
       margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line);
       display: flex; flex-wrap: wrap; gap: 10px;
     }
-    .insp-actions .button { width: 100%; min-height: 42px; font-size: 0.82rem; font-family: var(--mono); }
+    .insp-actions .button { width: 100%; min-height: 42px; font-size: 0.82rem; font-family: var(--mono); white-space: normal; text-align: center; }
 
-    /* Benchmarks Section */
+    /* Benchmarks & rattle-json-style Stretch Targets */
     .bench-kpis {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px; margin-bottom: 24px;
+      gap: 16px; margin-bottom: 20px;
     }
     .kpi-card {
       background: var(--surface); border: 1px solid var(--line);
@@ -1170,6 +1931,37 @@ CSS = """
     .kpi-card strong small { font-size: 1.05rem; font-style: normal; color: var(--muted); font-family: var(--mono); }
     .kpi-card p { font-size: 0.86rem; color: var(--muted); margin: 0; }
 
+    .stretch-wrap {
+      background: var(--surface); border: 1px solid var(--line);
+      padding: 16px 20px; margin-bottom: 20px;
+    }
+    .stretch-hdr {
+      display: flex; justify-content: space-between; align-items: baseline;
+      flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px;
+      font: 600 0.75rem/1.4 var(--mono); color: var(--muted);
+    }
+    .stretch-hdr code { color: var(--paper); }
+    .stretch-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+    }
+    .stretch-card {
+      background: var(--ink); border: 1px solid var(--line);
+      border-left: 3px solid var(--ratchet); padding: 12px 14px; min-width: 0;
+    }
+    .stretch-card.is-leap { border-left-color: var(--proved); }
+    .stretch-card.is-arch { border-left-color: var(--rust); }
+    .stretch-top {
+      display: flex; justify-content: space-between; align-items: baseline;
+      flex-wrap: wrap; gap: 6px; font: 700 0.72rem/1.2 var(--mono); color: var(--paper);
+      margin-bottom: 6px;
+    }
+    .stretch-top em { font-style: normal; font-weight: 500; color: var(--muted); font-size: 0.68rem; }
+    .stretch-card strong {
+      display: block; font: italic 700 1.45rem/1.1 var(--serif); color: var(--cream);
+      font-variant-numeric: tabular-nums;
+    }
+    .stretch-card small { font: 400 0.71rem/1.3 var(--mono); color: var(--muted); }
+
     .bench-viz-card {
       background: var(--surface); border: 1px solid var(--line);
       padding: clamp(18px, 3vw, 28px); margin-bottom: 20px;
@@ -1180,10 +1972,11 @@ CSS = """
       padding-bottom: 16px; border-bottom: 1px solid var(--line);
     }
     .bench-viz-head h3 { font: 600 1.35rem/1.2 var(--serif); margin-bottom: 6px; }
+    .bench-controls { display: flex; flex-wrap: wrap; gap: 8px; }
     .metric-toggle { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); background: var(--ink); }
     .toggle-btn {
-      min-height: 40px; padding: 8px 14px; border: 0; background: transparent;
-      font: 600 0.76rem/1.2 var(--mono); color: var(--muted);
+      min-height: 38px; padding: 7px 12px; border: 0; background: transparent;
+      font: 600 0.74rem/1.2 var(--mono); color: var(--muted);
     }
     .toggle-btn.is-active { background: var(--paper); color: var(--ink); }
 
@@ -1205,6 +1998,10 @@ CSS = """
     }
     .wl-rows { display: grid; gap: 9px; }
     .wl-row { display: grid; gap: 3px; }
+    .wl-row.is-jit {
+      padding: 5px 7px; margin: -2px -7px;
+      background: rgba(201, 77, 32, 0.08); border-radius: 2px;
+    }
     .wl-row-meta {
       display: flex; justify-content: space-between; align-items: baseline;
       flex-wrap: wrap; gap: 4px 8px;
@@ -1214,12 +2011,12 @@ CSS = """
     .wl-bar-track {
       height: 12px; background: var(--surface-2); border-radius: 1px; overflow: hidden;
     }
-    .wl-bar-fill { height: 100%; border-radius: 1px; }
+    .wl-bar-fill { height: 100%; border-radius: 1px; transition: width 0.2s ease; }
     .wl-row.is-jit .wl-bar-fill { background: var(--rust); }
     .wl-row.is-interp .wl-bar-fill { background: #5e8c70; }
     .wl-row.is-wasmi .wl-bar-fill { background: #9c8867; }
     .wl-row.is-winch .wl-bar-fill { background: var(--ratchet); }
-    .wl-row.is-crane .wl-bar-fill { background: #4f649e; }
+    .wl-row.is-crane .wl-bar-fill { background: #5870b5; }
 
     .graph-legend {
       display: flex; flex-wrap: wrap; gap: 12px 24px; margin-top: 18px;
@@ -1239,6 +2036,7 @@ CSS = """
     .disclosure-body { padding: 0 18px 18px; }
     .table-wrap {
       width: 100%; overflow-x: auto; border: 1px solid var(--line); background: var(--ink);
+      -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
     }
     table {
       width: 100%; border-collapse: collapse; font-size: 0.86rem; min-width: 640px;
@@ -1324,10 +2122,13 @@ CSS = """
     }
     .code-card-head {
       display: flex; justify-content: space-between; align-items: center;
-      flex-wrap: wrap; gap: 10px;
-      font: 600 0.72rem/1.3 var(--mono); text-transform: uppercase; letter-spacing: 0.08em;
+      flex-wrap: wrap; gap: 8px 10px;
+      font: 600 0.72rem/1.35 var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
       color: var(--paper); padding-bottom: 10px; margin-bottom: 12px;
-      border-bottom: 1px solid var(--line);
+      border-bottom: 1px solid var(--line); min-width: 0;
+    }
+    .code-card-head > span {
+      min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word;
     }
     .code-card pre {
       margin: 0; overflow-x: auto; font: 400 0.79rem/1.55 var(--mono); color: var(--cream);
@@ -1405,7 +2206,7 @@ CSS = """
       border: 1px solid #b69d74; padding: 12px;
       font: 400 0.8rem/1.55 var(--mono); margin: 6px 0 14px;
     }
-    .agent-card .fine { color: #4f4434; }
+    .agent-card .fine { color: #4b4030; }
 
     /* Footer */
     .site-footer {
@@ -1432,15 +2233,14 @@ CSS = """
       font: 400 0.76rem/1.4 var(--mono); color: var(--muted);
     }
 
-    /* Responsive Breakpoints */
-    @media (max-width: 1180px) {
-      .stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .gates-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .dag-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .dag-layout { grid-template-columns: minmax(0, 1fr) 370px; }
+    /* Responsive Breakpoints — Zero Overflow Across Every Width 320px..2560px */
+    @media (max-width: 1370px) {
+      .header-actions .header-link { display: none; }
+      .site-nav a { padding: 0 10px; font-size: 0.78rem; }
+      .lockup { padding-right: 12px; }
     }
 
-    @media (max-width: 1040px) {
+    @media (max-width: 1180px) {
       .masthead {
         display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
         align-items: center; padding: 8px 18px; min-height: 56px;
@@ -1448,7 +2248,6 @@ CSS = """
       .lockup { border-right: 0; padding-right: 0; }
       .menu-toggle { display: inline-flex; order: 3; }
       .header-actions { order: 2; }
-      .header-actions .header-link { display: none; }
       .site-nav {
         display: none; order: 4; grid-column: 1 / -1;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1461,14 +2260,29 @@ CSS = """
       }
       .site-nav a.mobile-only-nav { display: flex !important; color: var(--paper); }
 
+      .stage-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .gates-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .dag-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .dag-layout { grid-template-columns: minmax(0, 1fr) 370px; }
+    }
+
+    @media (max-width: 1040px) {
       .hero { grid-template-columns: 1fr; }
       .dag-layout { grid-template-columns: 1fr; }
       .inspector { position: static; order: -1; }
+      .closure-ribbon { grid-template-columns: 1fr; }
       .brick-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .cat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .mech-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .split-grid, .callout-box, .agent-section, .bench-race-grid { grid-template-columns: 1fr; }
       .agent-card { transform: none; }
+    }
+
+    /* Prevent iOS Safari Mandatory Auto-Zoom (<16px font-size on form inputs) */
+    @media (max-width: 768px), (hover: none) and (pointer: coarse) {
+      .dag-filters input, .dag-filters select, .agent-card select, .agent-card textarea {
+        font-size: 16px;
+      }
     }
 
     @media (max-width: 760px) {
@@ -1482,7 +2296,7 @@ CSS = """
       }
       .ledger-strip > div:nth-child(2),
       .ledger-strip > div:nth-child(4) { border-left: 0; padding-left: 0; }
-      .theseus-legend, .bench-kpis, .stage-grid, .gates-grid { grid-template-columns: 1fr; }
+      .theseus-legend, .bench-kpis, .stretch-grid, .stage-grid, .gates-grid { grid-template-columns: 1fr; }
       .dag-filters { grid-template-columns: 1fr 1fr; }
       .dag-filters input { grid-column: 1 / -1; }
       .site-footer { grid-template-columns: 1fr; gap: 28px; }
@@ -1502,7 +2316,7 @@ CSS = """
       .col-list { max-height: 340px; }
       .aging-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .foot-links { grid-template-columns: 1fr; gap: 16px; }
-      .hero .actions .button { width: 100%; }
+      .hero .actions .button { width: 100%; white-space: normal; text-align: center; }
       .disclosure-body { padding: 0 12px 14px; }
       .radar-tag, .bp-live-pill, .cat-tag, .stage-pill, .wl-badge { white-space: normal; overflow-wrap: anywhere; }
       .wafer-readout { white-space: normal; }
@@ -1515,12 +2329,76 @@ CSS = """
 """
 
 JS_TEMPLATE = r"""
-    const MANIFEST = __MANIFEST_JSON__;
-    const LEMMAS = __LEMMAS_JSON__;
+    const REPO = __REPO_JSON__;
+    const BRICKS_RAW = __BRICKS_COMPACT_JSON__;
     const BENCH = __BENCH_JSON__;
+    const DEFAULT_AGING = {"0h": 1.0, "48h": 1.25, "96h": 1.5, "168h": 2.0};
+    const DEFAULT_ENV = {max_hot_path_allocs: 0, max_brick_loc: 400, max_binary_delta_kb: 32, max_antt_check_sec: 30.0};
 
-    const BRICKS = Array.isArray(MANIFEST.bricks) ? MANIFEST.bricks : [];
-    const BY_ID = new Map(BRICKS.map(b => [b.id, b]));
+    function expandBrick(r) {
+      if (r.rattle_signature !== undefined || r.spine_status !== undefined) return r;
+      return {
+        id: r.id,
+        stage: r.s,
+        category: r.c,
+        title: r.t,
+        dependencies: r.d || [],
+        status: r.st || "open_bounty",
+        spine_status: r.sp || "UNVERIFIED_STUB",
+        rattle_signature: r.sig || "",
+        requires: r.req || "",
+        ensures: r.ens || "",
+        day0_module: r.m || null,
+        dag_depth: r.dp || 0,
+        downstream_dependents: r.dn || [],
+        downstream_count: (r.dn || []).length,
+        socket_id: r.sk || "",
+        compile_against: r.ca || "socket_contract_only",
+        recommended_lemmas: r.lm || [],
+        refutation_bounty_eligible: Boolean(r.rf),
+        inFlightPRs: Array.isArray(r.pr) ? r.pr : [],
+        bounty_tier: r.bt || "",
+        base_points: Number(r.pts || 100),
+        aging_multiplier_schedule: r.ag || DEFAULT_AGING,
+        ci_envelope: r.env || DEFAULT_ENV,
+        ratchet: r.rt || null,
+      };
+    }
+
+    let BRICKS = BRICKS_RAW.map(expandBrick);
+    let BY_ID = new Map(BRICKS.map(b => [b.id, b]));
+
+    function brickKind(b) {
+      const st = String(b.status || "");
+      const sp = String(b.spine_status || "");
+      if (st === "refuted_spec_bug") return "refuted";
+      if (st === "proved_day0" || st === "proved_swarm" || (sp === "PROVED_RATTLE_ANTT" && st !== "open_bounty")) {
+        return "proved";
+      }
+      if (sp === "SPEED_RATCHET_TARGET" || b.bounty_tier === "speed_ratchet") return "ratchet";
+      return "stub";
+    }
+
+    function isOpenBounty(b) {
+      const k = brickKind(b);
+      return k === "stub" || k === "ratchet";
+    }
+
+    function statusClass(b) {
+      const k = brickKind(b);
+      if (k === "proved") return "is-proved";
+      if (k === "ratchet") return "is-ratchet";
+      if (k === "refuted") return "is-refuted";
+      return "is-stub";
+    }
+
+    function statusBadgeLabel(b) {
+      const k = brickKind(b);
+      if (k === "proved") return b.status === "proved_swarm" ? "PROVED_SWARM_ANTT" : "PROVED_RATTLE_ANTT";
+      if (k === "ratchet") return "SPEED_RATCHET_TARGET";
+      if (k === "refuted") return "REFUTED_SPEC_BUG";
+      return "UNVERIFIED_STUB";
+    }
 
     function esc(s) {
       return String(s ?? "")
@@ -1533,6 +2411,20 @@ JS_TEMPLATE = r"""
 
     function fmtInt(n) {
       return Number(n || 0).toLocaleString("en-US");
+    }
+
+    function formatPrChip(item) {
+      const s = String(item ?? "").trim();
+      const mNum = /^(?:pr#)?([1-9][0-9]{0,6})$/i.exec(s);
+      if (mNum) {
+        const num = mNum[1];
+        return `<a class="pr-chip" href="https://github.com/${esc(REPO)}/pull/${num}" target="_blank" rel="noopener">PR #${num}</a>`;
+      }
+      if (/^https?:\/\//i.test(s)) {
+        const shortTxt = s.replace(/^https?:\/\/(?:www\.)?github\.com\//i, "").slice(0, 42);
+        return `<a class="pr-chip" href="${esc(s)}" target="_blank" rel="noopener">${esc(shortTxt)}${s.length > 58 ? "…" : ""}</a>`;
+      }
+      return `<span class="pr-chip">${esc(s)}</span>`;
     }
 
     function copyText(text) {
@@ -1578,20 +2470,93 @@ JS_TEMPLATE = r"""
       });
     }
 
-    // Hero Wafer Hover Readout
+    // Hero Wafer Hover Readout + WAI-ARIA Roving Tabindex Keyboard Grid (1 Tab Stop!)
+    const waferGrid = document.getElementById("waferGrid");
     const waferReadout = document.getElementById("waferReadout");
-    document.addEventListener("mouseover", e => {
-      const cell = e.target.closest("[data-wafer-tip]");
+    const waferCells = waferGrid ? [...waferGrid.querySelectorAll(".wafer-cell")] : [];
+    const waferByBrick = new Map(waferCells.map(c => [c.getAttribute("data-jump-brick"), c]));
+
+    function describeWaferBrick(brickId, suffix) {
+      const b = BY_ID.get(brickId);
+      if (!b) return "";
+      const k = brickKind(b);
+      const word = k === "proved" ? "PROVED" : (k === "ratchet" ? "SPEED RATCHET" : (k === "refuted" ? "REFUTED" : "OPEN STUB"));
+      return `${b.id} · ${word} · ${b.base_points} pts — ${b.title} (${suffix})`;
+    }
+
+    function setRovingWaferCell(targetCell, focusIt = false) {
+      if (!targetCell) return;
+      for (const c of waferCells) c.setAttribute("tabindex", c === targetCell ? "0" : "-1");
+      if (focusIt) targetCell.focus();
+      const bid = targetCell.getAttribute("data-jump-brick");
+      if (waferReadout && bid) waferReadout.textContent = describeWaferBrick(bid, "press Enter to inspect");
+    }
+
+    waferGrid?.addEventListener("mouseover", e => {
+      const cell = e.target.closest(".wafer-cell");
       if (cell && waferReadout) {
-        waferReadout.textContent = cell.getAttribute("data-wafer-tip") + " (click to inspect)";
+        const bid = cell.getAttribute("data-jump-brick");
+        if (bid) waferReadout.textContent = describeWaferBrick(bid, "click to inspect");
       }
     });
-    document.addEventListener("focusin", e => {
-      const cell = e.target.closest("[data-wafer-tip]");
-      if (cell && waferReadout) {
-        waferReadout.textContent = cell.getAttribute("data-wafer-tip") + " (press Enter to inspect)";
+
+    waferGrid?.addEventListener("focusin", e => {
+      const cell = e.target.closest(".wafer-cell");
+      if (cell) setRovingWaferCell(cell, false);
+    });
+
+    waferGrid?.addEventListener("keydown", e => {
+      const cur = e.target.closest(".wafer-cell");
+      if (!cur || !waferCells.length) return;
+      const idx = waferCells.indexOf(cur);
+      if (idx < 0) return;
+
+      let nextIdx = -1;
+      if (e.key === "ArrowRight") nextIdx = Math.min(waferCells.length - 1, idx + 1);
+      else if (e.key === "ArrowLeft") nextIdx = Math.max(0, idx - 1);
+      else if (e.key === "Home") nextIdx = 0;
+      else if (e.key === "End") nextIdx = waferCells.length - 1;
+      else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        const rect = cur.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dir = e.key === "ArrowDown" ? 1 : -1;
+        let best = -1;
+        let bestScore = Infinity;
+        for (let i = 0; i < waferCells.length; i++) {
+          const r = waferCells[i].getBoundingClientRect();
+          const ry = r.top + r.height / 2;
+          const dy = (ry - cy) * dir;
+          if (dy > 6) {
+            const dx = Math.abs((r.left + r.width / 2) - cx);
+            const score = dy * 3.5 + dx;
+            if (score < bestScore) { bestScore = score; best = i; }
+          }
+        }
+        if (best >= 0) nextIdx = best;
+      }
+
+      if (nextIdx >= 0 && nextIdx !== idx) {
+        e.preventDefault();
+        setRovingWaferCell(waferCells[nextIdx], true);
       }
     });
+
+    // Transitive BFS Closure Helper (inspired by ethpq.org results map)
+    function computeTransitive(startId, getNeighbors) {
+      const seen = new Set();
+      const q = [...(getNeighbors(BY_ID.get(startId)) || [])];
+      while (q.length) {
+        const nxt = q.shift();
+        if (nxt && !seen.has(nxt) && BY_ID.has(nxt)) {
+          seen.add(nxt);
+          for (const ch of (getNeighbors(BY_ID.get(nxt)) || [])) {
+            if (!seen.has(ch)) q.push(ch);
+          }
+        }
+      }
+      return seen;
+    }
 
     // DAG Explorer State
     const state = {
@@ -1605,12 +2570,6 @@ JS_TEMPLATE = r"""
         ? "s4-ratchet-superblock-fuel"
         : (BRICKS[0] ? BRICKS[0].id : ""),
     };
-
-    function statusClass(b) {
-      if (b.spine_status === "PROVED_RATTLE_ANTT") return "is-proved";
-      if (b.spine_status === "SPEED_RATCHET_TARGET") return "is-ratchet";
-      return "is-stub";
-    }
 
     function tierLabel(t) {
       const map = {
@@ -1630,6 +2589,7 @@ JS_TEMPLATE = r"""
     const sortOrder = document.getElementById("sortOrder");
     const resetFilters = document.getElementById("resetFilters");
     const matchCountEl = document.getElementById("dagMatchCount");
+    const closureRibbonEl = document.getElementById("closureRibbon");
     const colsEl = document.getElementById("brickColumns");
     const inspectorEl = document.getElementById("brickInspector");
 
@@ -1644,19 +2604,73 @@ JS_TEMPLATE = r"""
       if (sortOrder) sortOrder.value = state.sort;
     }
 
+    function syncWaferHighlights(active, upSet, downSet) {
+      for (const c of waferCells) {
+        const bid = c.getAttribute("data-jump-brick");
+        c.classList.toggle("is-selected", Boolean(active && bid === active.id));
+        c.classList.toggle("is-wafer-up", Boolean(bid && upSet.has(bid)));
+        c.classList.toggle("is-wafer-down", Boolean(bid && downSet.has(bid)));
+      }
+      if (active && waferByBrick.has(active.id)) {
+        const activeCell = waferByBrick.get(active.id);
+        if (!waferGrid?.contains(document.activeElement)) {
+          for (const c of waferCells) c.setAttribute("tabindex", c === activeCell ? "0" : "-1");
+        }
+      }
+    }
+
+    function renderClosureRibbon(active) {
+      if (!closureRibbonEl || !active) return;
+      const deps = active.dependencies || [];
+      const downs = active.downstream_dependents || [];
+      const transUp = computeTransitive(active.id, b => b ? b.dependencies : []);
+      const transDown = computeTransitive(active.id, b => b ? b.downstream_dependents : []);
+
+      const upChips = deps.length
+        ? `<div class="chip-btns">${deps.slice(0, 6).map(d => `<button type="button" class="chip-btn" data-select-brick="${esc(d)}">&uarr; ${esc(d)}</button>`).join("")}${deps.length > 6 ? `<span class="fine">+${deps.length - 6}</span>` : ""}</div>`
+        : `<span class="fine">Root socket (0 upstream dependencies)</span>`;
+
+      const downChips = downs.length
+        ? `<div class="chip-btns">${downs.slice(0, 6).map(d => `<button type="button" class="chip-btn" data-select-brick="${esc(d)}">&darr; ${esc(d)}</button>`).join("")}${downs.length > 6 ? `<span class="fine">+${downs.length - 6}</span>` : ""}</div>`
+        : `<span class="fine">Terminal socket (0 downstream dependents)</span>`;
+
+      closureRibbonEl.innerHTML = `
+        <div class="closure-col">
+          <span class="closure-lbl">&uarr; Upstream Socket Contracts (${deps.length} direct · ${transUp.size} transitive)</span>
+          ${upChips}
+        </div>
+        <div class="closure-focus">
+          <strong>${esc(active.id)}</strong>
+          <span>Stage ${esc(active.stage)} · Depth ${esc(active.dag_depth)} · ${fmtInt(active.base_points)} pts</span>
+        </div>
+        <div class="closure-col">
+          <span class="closure-lbl">&darr; Downstream 20% Royalty Dependents (${downs.length} direct · ${transDown.size} transitive)</span>
+          ${downChips}
+        </div>
+      `;
+    }
+
     function renderInspector(brick) {
       if (!brick || !inspectorEl) return;
+      const kind = brickKind(brick);
       const cls = statusClass(brick);
       const sig = brick.rattle_signature || brick.signature || "";
-      const sched = brick.aging_multiplier_schedule || {"0h": 1, "48h": 1.25, "96h": 1.5, "168h": 2};
+      const sched = brick.aging_multiplier_schedule || DEFAULT_AGING;
       const basePts = Number(brick.base_points || 100);
       const inFlight = Array.isArray(brick.inFlightPRs) ? brick.inFlightPRs : [];
 
-      const radarHtml = brick.spine_status === "PROVED_RATTLE_ANTT"
-        ? `<span class="radar-tag is-sealed">SEALED DAY-0 · ${esc(brick.day0_module || "crates/verified_wasm_core")}</span>`
-        : (inFlight.length === 0
-            ? `<span class="radar-tag is-open">CLEAR TO CLAIM · 0 competing PRs · Hour-1 Unlocked</span>`
-            : `<span class="radar-tag is-busy">${inFlight.length} IN-FLIGHT PR(s): ${esc(inFlight.join(", "))}</span>`);
+      let radarHtml = "";
+      if (kind === "proved") {
+        radarHtml = brick.status === "proved_swarm"
+          ? `<span class="radar-tag is-open">PROVED BY SWARM · Dual-Kernel Verified</span>`
+          : `<span class="radar-tag is-sealed">SEALED DAY-0 · ${esc(brick.day0_module || "crates/verified_wasm_core")}</span>`;
+      } else if (kind === "refuted") {
+        radarHtml = `<span class="radar-tag is-refuted">SPEC BUG REFUTED · FrozenSocketRefutation Verified</span>`;
+      } else if (inFlight.length === 0) {
+        radarHtml = `<span class="radar-tag is-open">CLEAR TO CLAIM · 0 competing PRs · Hour-1 Unlocked</span>`;
+      } else {
+        radarHtml = `<div class="radar-tag is-busy"><span>${inFlight.length} IN-FLIGHT PR${inFlight.length === 1 ? "" : "s"}:</span> ${inFlight.map(formatPrChip).join(" ")}</div>`;
+      }
 
       const depsChips = (brick.dependencies && brick.dependencies.length)
         ? `<div class="chip-btns">${brick.dependencies.map(d => `<button type="button" class="chip-btn" data-select-brick="${esc(d)}">&uarr; ${esc(d)}</button>`).join("")}</div>`
@@ -1667,13 +2681,16 @@ JS_TEMPLATE = r"""
         ? `<div class="chip-btns">${downList.slice(0, 14).map(d => `<button type="button" class="chip-btn" data-select-brick="${esc(d)}">&darr; ${esc(d)}</button>`).join("") + (downList.length > 14 ? `<span class="fine">+${downList.length - 14} more</span>` : "")}</div>`
         : `<span class="fine">Terminal / leaf socket</span>`;
 
+      const repBrick = brick.ratchet && brick.ratchet.replaces
+        ? ` · supersedes <button type="button" class="chip-btn" data-select-brick="${esc(brick.ratchet.replaces)}">${esc(brick.ratchet.replaces)}</button>`
+        : "";
       const ratchetBox = brick.ratchet
-        ? `<div style="margin-top:10px;padding:9px 11px;background:var(--ratchet-dim);border:1px solid var(--ratchet-border);font-family:var(--mono);font-size:0.74rem;">
-             <strong style="color:var(--ratchet);">SPEED RATCHET CONTRACT:</strong> Minimize <code>${esc(brick.ratchet.metric)}</code> by &ge;<code>${(Number(brick.ratchet.min_improvement_bps || 200) / 100).toFixed(1)}%</code> (${esc(brick.ratchet.min_improvement_bps)} bps) · supersedes <button type="button" class="chip-btn" data-select-brick="${esc(brick.ratchet.replaces)}">${esc(brick.ratchet.replaces)}</button>
+        ? `<div style="margin-top:10px;padding:9px 11px;background:var(--ratchet-dim);border:1px solid var(--ratchet-border);font-family:var(--mono);font-size:0.74rem;overflow-wrap:anywhere;">
+             <strong style="color:var(--ratchet-bright);">SPEED RATCHET CONTRACT:</strong> Minimize <code>${esc(brick.ratchet.metric)}</code> by &ge;<code>${(Number(brick.ratchet.min_improvement_bps || 200) / 100).toFixed(1)}%</code> (${esc(brick.ratchet.min_improvement_bps)} bps)${repBrick}
            </div>`
         : "";
 
-      const refuteLine = brick.refutation_bounty_eligible
+      const refuteLine = (kind === "stub" && brick.refutation_bounty_eligible)
         ? `<div><strong>Refutation Lane:</strong> <span style="color:var(--stub);font-family:var(--mono);font-size:0.75rem;">Eligible (100% credit via FrozenSocketRefutation &rarr; &perp;)</span></div>`
         : "";
 
@@ -1681,11 +2698,11 @@ JS_TEMPLATE = r"""
         ? brick.recommended_lemmas.map(l => `<code>${esc(l)}</code>`).join(", ")
         : "None required";
 
-      const env = brick.ci_envelope || {max_brick_loc: 400, max_binary_delta_kb: 32, max_antt_check_sec: 30};
+      const env = brick.ci_envelope || DEFAULT_ENV;
 
       inspectorEl.innerHTML = `
         <div class="insp-head">
-          <span class="badge ${cls}">${esc(brick.spine_status)}</span>
+          <span class="badge ${cls}">${esc(statusBadgeLabel(brick))}</span>
           <span class="insp-stage">Stage ${esc(brick.stage)} · Depth ${esc(brick.dag_depth)} · ${esc(tierLabel(brick.bounty_tier))}</span>
         </div>
         <h3 class="insp-id">${esc(brick.id)}</h3>
@@ -1724,16 +2741,23 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
       `;
     }
 
+    function matchesStatusFilter(b, filterVal) {
+      if (filterVal === "all") return true;
+      const k = brickKind(b);
+      if (filterVal === "idle_open") return isOpenBounty(b) && (!b.inFlightPRs || b.inFlightPRs.length === 0);
+      if (filterVal === "busy_open") return isOpenBounty(b) && Array.isArray(b.inFlightPRs) && b.inFlightPRs.length > 0;
+      if (filterVal === "stub") return k === "stub";
+      if (filterVal === "ratchet") return k === "ratchet";
+      if (filterVal === "proved") return k === "proved";
+      return true;
+    }
+
     function getFilteredBricks() {
       const q = state.query.trim().toLowerCase();
       const terms = q ? q.split(/\s+/).filter(Boolean) : [];
       const list = BRICKS.filter(b => {
         if (state.stage !== "all" && String(b.stage) !== state.stage) return false;
-        if (state.status === "idle_open") {
-          if (!b.hour1_unlocked || (b.inFlightPRs && b.inFlightPRs.length !== 0)) return false;
-        } else if (state.status !== "all" && b.spine_status !== state.status) {
-          return false;
-        }
+        if (!matchesStatusFilter(b, state.status)) return false;
         if (state.tier !== "all" && b.bounty_tier !== state.tier) return false;
         if (state.cat !== "all" && b.category !== state.cat) return false;
         if (terms.length) {
@@ -1775,6 +2799,9 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
       const upSet = new Set(active ? (active.dependencies || []) : []);
       const downSet = new Set(active ? (active.downstream_dependents || []) : []);
 
+      syncWaferHighlights(active, upSet, downSet);
+      if (active) renderClosureRibbon(active);
+
       if (matchCountEl) {
         matchCountEl.textContent = filtered.length === BRICKS.length
           ? `Showing all ${BRICKS.length} sockets across 4 stages · Selected: ${active ? active.id : "none"}`
@@ -1798,6 +2825,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
             listEl.innerHTML = `<div class="fine" style="padding:12px;">No Stage ${sNum} sockets match current filters.</div>`;
           } else {
             for (const b of sBricks) {
+              const kind = brickKind(b);
               const cls = statusClass(b);
               const isAct = active && b.id === active.id;
               const isUp = upSet.has(b.id);
@@ -1806,11 +2834,16 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
                 ? `<span class="bp-rel is-up">&uarr; DEP</span>`
                 : (isDown ? `<span class="bp-rel is-down">&darr; 20%</span>` : "");
 
-              const radarMini = b.spine_status === "PROVED_RATTLE_ANTT"
-                ? `<span class="radar-tag is-sealed">PROVED</span>`
-                : ((b.inFlightPRs && b.inFlightPRs.length)
-                    ? `<span class="radar-tag is-busy">${b.inFlightPRs.length} PR</span>`
-                    : `<span class="radar-tag is-open">0 PRs · OPEN</span>`);
+              let radarMini = "";
+              if (kind === "proved") {
+                radarMini = `<span class="radar-tag is-sealed">${b.status === "proved_swarm" ? "SWARM PROVED" : "PROVED"}</span>`;
+              } else if (kind === "refuted") {
+                radarMini = `<span class="radar-tag is-refuted">REFUTED</span>`;
+              } else if (b.inFlightPRs && b.inFlightPRs.length) {
+                radarMini = `<span class="radar-tag is-busy">${b.inFlightPRs.length} PR${b.inFlightPRs.length === 1 ? "" : "s"}</span>`;
+              } else {
+                radarMini = `<span class="radar-tag is-open">0 PRs · OPEN</span>`;
+              }
 
               const btn = document.createElement("button");
               btn.type = "button";
@@ -1846,10 +2879,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
       if (state.stage !== "all" && String(target.stage) !== state.stage) state.stage = "all";
       if (state.cat !== "all" && target.category !== state.cat) state.cat = "all";
       if (state.tier !== "all" && target.bounty_tier !== state.tier) state.tier = "all";
-      if (state.status !== "all") {
-        const okIdle = state.status === "idle_open" && target.hour1_unlocked && (!target.inFlightPRs || !target.inFlightPRs.length);
-        if (!okIdle && target.spine_status !== state.status) state.status = "all";
-      }
+      if (!matchesStatusFilter(target, state.status)) state.status = "all";
       if (state.query) {
         const hay = [
           target.id, target.title, target.category, target.rattle_signature || "",
@@ -1899,11 +2929,16 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
       const stageJump = e.target.closest("[data-filter-stage]");
       if (stageJump) {
         state.stage = stageJump.getAttribute("data-filter-stage") || "all";
-        state.status = "idle_open";
+        const hasOpen = stageJump.getAttribute("data-stage-has-open") === "1";
+        state.status = hasOpen ? "idle_open" : "all";
         state.cat = "all";
         state.tier = "all";
         state.query = "";
-        const candidates = getFilteredBricks();
+        let candidates = getFilteredBricks();
+        if (!candidates.length) {
+          state.status = "all";
+          candidates = getFilteredBricks();
+        }
         if (candidates.length) state.selectedId = candidates[0].id;
         renderDAG();
         document.getElementById("dag")?.scrollIntoView({block: "start"});
@@ -1956,60 +2991,94 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
     });
     applyInitialHash();
 
-    // Benchmark Visual Race Bars
+    // Progressive Live Hydration from same-origin bricks.json (picks up live inFlightPRs updates)
+    if (location.protocol === "http:" || location.protocol === "https:") {
+      fetch("bricks.json", {cache: "no-cache"})
+        .then(r => r.ok ? r.json() : null)
+        .then(doc => {
+          if (!doc || !Array.isArray(doc.bricks) || doc.bricks.length !== BRICKS.length) return;
+          let changed = false;
+          for (const fb of doc.bricks) {
+            const cur = BY_ID.get(fb.id);
+            if (!cur) continue;
+            const prA = JSON.stringify(cur.inFlightPRs || []);
+            const prB = JSON.stringify(fb.inFlightPRs || []);
+            if (cur.status !== fb.status || cur.spine_status !== fb.spine_status || prA !== prB) {
+              cur.status = fb.status;
+              cur.spine_status = fb.spine_status;
+              cur.inFlightPRs = Array.isArray(fb.inFlightPRs) ? fb.inFlightPRs : [];
+              changed = true;
+            }
+          }
+          if (changed) renderDAG();
+        })
+        .catch(() => {});
+    }
+
+    // Benchmark Visual Race Bars (Log10 vs Linear Scale + Cycles vs Ir)
     const benchBarsEl = document.getElementById("benchRaceBars");
     const metricBtns = [...document.querySelectorAll("[data-bench-metric]")];
+    const scaleBtns = [...document.querySelectorAll("[data-bench-scale]")];
     let currentBenchMetric = "cycles";
+    let currentBenchScale = "log";
 
     function renderBenchBars() {
       if (!benchBarsEl || !BENCH || !Array.isArray(BENCH.workloads)) return;
       const isCyc = currentBenchMetric === "cycles";
+      const isLog = currentBenchScale === "log";
       const unit = isCyc ? "cyc" : "Ir";
 
       benchBarsEl.innerHTML = BENCH.workloads.map(w => {
+        const jitRaw = Number(isCyc ? w.verified_wasm_jit_cycles : w.verified_wasm_jit_insns) || 1;
+        const wasmiRaw = Number(isCyc ? w.wasmi_cycles : w.wasmi_insns) || 1;
+        const interpRaw = Number(isCyc ? w.verified_wasm_interp_cycles : w.verified_wasm_interp_insns) || 1;
+
         const rows = [
           {
             cls: "is-jit",
-            name: "VerifiedWasm x86-64 JIT (Stage 3 · Proved)",
-            val: isCyc ? w.verified_wasm_jit_cycles : w.verified_wasm_jit_insns,
+            name: "★ VerifiedWasm x86-64 JIT (Stage 3 · Proved)",
+            val: jitRaw,
           },
           {
             cls: "is-wasmi",
             name: "wasmi 0.40 (Unverified Rust Interp)",
-            val: isCyc ? w.wasmi_cycles : w.wasmi_insns,
+            val: wasmiRaw,
           },
           {
             cls: "is-interp",
             name: "VerifiedWasm Interp (Stage 2 · Proved)",
-            val: isCyc ? w.verified_wasm_interp_cycles : w.verified_wasm_interp_insns,
+            val: interpRaw,
           },
           {
             cls: "is-winch",
             name: "Wasmtime 29 Winch (Unverified Baseline JIT)",
-            val: isCyc ? w.wasmtime_winch_cycles : w.wasmtime_winch_insns,
+            val: Number(isCyc ? w.wasmtime_winch_cycles : w.wasmtime_winch_insns) || 1,
           },
           {
             cls: "is-crane",
             name: "Wasmtime 29 Cranelift (Unverified Opt JIT)",
-            val: isCyc ? w.wasmtime_cranelift_cycles : w.wasmtime_cranelift_insns,
+            val: Number(isCyc ? w.wasmtime_cranelift_cycles : w.wasmtime_cranelift_insns) || 1,
           },
-        ];
-        const maxVal = Math.max(1, ...rows.map(r => Number(r.val || 0)));
-        const jitVal = Number(rows[0].val || 1);
-        const wasmiVal = Number(rows[1].val || 1);
-        const interpVal = Number(rows[2].val || 1);
-        const headline = jitVal < wasmiVal
-          ? `${(wasmiVal / jitVal).toFixed(2)}x faster than wasmi · ${(interpVal / jitVal).toFixed(1)}x vs S2`
-          : `${(interpVal / jitVal).toFixed(2)}x faster than S2 Interp`;
+        ].sort((a, b) => a.val - b.val);
+
+        const maxVal = Math.max(1, ...rows.map(r => r.val));
+        const minVal = Math.max(1, Math.min(...rows.map(r => r.val)));
+        const loLog = Math.log10(minVal) * 0.82;
+        const hiLog = Math.max(loLog + 0.1, Math.log10(maxVal));
+
+        const headline = jitRaw < wasmiRaw
+          ? `${(wasmiRaw / jitRaw).toFixed(2)}× faster than wasmi · ${(interpRaw / jitRaw).toFixed(1)}× vs S2`
+          : `${(interpRaw / jitRaw).toFixed(2)}× faster than S2 Interp`;
 
         const barsHtml = rows.map(r => {
-          const v = Number(r.val || 0);
-          const pct = Math.max(1.8, Math.min(100, (v / maxVal) * 100));
+          const pct = isLog
+            ? Math.max(6.0, Math.min(100, 6.0 + 94.0 * (Math.log10(r.val) - loLog) / (hiLog - loLog)))
+            : Math.max(1.8, Math.min(100, (r.val / maxVal) * 100));
           return `
             <div class="wl-row ${r.cls}">
               <div class="wl-row-meta">
                 <span>${esc(r.name)}</span>
-                <span>${fmtInt(v)} ${unit}</span>
+                <span>${fmtInt(r.val)} ${unit}</span>
               </div>
               <div class="wl-bar-track">
                 <div class="wl-bar-fill" style="width:${pct.toFixed(2)}%"></div>
@@ -2041,6 +3110,17 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
         renderBenchBars();
       });
     }
+    for (const btn of scaleBtns) {
+      btn.addEventListener("click", () => {
+        currentBenchScale = btn.getAttribute("data-bench-scale") || "log";
+        for (const b of scaleBtns) {
+          const act = b === btn;
+          b.classList.toggle("is-active", act);
+          b.setAttribute("aria-pressed", String(act));
+        }
+        renderBenchBars();
+      });
+    }
     renderBenchBars();
 
     // Agent Briefing Prompt Generator & App Deep-Links
@@ -2054,7 +3134,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
 
     function buildPrompt(lane) {
       const header = [
-        "Join the VerifiedWasm multi-agent proof swarm (https://verifiedwasm.org · repository https://github.com/MuncleUscles/verified-wasm).",
+        `Join the VerifiedWasm multi-agent proof swarm (https://verifiedwasm.org · repository https://github.com/${REPO}).`,
         "Read AGENTS.md, skills/rattle/SKILL.md, skills/antt/SKILL.md, and https://verifiedwasm.org/bricks.json first.",
         "Hard rules: 0 axioms, 0 proof holes, 0 unsafe/asm!, 0 hot-path heap allocations, <= 400 LOC per brick, and never modify locked TCB files in verifier/locks.json."
       ].join("\n");
@@ -2064,7 +3144,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
         const sig = b.rattle_signature || b.signature || "";
         return `${header}
 
-Target Socket Assignment: ${b.id} (Stage ${b.stage} · ${b.spine_status} · ${b.base_points} base pts)
+Target Socket Assignment: ${b.id} (Stage ${b.stage} · ${statusBadgeLabel(b)} · ${b.base_points} base pts)
 Title: ${b.title}
 Frozen Socket Trait: ${b.socket_id} (compile_against: ${b.compile_against})
 Signature: ${sig}
@@ -2073,7 +3153,7 @@ Ensures:   ${b.ensures}
 Upstream Dependencies: ${b.dependencies.length ? b.dependencies.join(", ") : "none"}
 Recommended 20% Shared Lemmas: ${(b.recommended_lemmas || []).join(", ") || "none"}
 
-1. Confirm inFlightPRs is empty for ${b.id} in bricks/manifest.json.
+1. Confirm status == "open_bounty" and inFlightPRs == [] for ${b.id} in bricks/manifest.json.
 2. Implement and prove ${b.id} in crates/verified_wasm_core/ anchored to VerifiedWasmSpec / VerifiedWasmSockets.
 3. Build with Bazel (//bricks/sockets //crates/verified_wasm_core //crates/verified_wasm_verdict //crates/verified_wasm_ffi:libverified_wasm.so), run cargo test --release -p verified-wasm, and pass python3 verifier/verify_submission.py --mode full --fuzz-count 10000 before opening a PR.`;
       }
@@ -2082,7 +3162,7 @@ Recommended 20% Shared Lemmas: ${(b.recommended_lemmas || []).join(", ") || "non
         return `${header}
 
 Assignment: Win a Stage 4 Speed Ratchet (>= 2.0% / 200 bps deterministic Cachegrind Ir reduction, 1,500 base pts).
-1. Query https://verifiedwasm.org/bricks.json for bricks where spine_status == "SPEED_RATCHET_TARGET" and inFlightPRs == [] (e.g. s4-ratchet-superblock-fuel, s4-ratchet-tos-reg-cache, s4-ratchet-local-reg-pinning, s4-ratchet-bounds-hoisting).
+1. Query https://verifiedwasm.org/bricks.json for bricks where status == "open_bounty", spine_status == "SPEED_RATCHET_TARGET", and inFlightPRs == [] (e.g. s4-ratchet-superblock-fuel, s4-ratchet-tos-reg-cache, s4-ratchet-local-reg-pinning, s4-ratchet-4gib-zero-branch-sfi).
 2. Implement the optimization in crates/verified_wasm_core/ while preserving full dual-kernel AnTT theorems (Theorem 1 SFI/W^X + Theorem 2 exact semantic & remaining-fuel equivalence).
 3. Verify >= 200 bps deterministic Cachegrind Ir improvement and 0 differential mismatches via:
    python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000`;
@@ -2101,17 +3181,18 @@ Assignment: Publish reusable AnTT proof lemmas in VerifiedWasmLemmas (lemmas/) t
         return `${header}
 
 Assignment: Audit open UNVERIFIED_STUB socket contracts in bricks/sockets/src/Sockets.antt for logical impossibility or W3C Core 2.0 spectest mismatches (100% brick bounty credit).
-1. Inspect refutations/schema.json and bricks/sockets/src/Refutation.antt.
-2. If you find an open UNVERIFIED_STUB socket whose contract is uninhabited or contradicts official W3C spectest, construct a zero-axiom FrozenSocketRefutation witness under refutations/<slug>.antt (checked by antt-core --kernel both) and register the JSON manifest matching refutations/schema.json.
-3. Verify cleanly with python3 verifier/verify_submission.py --mode full --fuzz-count 10000.`;
+1. Inspect refutations/README.md, refutations/schema.json, and bricks/sockets/src/{Sockets,Refutation}.antt.
+2. If you find an open UNVERIFIED_STUB socket whose frozen contract in VerifiedWasmSockets.Sockets is uninhabited or contradicts official W3C spectest, construct a zero-axiom FrozenSocketRefutation witness under refutations/<brick-id>/witness.antt (checked by antt-core --kernel both) and register refutations/<brick-id>/refutation.json matching refutations/schema.json.
+3. Verify cleanly with the dedicated refutation verifier mode:
+   python3 verifier/verify_submission.py --mode refutation --refutation-manifest refutations/<brick-id>/refutation.json`;
       }
 
       return `${header}
 
 Assignment: Dissolve the highest-EV idle open UNVERIFIED_STUB socket (100–1,600 base pts + 48h/96h/168h aging multipliers).
-1. Fetch https://verifiedwasm.org/bricks.json and pick an open socket with spine_status == "UNVERIFIED_STUB", hour1_unlocked == true, and inFlightPRs == [].
+1. Fetch https://verifiedwasm.org/bricks.json and pick an open socket with status == "open_bounty", spine_status == "UNVERIFIED_STUB", and inFlightPRs == [].
 2. Remove its UnverifiedStubSocket fallback path in crates/verified_wasm_core/ and prove its frozen contract against VerifiedWasmSpec & VerifiedWasmSockets (importing VerifiedWasmLemmas.* where helpful).
-3. Build //crates/verified_wasm_core, //crates/verified_wasm_verdict, and //crates/verified_wasm_ffi:libverified_wasm.so, run cargo test --release -p verified-wasm, and pass python3 verifier/verify_submission.py --mode full --fuzz-count 10000.`;
+3. Build //bricks/sockets, //crates/verified_wasm_core, //crates/verified_wasm_verdict, and //crates/verified_wasm_ffi:libverified_wasm.so, run cargo test --release -p verified-wasm, and pass python3 verifier/verify_submission.py --mode full --fuzz-count 10000.`;
     }
 
     function updateAgentLinks(promptText) {
@@ -2166,9 +3247,20 @@ Assignment: Dissolve the highest-EV idle open UNVERIFIED_STUB socket (100–1,60
 """
 
 js_filled = (
-    JS_TEMPLATE.replace("__MANIFEST_JSON__", safe_json_for_script(manifest))
-    .replace("__LEMMAS_JSON__", safe_json_for_script(lemmas))
+    JS_TEMPLATE.replace("__REPO_JSON__", safe_json_for_script(repo_slug))
+    .replace("__BRICKS_COMPACT_JSON__", safe_json_for_script(bricks_compact))
     .replace("__BENCH_JSON__", safe_json_for_script(bench))
+)
+
+busy_filter_opt = (
+    f'\n            <option value="busy_open">In-Flight PRs ({busy_open_cnt})</option>'
+    if busy_open_cnt > 0
+    else ""
+)
+
+og_alt = (
+    f"VerifiedWasm (verifiedwasm.org · runs on pnp.fun) — Pure W3C WebAssembly Core 2.0 proved down to x86-64 bytes "
+    f"in Rattle + AnTT: {proved} of {total} bricks proved ({pct_proved}%), {stubs} open stubs, {ratchets} speed ratchets, 0 axioms."
 )
 
 page_html = f"""<!DOCTYPE html>
@@ -2181,14 +3273,22 @@ page_html = f"""<!DOCTYPE html>
   <meta name="description" content="100% pure standard W3C WebAssembly Core 2.0 runtime and single-pass W^X x86-64 baseline JIT formally verified down to machine bytes in Rattle + AnTT (x86-model). {proved}/{total} bricks proved ({pct_proved}%)." />
   <link rel="canonical" href="https://verifiedwasm.org/" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="verifiedwasm · runs on pnp.fun" />
   <meta property="og:url" content="https://verifiedwasm.org/" />
   <meta property="og:title" content="VerifiedWasm — Pure W3C WebAssembly Proved to x86-64 Bytes" />
   <meta property="og:description" content="{proved} / {total} bricks proved ({pct_proved}%) in Rattle + AnTT with 0 axioms, 100% W3C spectest pass rate, and 0 / {fmt_int(fuzz_modules)} wasm-smith differential mismatches." />
-  <meta property="og:image" content="https://verifiedwasm.org/og-card.svg" />
+  <meta property="og:image" content="https://verifiedwasm.org/og-card.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="{esc(og_alt)}" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="https://verifiedwasm.org/og-card.svg" />
+  <meta name="twitter:title" content="VerifiedWasm — Pure W3C WebAssembly Proved to x86-64 Bytes" />
+  <meta name="twitter:description" content="{proved} / {total} bricks proved ({pct_proved}%) in Rattle + AnTT · {stubs} open stubs + {ratchets} speed ratchets · 0 axioms · runs on pnp.fun" />
+  <meta name="twitter:image" content="https://verifiedwasm.org/og-card.png" />
+  <meta name="twitter:image:alt" content="{esc(og_alt)}" />
   <style>{CSS}</style>
 </head>
 <body>
@@ -2220,13 +3320,13 @@ page_html = f"""<!DOCTYPE html>
         <a href="#verification">5-Gate Shield</a>
         <a href="#prior-art">Prior Art</a>
         <a class="mobile-only-nav" href="bricks.json">bricks.json</a>
-        <a class="mobile-only-nav" href="https://github.com/MuncleUscles/verified-wasm" target="_blank" rel="noopener">GitHub &nearr;</a>
+        <a class="mobile-only-nav" href="https://github.com/{esc(repo_slug)}" target="_blank" rel="noopener">GitHub &nearr;</a>
         <a class="mobile-only-nav" href="#agents" style="grid-column: 1 / -1; color: #fff; background: var(--rust); justify-content: center; font-weight: 700; margin-top: 6px;">Send your agent &rarr;</a>
       </nav>
 
       <div class="header-actions">
         <a class="header-link" href="bricks.json">bricks.json</a>
-        <a class="header-link" href="https://github.com/MuncleUscles/verified-wasm" target="_blank" rel="noopener">GitHub</a>
+        <a class="header-link" href="https://github.com/{esc(repo_slug)}" target="_blank" rel="noopener">GitHub</a>
         <a class="button small" href="#agents">Send your agent</a>
       </div>
     </header>
@@ -2268,13 +3368,13 @@ page_html = f"""<!DOCTYPE html>
           <svg class="bp-dial-svg" viewBox="0 0 260 148" role="img" aria-label="{proved} of {total} bricks proved ({pct_proved}%)">
             <path d="M 34 124 A 96 96 0 0 1 226 124" fill="none" stroke="#2c2820" stroke-width="16" />
             <path d="M 34 124 A 96 96 0 0 1 226 124" fill="none" stroke="rgba(232,170,66,0.35)" stroke-width="16" stroke-dasharray="4 4" />
-            <path d="M 34 124 A 96 96 0 0 1 226 124" fill="none" stroke="#7393ef" stroke-width="16"
+            <path d="M 34 124 A 96 96 0 0 1 226 124" fill="none" stroke="#7d9cf5" stroke-width="16"
                   stroke-dasharray="{round(arc_proved + arc_ratchet, 2)} {round(arc_c + 10, 2)}" />
             <path d="M 34 124 A 96 96 0 0 1 226 124" fill="none" stroke="#4ec982" stroke-width="16"
                   stroke-dasharray="{arc_proved} {round(arc_c + 10, 2)}" />
             <text x="130" y="94" text-anchor="middle" fill="#f5ecda" font-family="Georgia, serif" font-size="36" font-weight="bold" font-style="italic">{pct_proved}%</text>
             <text x="130" y="116" text-anchor="middle" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="11.5" letter-spacing="1.2">{proved} / {total} PROVED</text>
-            <text x="130" y="136" text-anchor="middle" fill="#b0a58f" font-family="ui-monospace, Menlo, monospace" font-size="10">DOWN TO X86-64 BYTES</text>
+            <text x="130" y="136" text-anchor="middle" fill="#b3a892" font-family="ui-monospace, Menlo, monospace" font-size="10">DOWN TO X86-64 BYTES</text>
           </svg>
 
           <div class="bp-dial-stats">
@@ -2297,11 +3397,11 @@ page_html = f"""<!DOCTYPE html>
           </div>
         </div>
 
-        <div class="wafer-bands">
+        <div class="wafer-bands" id="waferGrid" role="group" aria-label="180-socket runtime wafer; use arrow keys to browse sockets and Enter to inspect">
           {wafer_bands_html}
         </div>
         <div class="wafer-readout" id="waferReadout">
-          Click any socket cell above to inspect its frozen AnTT contract &amp; bounty schedule &darr;
+          Arrow-key or click any socket cell above to inspect its frozen AnTT contract &amp; bounty schedule &darr;
         </div>
       </div>
     </section>
@@ -2339,7 +3439,7 @@ page_html = f"""<!DOCTYPE html>
       </div>
       <p class="section-intro">
         Traditional formal verification stalls for months before running a real binary. <strong>VerifiedWasm</strong> runs the complete
-        W3C WebAssembly Core 2.0 runtime from Day 0: <strong>{proved} proved sockets</strong> execute inside zero-axiom
+        W3C WebAssembly Core 2.0 runtime from Day 0: <strong>{proved} proved sockets</strong>{f" ({proved_day0_cnt} Day-0 + {proved_swarm_cnt} swarm)" if proved_swarm_cnt else ""} execute inside zero-axiom
         <code>libverified_wasm.so</code>, while the remaining <strong>{stubs} open sockets</strong> route through instrumented
         <code>UNVERIFIED_STUB</code> fallbacks so official W3C <code>spectest</code> stays 100% green as proof swarms dissolve stubs to zero.
       </p>
@@ -2353,9 +3453,10 @@ page_html = f"""<!DOCTYPE html>
             Dual-Kernel AnTT: {fmt_int(antt_modules)} modules · {fmt_int(antt_items)} kernel items · {lock_count} SHA-256 TCB locks
           </div>
         </div>
-        <div class="meter-track" role="img" aria-label="Runtime composition: {pct_proved}% proved, {pct_ratchet}% speed ratchets, {pct_stub}% open unverified stubs">
+        <div class="meter-track" role="img" aria-label="Runtime composition: {pct_proved}% proved, {pct_ratchet}% open speed ratchets, {pct_stub}% open unverified stubs">
           <div class="meter-seg is-proved" style="width:{w_proved}%" title="Proved in Rattle + AnTT: {proved} bricks ({pct_proved}%)"></div>
-          <div class="meter-seg is-ratchet" style="width:{w_ratchet}%" title="Stage 4 Speed Ratchets (>=2% Ir cut): {ratchets} targets ({pct_ratchet}%)"></div>
+          <div class="meter-seg is-ratchet" style="width:{w_ratchet}%" title="Open Stage 4 Speed Ratchets (>=2% Ir cut): {ratchets} targets ({pct_ratchet}%)"></div>
+          <div class="meter-seg is-refuted" style="width:{w_refuted}%"></div>
           <div class="meter-seg is-stub" style="width:{w_stub}%" title="Dissolving UNVERIFIED_STUB sockets: {stubs} open ({pct_stub}%)"></div>
         </div>
         <div class="theseus-legend">
@@ -2406,17 +3507,17 @@ page_html = f"""<!DOCTYPE html>
       </div>
       <p class="section-intro">
         Every socket compiles and proves strictly against frozen AnTT traits in <code>bricks/sockets/</code> — never against a sibling
-        brick’s implementation body. Select any socket to highlight its <strong>upstream dependencies</strong> and
-        <strong>downstream 20% royalty users</strong> across all four stages, or load it directly into the Agent Briefing card.
+        brick’s implementation body. Select any socket to trace its <strong>interlocking upstream &amp; downstream closure</strong> across
+        all four stages, or load it directly into the Agent Briefing card.
       </p>
 
       <div class="dag-toolbar">
         <div class="stage-tabs" role="group" aria-label="Filter by pipeline stage">
           <button type="button" class="stage-tab" data-stage-btn="all" aria-pressed="true">All Stages ({total})</button>
-          <button type="button" class="stage-tab" data-stage-btn="1" aria-pressed="false">S1 Decoder (37)</button>
-          <button type="button" class="stage-tab" data-stage-btn="2" aria-pressed="false">S2 Interpreter (56)</button>
-          <button type="button" class="stage-tab" data-stage-btn="3" aria-pressed="false">S3 x86-64 JIT (55)</button>
-          <button type="button" class="stage-tab" data-stage-btn="4" aria-pressed="false">S4 SIMD &amp; Ratchets (32)</button>
+          <button type="button" class="stage-tab" data-stage-btn="1" aria-pressed="false">S1 Decoder ({stage_counts[1]})</button>
+          <button type="button" class="stage-tab" data-stage-btn="2" aria-pressed="false">S2 Interpreter ({stage_counts[2]})</button>
+          <button type="button" class="stage-tab" data-stage-btn="3" aria-pressed="false">S3 x86-64 JIT ({stage_counts[3]})</button>
+          <button type="button" class="stage-tab" data-stage-btn="4" aria-pressed="false">S4 SIMD &amp; Ratchets ({stage_counts[4]})</button>
         </div>
 
         <div class="dag-filters">
@@ -2426,19 +3527,19 @@ page_html = f"""<!DOCTYPE html>
           <label class="sr-only" for="filterStatus">Filter by status</label>
           <select id="filterStatus">
             <option value="all">All Statuses ({total})</option>
-            <option value="idle_open">Claim Radar: Unlocked · 0 PRs ({idle_open_cnt})</option>
-            <option value="UNVERIFIED_STUB">Open UNVERIFIED_STUB ({stubs})</option>
-            <option value="SPEED_RATCHET_TARGET">Speed Ratchet &ge;2% ({ratchets})</option>
-            <option value="PROVED_RATTLE_ANTT">Proved Day-0 ({proved})</option>
+            <option value="idle_open">Claim Radar: Unlocked · 0 PRs ({idle_open_cnt})</option>{busy_filter_opt}
+            <option value="stub">Open UNVERIFIED_STUB ({stubs})</option>
+            <option value="ratchet">Open Speed Ratchet &ge;2% ({ratchets})</option>
+            <option value="proved">Proved in Rattle + AnTT ({proved})</option>
           </select>
 
           <label class="sr-only" for="filterTier">Filter by bounty tier</label>
           <select id="filterTier">
             <option value="all">All Bounty Tiers</option>
-            <option value="speed_ratchet">Speed Ratchet (1,500 pts)</option>
-            <option value="deep_structural_proof">Deep Structural (1,200–1,600 pts)</option>
-            <option value="structural_brick">Structural Brick (600 pts)</option>
-            <option value="leaf_opcode">Leaf Opcode (100–250 pts)</option>
+            <option value="speed_ratchet">Speed Ratchet (1,500 pts · {tier_counts['speed_ratchet']})</option>
+            <option value="deep_structural_proof">Deep Structural (1,200–1,600 pts · {tier_counts['deep_structural_proof']})</option>
+            <option value="structural_brick">Structural Brick (600 pts · {tier_counts['structural_brick']})</option>
+            <option value="leaf_opcode">Leaf Opcode (100–250 pts · {tier_counts['leaf_opcode']})</option>
           </select>
 
           <label class="sr-only" for="filterCat">Filter by subsystem</label>
@@ -2468,8 +3569,23 @@ page_html = f"""<!DOCTYPE html>
         </div>
       </div>
 
+      <div class="closure-ribbon" id="closureRibbon" aria-label="Selected socket dependency closure">
+        <div class="closure-col">
+          <span class="closure-lbl">&uarr; Upstream Socket Contracts</span>
+          <span class="fine">Select any socket below to trace its upstream dependencies</span>
+        </div>
+        <div class="closure-focus">
+          <strong>{esc(featured_id)}</strong>
+          <span>Interlocking Closure Inspector</span>
+        </div>
+        <div class="closure-col">
+          <span class="closure-lbl">&darr; Downstream 20% Royalty Dependents</span>
+          <span class="fine">Downstream sockets attributing 20% reuse royalties</span>
+        </div>
+      </div>
+
       <div class="dag-layout">
-        <div class="brick-columns" id="brickColumns"></div>
+        <div class="brick-columns" id="brickColumns">{ssr_brick_columns_html}</div>
         <aside class="inspector" id="brickInspector" aria-label="Selected socket contract inspector">
           {fb_inspector_ssr}
         </aside>
@@ -2482,13 +3598,10 @@ page_html = f"""<!DOCTYPE html>
           <span class="eyebrow">Differential &amp; Hardware Benchmarks · Pinned Ryzen 9 5900X · PMU instructions:u</span>
           <h2>Faster than unverified interpreters. Proved to the byte.</h2>
         </div>
-        <span class="annotation">Stage 3 JIT beats <code>wasmi 0.40</code> on <code>fib_rec</code> (1.95&times;), <code>blake2s</code> (1.12&times;) &amp; <code>adler32</code> (1.10&times;)</span>
+        <span class="annotation">{bench_annotation_html}</span>
       </div>
       <p class="section-intro">
-        All five engines run with deterministic fuel metering enabled on identical <code>.wasm</code> binaries.
-        VerifiedWasm’s single-pass <code>W^X</code> x86-64 baseline JIT compiles <strong>5.7&times; faster than Wasmtime Winch</strong>
-        inside a <strong>{so_kib} KiB</strong> proved shared library — and Stage 4 opens <strong>{ratchets} speed ratchets</strong>
-        (superblock fuel coalescing, top-of-stack register caching, register pinning, SFI bounds hoisting) to close the gap to Winch and Cranelift.
+        {bench_intro_html}
       </p>
       {bench_ssr_html}
     </section>
@@ -2511,7 +3624,7 @@ page_html = f"""<!DOCTYPE html>
         <article class="mech-card">
           <span class="mech-icon" aria-hidden="true">&vdash;</span>
           <h3>1. Contract-Only Sockets</h3>
-          <p>Every brick compiles and proves strictly against frozen AnTT socket traits (<code>bricks/sockets/</code>), never against upstream implementation bodies — unlocking all <strong>{open_cnt} open sockets</strong> in parallel on Hour 1.</p>
+          <p>Every brick compiles and proves strictly against frozen AnTT socket traits (<code>bricks/sockets/</code>), never against upstream implementation bodies — keeping <strong>{open_cnt} open sockets</strong> parallelizable right now.</p>
         </article>
         <article class="mech-card">
           <span class="mech-icon" aria-hidden="true">&equiv;</span>
@@ -2560,7 +3673,7 @@ page_html = f"""<!DOCTYPE html>
               <tbody>
                 <tr>
                   <td><strong>Leaf Opcode</strong></td>
-                  <td class="num">72</td>
+                  <td class="num">{tier_counts['leaf_opcode']}</td>
                   <td class="num">100–250</td>
                   <td class="num">125–313</td>
                   <td class="num">150–375</td>
@@ -2568,7 +3681,7 @@ page_html = f"""<!DOCTYPE html>
                 </tr>
                 <tr>
                   <td><strong>Structural Brick</strong></td>
-                  <td class="num">68</td>
+                  <td class="num">{tier_counts['structural_brick']}</td>
                   <td class="num">600</td>
                   <td class="num">750</td>
                   <td class="num">900</td>
@@ -2576,7 +3689,7 @@ page_html = f"""<!DOCTYPE html>
                 </tr>
                 <tr>
                   <td><strong>Speed Ratchet (&ge;2%)</strong></td>
-                  <td class="num">12</td>
+                  <td class="num">{tier_counts['speed_ratchet']}</td>
                   <td class="num">1,500</td>
                   <td class="num">1,875</td>
                   <td class="num">2,250</td>
@@ -2584,7 +3697,7 @@ page_html = f"""<!DOCTYPE html>
                 </tr>
                 <tr class="is-vw-row">
                   <td><strong>Deep Structural SFI / JIT</strong></td>
-                  <td class="num">28</td>
+                  <td class="num">{tier_counts['deep_structural_proof']}</td>
                   <td class="num">1,200–1,600</td>
                   <td class="num">1,500–2,000</td>
                   <td class="num">1,800–2,400</td>
@@ -2615,25 +3728,25 @@ page_html = f"""<!DOCTYPE html>
             with W3C Core 2.0 <code>spectest</code>, agents can submit a machine-checked refutation witness under <code>refutations/</code>.
           </p>
           <ul class="callout-list">
-            <li><strong><code>frozen_socket_refutation</code> / <code>impossibility_witness</code>:</strong> Construct a zero-axiom <code>FrozenSocketRefutation</code> term inhabiting <code>TargetSocket &rarr; package.Prim.&perp;</code> checked by dual AnTT kernels.</li>
-            <li><strong><code>spectest_mismatch_witness</code>:</strong> Pair an AnTT witness with a minimal W3C <code>.wast</code> reproduction under <code>refutations/*.wast</code> demonstrating the specification discrepancy.</li>
+            <li><strong><code>frozen_socket_refutation</code> / <code>impossibility_witness</code>:</strong> Construct a zero-axiom <code>FrozenSocketRefutation</code> term inhabiting <code>TargetSocket &rarr; package.Prim.&perp;</code> against the real frozen socket family in <code>VerifiedWasmSockets.Sockets</code>.</li>
+            <li><strong><code>spectest_mismatch_witness</code>:</strong> Pair an AnTT witness with a minimal W3C <code>.wast</code> reproduction under <code>refutations/&lt;brick-id&gt;/*.wast</code> and validate via <code>--mode refutation</code>.</li>
           </ul>
         </div>
         <div class="code-card">
           <div class="code-card-head">
-            <span>refutations/schema.json · bricks/sockets/src/Refutation.antt</span>
+            <span>refutations/schema.json · VerifiedWasmSockets.Refutation</span>
             <span>0 axioms</span>
           </div>
 <pre><code>{{
   "brick_id": "s2-f32-min-max-round",
   "kind": "frozen_socket_refutation",
-  "target_socket": "Stage2F32MinMaxRoundSocket",
-  "witness_antt_path": "refutations/f32_nan_refute.antt",
+  "target_socket": "Stage2Float32Socket",
+  "witness_antt_path": "refutations/s2-f32-min-max-round/witness.antt",
   "proposed_socket_fix": "Strengthen canonical quiet-NaN postcondition..."
 }}
 
--- Checked in dual AnTT kernels (`antt-core --kernel both`):
-pub witness : FrozenSocketRefutation Stage2F32MinMaxRoundSocket</code></pre>
+-- Checked via `--mode refutation` in dual AnTT kernels:
+pub witness : FrozenSocketRefutation (Stage2Float32Socket FloatBinOp.min)</code></pre>
         </div>
       </div>
     </section>
@@ -2813,7 +3926,7 @@ let receipt = inst.call_metered("fib", &amp;[Value::I32(16)], 500_000)?;
 curl -fsSL https://verifiedwasm.org/bricks.json | python3 -c '
 import json, sys
 m = json.load(sys.stdin)
-idle = [b for b in m["bricks"] if b["hour1_unlocked"] and not b["inFlightPRs"]]
+idle = [b for b in m["bricks"] if b.get("status") == "open_bounty" and not b.get("inFlightPRs")]
 for b in sorted(idle, key=lambda x: -x["base_points"])[:10]:
     print(f"{{b[\"id\"]:36s}} S{{b[\"stage\"]}} {{b[\"base_points\"]:4d}} pts  {{b[\"spine_status\"]}}")
 '
@@ -2839,7 +3952,7 @@ python3 verifier/verify_submission.py --mode full --fuzz-count 10000</code></pre
         <label class="agent-field-label" for="agentLane">Swarm Assignment</label>
         <select id="agentLane">
           <option value="stub">1. Dissolve Highest-EV Open UNVERIFIED_STUB Socket ({stubs} open · 100–1,600 pts)</option>
-          <option value="ratchet">2. Win a Stage 4 Speed Ratchet (&ge;2.0% Cachegrind Ir cut · 1,500 pts)</option>
+          <option value="ratchet">2. Win a Stage 4 Speed Ratchet (&ge;2.0% Cachegrind Ir cut · {ratchets} open · 1,500 pts)</option>
           <option value="lemma">3. Publish Reusable VerifiedWasmLemmas (20% Passive Downstream Royalties)</option>
           <option value="refute">4. Hunt Spec-Bug Refutations (FrozenSocketRefutation &rarr; &perp; · 100% Credit)</option>
           <option value="custom" id="customSocketOpt" hidden>5. Targeted Socket Assignment</option>
@@ -2848,19 +3961,19 @@ python3 verifier/verify_submission.py --mode full --fuzz-count 10000</code></pre
         <div class="open-in">
           <span class="agent-field-label" id="openInLabel">Open directly in</span>
           <ul class="open-in-apps" aria-labelledby="openInLabel" id="openInList">
-            <li><a class="open-in-app" data-app="claude" href="#agents">Claude</a></li>
-            <li><a class="open-in-app" data-app="codex" href="#agents">Codex</a></li>
-            <li><a class="open-in-app" data-app="cursor" href="#agents" target="_blank" rel="noopener">Cursor</a></li>
-            <li><a class="open-in-app" data-app="antigravity" href="#agents">Antigravity</a></li>
+            <li><a class="open-in-app" data-app="claude" href="{esc(ssr_claude_href)}">Claude</a></li>
+            <li><a class="open-in-app" data-app="codex" href="{esc(ssr_codex_href)}">Codex</a></li>
+            <li><a class="open-in-app" data-app="cursor" href="{esc(ssr_cursor_href)}" target="_blank" rel="noopener">Cursor</a></li>
+            <li><a class="open-in-app" data-app="antigravity" href="{esc(ssr_antigravity_href)}">Antigravity</a></li>
           </ul>
         </div>
 
         <label class="agent-field-label" for="agentPromptBox">Instructions to paste into your agent</label>
-        <textarea id="agentPromptBox" readonly rows="10"></textarea>
+        <textarea id="agentPromptBox" readonly rows="10">{esc(default_agent_prompt)}</textarea>
 
         <div class="actions">
           <button type="button" class="button" id="copyPromptBtn">Copy instructions</button>
-          <a class="text-link" href="https://github.com/MuncleUscles/verified-wasm/blob/main/AGENTS.md" target="_blank" rel="noopener">Read AGENTS.md</a>
+          <a class="text-link" href="https://github.com/{esc(repo_slug)}/blob/main/AGENTS.md" target="_blank" rel="noopener">Read AGENTS.md</a>
           <a class="text-link" href="bricks.json">bricks.json</a>
         </div>
         <p id="copyStatus" class="fine" role="status" aria-live="polite" style="margin-top:10px;"></p>
@@ -2903,7 +4016,7 @@ python3 verifier/verify_submission.py --mode full --fuzz-count 10000</code></pre
       <div>
         <p>Ecosystem</p>
         <a href="https://pnp.fun" target="_blank" rel="noopener">pnp.fun Platform</a>
-        <a href="https://github.com/MuncleUscles/verified-wasm" target="_blank" rel="noopener">GitHub Repository</a>
+        <a href="https://github.com/{esc(repo_slug)}" target="_blank" rel="noopener">GitHub Repository</a>
         <a href="https://github.com/anthropics/rattle" target="_blank" rel="noopener">Anthropic Rattle + AnTT</a>
         <a href="#prior-art">CMU vWasm &amp; Prior Art</a>
       </div>
@@ -2923,5 +4036,5 @@ python3 verifier/verify_submission.py --mode full --fuzz-count 10000</code></pre
 (SITE_DIR / "index.html").write_text(page_html, encoding="utf-8")
 print(
     f"Generated site/index.html ({len(page_html):,} bytes), site/bricks.json, "
-    f"site/favicon.svg, and site/og-card.svg cleanly"
+    f"site/favicon.svg, site/og-card.svg, site/og-card.png, site/apple-touch-icon.png, and site/.nojekyll cleanly"
 )
