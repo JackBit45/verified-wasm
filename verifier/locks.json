@@ -24,9 +24,9 @@
     "crates/verified_wasm_core/specs/Contracts.antt": "32aa3af6ee6e0d0051f33f885cc98c80b78dfdbe13baf74916b36c95970f821d",
     "crates/verified_wasm_verdict/BUILD.bazel": "3b64e70ad8513655449bed9a5c6bba6736c78f7cf6aa8730195ab80c7d0f1086",
     "verifier/diff_oracle/Cargo.toml": "178d4b27600b5e2a1361436bc767d3983e0134c9c1fbf9757cf8145a7e02faec",
-    "verifier/diff_oracle/src/main.rs": "5b333fa1f7b7ba9031057fcb5562f903d1c58b437cd303a79a55f8ec4fb06d77",
-    "verified-wasm/src/bin/ratchet_runner.rs": "7cc435bddbaab2e239130f6576bf1e38b908cea580126b5973061d0d249de61d",
-    "verifier/verify_submission.py": "e35a9b847149ff6d2e61ee779eb4cc2373d2df802e059dd5dbf925ab4937cf3a",
+    "verifier/diff_oracle/src/main.rs": "5a9e9c685a050d2676a09c93091aaeac4c5320ca12c5b002ae8695ebf50602b0",
+    "verified-wasm/src/bin/ratchet_runner.rs": "6c0013f5f3a25e08f1ecbdce52836a76eb610621a1bfb255957225d690aa2b30",
+    "verifier/verify_submission.py": "f1d18e55a3664913bfc26f0af38d65e9073be473219795951b565e52a598a660",
     "@rattle//x86-model/model.lock": "3dd021f176ea0ecf22189d20530a5b41eb5d8a5af84b26b17330c393381c3bcd"
   },
   "day0_verified_rt_sha256": {

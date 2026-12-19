@@ -6,7 +6,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C.UTF-8 \
     LANG=C.UTF-8 \
     RATTLE_HOME=/opt/rattle/rattle \
-    PATH="/opt/rattle/bin:/root/.cargo/bin:/usr/local/bin:/usr/bin:/bin"
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    BAZELISK_HOME=/opt/bazelisk \
+    PATH="/opt/rattle/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential \
@@ -20,14 +23,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       zstd \
     && curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /usr/local/bin/bazel \
     && chmod 0755 /usr/local/bin/bazel \
+    && mkdir -p /opt/bazelisk \
+    && USE_BAZEL_VERSION=9.3.1 /usr/local/bin/bazel --version \
+    && chmod -R a+rX /opt/bazelisk \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Rust `stable` toolchain (matching workspace Cargo.lock) + clippy + musl target for Rattle/AnTT
+# Install Rust `stable` toolchain (matching workspace Cargo.lock) + clippy + musl target under world-readable /usr/local/{rustup,cargo}
 RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+      --no-modify-path \
       --default-toolchain stable \
       --profile minimal \
       --component clippy \
-      --target x86_64-unknown-linux-musl
+      --target x86_64-unknown-linux-musl \
+    && chmod -R a+rX /usr/local/rustup /usr/local/cargo
 
 # Stage prebuilt Rattle + AnTT + x86-model SDK under /opt/rattle (read-only)
 WORKDIR /workspace

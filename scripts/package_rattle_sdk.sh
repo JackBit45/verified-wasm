@@ -111,12 +111,12 @@ for entry in "$SDK_ROOT/rattle"/* "$SDK_ROOT/rattle"/.[!.]*; do
   [[ -e "$entry" || -L "$entry" ]] || continue
   base="$(basename "$entry")"
   [[ "$base" == ".git" || "$base" == "build" ]] && continue
-  cp -a "$entry" "$STAGE_DIR/rattle/$base"
+  cp -a --no-preserve=xattr "$entry" "$STAGE_DIR/rattle/$base"
 done
 mkdir -p "$STAGE_DIR/rattle/build"
 install -m 0755 "$SDK_ROOT/rattle/build/rattle" "$STAGE_DIR/rattle/build/rattle"
 for bdir in call-table compiler mounts x86-model; do
-  cp -a "$SDK_ROOT/rattle/build/$bdir" "$STAGE_DIR/rattle/build/$bdir"
+  cp -a --no-preserve=xattr "$SDK_ROOT/rattle/build/$bdir" "$STAGE_DIR/rattle/build/$bdir"
 done
 
 # 2. Copy x86-model/ (excluding .git)
@@ -124,13 +124,13 @@ for entry in "$SDK_ROOT/x86-model"/* "$SDK_ROOT/x86-model"/.[!.]*; do
   [[ -e "$entry" || -L "$entry" ]] || continue
   base="$(basename "$entry")"
   [[ "$base" == ".git" ]] && continue
-  cp -a "$entry" "$STAGE_DIR/x86-model/$base"
+  cp -a --no-preserve=xattr "$entry" "$STAGE_DIR/x86-model/$base"
 done
 
 # 3. Copy required antt/ sources, stdlib/ports, and prebuilt release binaries (omitting intermediate target/ & mathlib/)
 for item in Cargo.toml Cargo.lock rust-toolchain.toml LICENSE NOTICE.md README.md crates kernels lib port third_party; do
   if [[ -e "$SDK_ROOT/antt/$item" || -L "$SDK_ROOT/antt/$item" ]]; then
-    cp -a "$SDK_ROOT/antt/$item" "$STAGE_DIR/antt/$item"
+    cp -a --no-preserve=xattr "$SDK_ROOT/antt/$item" "$STAGE_DIR/antt/$item"
   fi
 done
 install -m 0755 "$ANTT_BIN" "$STAGE_DIR/antt/target/release/antt"
@@ -155,7 +155,11 @@ while IFS= read -r -d '' link; do
 done < <(find "$STAGE_DIR" -type l -print0)
 
 echo "Compressing $OUT_FILE (zstd) ..."
-tar -C "$STAGE_DIR" -cf - rattle antt x86-model bin | zstd -T0 -15 -q -f -o "$OUT_FILE"
+TAR_FLAGS=()
+if tar --no-xattrs --version >/dev/null 2>&1; then
+  TAR_FLAGS+=(--no-xattrs)
+fi
+tar "${TAR_FLAGS[@]}" -C "$STAGE_DIR" -cf - rattle antt x86-model bin | zstd -T0 -15 -q -f -o "$OUT_FILE"
 
 SHA256="$(sha256sum "$OUT_FILE" | awk '{print $1}')"
 printf '%s  %s\n' "$SHA256" "$(basename "$OUT_FILE")" > "${OUT_FILE}.sha256"

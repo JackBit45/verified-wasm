@@ -596,6 +596,32 @@ fn run_wasm_smith_campaign(
     Ok(())
 }
 
+fn parse_salt_u64(raw: &str) -> u64 {
+    let trimmed = raw.trim();
+    assert!(!trimmed.is_empty(), "--salt must not be empty");
+    let direct = match trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => trimmed.parse::<u64>().ok(),
+    };
+    if let Some(v) = direct {
+        return v;
+    }
+    // Deterministically fold >64-bit hex or arbitrary CI run strings via FNV-1a + SplitMix64 mix.
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for &b in trimmed.as_bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01B3);
+    }
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^ (h >> 31)
+}
+
 fn main() {
     let mut fuzz_count: usize = 10_000;
     let mut salt: u64 = 0x2026_1218_5741_534D;
@@ -611,9 +637,8 @@ fn main() {
             }
             "--salt" => {
                 i += 1;
-                salt = u64::from_str_radix(args[i].trim_start_matches("0x"), 16)
-                    .or_else(|_| args[i].parse())
-                    .expect("valid --salt");
+                assert!(i < args.len(), "--salt requires a value");
+                salt = parse_salt_u64(&args[i]);
             }
             "--out" => {
                 i += 1;

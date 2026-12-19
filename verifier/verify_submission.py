@@ -125,6 +125,7 @@ def tool_env() -> dict[str, str]:
     extra_paths = [
         str(Path.home() / ".local/bin"),
         str(Path.home() / ".cargo/bin"),
+        "/usr/local/cargo/bin",
         "/opt/rattle/bin",
         "/usr/local/bin",
     ]
@@ -622,19 +623,40 @@ def run_rattle_crate_proof_gate(
     else:
         scratch_root = Path(tempfile.gettempdir())
 
+    repo_writable = os.access(repo_root, os.W_OK)
+    home_writable = os.access(Path.home(), os.W_OK)
+    rattle_link = repo_root / ".rattle-sdk"
+    if not (rattle_link.exists() and (rattle_link.resolve() / "MODULE.bazel").exists()) and repo_writable:
+        if rattle_link.is_symlink() or rattle_link.is_file():
+            rattle_link.unlink()
+        rattle_link.symlink_to(rattle_sdk)
+
     bazel_cmd = [bazel_bin]
     is_main_repo = (repo_root / ".git").exists()
     shm_base = None
-    if not is_main_repo:
+    shm_user_root = None
+    if (not is_main_repo) or (not repo_writable) or (not home_writable):
         shm_base = scratch_root / "vwasm-tmp-bazel" / f"pid-{os.getpid()}"
         shm_base.mkdir(parents=True, exist_ok=True)
+        if not home_writable:
+            shm_user_root = scratch_root / "vwasm-tmp-bazel-user" / f"pid-{os.getpid()}"
+            shm_user_root.mkdir(parents=True, exist_ok=True)
+            bazel_cmd.append(f"--output_user_root={shm_user_root}")
+        if is_constrained_ci:
+            bazel_cmd.append("--host_jvm_args=-Xmx1536m")
         bazel_cmd.append(f"--output_base={shm_base}")
     bazel_cmd.append("build")
+    if not repo_writable:
+        bazel_cmd.append("--symlink_prefix=/")
+    if not (rattle_link.exists() and (rattle_link.resolve() / "MODULE.bazel").exists()):
+        bazel_cmd.append(f"--override_module=rattle={rattle_sdk}")
     bazel_jobs = os.environ.get("BAZEL_JOBS")
     if not bazel_jobs and is_constrained_ci:
         bazel_jobs = str(min(os.cpu_count() or 4, 4))
     if bazel_jobs:
         bazel_cmd.append(f"--jobs={bazel_jobs}")
+    if is_constrained_ci:
+        bazel_cmd.append("--local_resources=memory=HOST_RAM*.65")
     disk_cache = os.environ.get("VERIFIED_WASM_BAZEL_DISK_CACHE")
     if not disk_cache:
         if use_dev_shm:
@@ -670,6 +692,19 @@ def run_rattle_crate_proof_gate(
 
         if full_build:
             bbin = repo_root / "bazel-bin"
+            if not bbin.is_dir():
+                info_cmd = [bazel_bin]
+                if shm_user_root is not None:
+                    info_cmd.append(f"--output_user_root={shm_user_root}")
+                if shm_base is not None:
+                    info_cmd.append(f"--output_base={shm_base}")
+                info_cmd.append("info")
+                if not (rattle_link.exists() and (rattle_link.resolve() / "MODULE.bazel").exists()):
+                    info_cmd.append(f"--override_module=rattle={rattle_sdk}")
+                info_cmd.append("bazel-bin")
+                iproc = subprocess.run(info_cmd, cwd=str(repo_root), env=env, capture_output=True, text=True)
+                if iproc.returncode == 0 and iproc.stdout.strip():
+                    bbin = Path(iproc.stdout.strip())
             verdict_out = bbin / "crates/verified_wasm_verdict/verified_wasm_verdict"
             so_out = bbin / "crates/verified_wasm_ffi/libverified_wasm.so"
             if not verdict_out.is_file() or not so_out.is_file():
@@ -757,13 +792,42 @@ def run_rattle_crate_proof_gate(
         return errors, meta
     finally:
         if shm_base is not None:
-            subprocess.run([bazel_bin, f"--output_base={shm_base}", "shutdown"], cwd=str(repo_root), env=env, capture_output=True)
-            if shm_base.exists():
-                subprocess.run(["chmod", "-R", "u+w", str(shm_base)], capture_output=True)
-                shutil.rmtree(shm_base, ignore_errors=True)
+            shut_cmd = [bazel_bin]
+            if shm_user_root is not None:
+                shut_cmd.append(f"--output_user_root={shm_user_root}")
+            shut_cmd.extend([f"--output_base={shm_base}", "shutdown"])
+            subprocess.run(shut_cmd, cwd=str(repo_root), env=env, capture_output=True)
+            for cleanup_dir in (shm_base, shm_user_root):
+                if cleanup_dir is not None and cleanup_dir.exists():
+                    subprocess.run(["chmod", "-R", "u+w", str(cleanup_dir)], capture_output=True)
+                    shutil.rmtree(cleanup_dir, ignore_errors=True)
+
+
+def resolve_cargo_target_dir(repo_root: Path, env: dict[str, str]) -> Path:
+    if env.get("CARGO_TARGET_DIR"):
+        return Path(env["CARGO_TARGET_DIR"])
+    default_target = repo_root / "target"
+    if os.access(repo_root, os.W_OK):
+        return default_target
+    if (default_target / "release/ratchet_runner").is_file() and (
+        default_target / "release/verified-wasm-diff-oracle"
+    ).is_file():
+        return default_target
+    runner_tmp = os.environ.get("RUNNER_TEMP")
+    scratch = Path(runner_tmp) if runner_tmp and Path(runner_tmp).is_dir() else Path(tempfile.gettempdir())
+    td = scratch / "vwasm-cargo-target"
+    td.mkdir(parents=True, exist_ok=True)
+    env["CARGO_TARGET_DIR"] = str(td)
+    return td
 
 
 def ensure_rust_harness_binaries(repo_root: Path, env: dict[str, str]) -> list[str]:
+    target_dir = resolve_cargo_target_dir(repo_root, env)
+    if not os.access(repo_root, os.W_OK) and (
+        (target_dir / "release/ratchet_runner").is_file()
+        and (target_dir / "release/verified-wasm-diff-oracle").is_file()
+    ):
+        return []
     cargo_bin = find_bin("cargo", env)
     if not cargo_bin:
         return ["missing `cargo` binary required to build differential oracle & ratchet runner"]
@@ -795,7 +859,7 @@ def run_ratchet_measurement(
     baseline_ir: int | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     errors: list[str] = []
-    ratchet_bin = repo_root / "target/release/ratchet_runner"
+    ratchet_bin = resolve_cargo_target_dir(repo_root, env) / "release/ratchet_runner"
     if not ratchet_bin.is_file():
         return ["missing compiled `target/release/ratchet_runner`"], {}
 
@@ -1043,7 +1107,7 @@ def main() -> int:
             all_errors.extend(cargo_errs)
             report["gates"]["differential_oracle"] = {"passed": False, "errors": cargo_errs}
         else:
-            oracle_bin = repo_root / "target/release/verified-wasm-diff-oracle"
+            oracle_bin = resolve_cargo_target_dir(repo_root, env) / "release/verified-wasm-diff-oracle"
             op = subprocess.run(
                 [
                     str(oracle_bin),

@@ -23,17 +23,20 @@ jobs:
       - name: Checkout VerifiedWasm
         uses: actions/checkout@v4
 
-      - name: Ensure GitHub Runner Disk Headroom & Bazel JVM Cap
+      - name: Ensure GitHub Runner Disk Headroom, Bazel JVM Cap & Writable /opt/rattle
         run: |
           FREE_GIB="$(df -BG / | awk 'NR==2 {gsub(/G/, "", $4); print $4}')"
-          if [[ "${GITHUB_ACTIONS:-}" == "true" && "${FREE_GIB:-0}" -lt 25 ]]; then
-            echo "Reclaiming unused preinstalled runner toolchains (free=${FREE_GIB}G < 25G)..."
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          if [[ "${GITHUB_ACTIONS:-}" == "true" && "${FREE_GIB:-0}" -lt 40 ]]; then
+            echo "Reclaiming unused preinstalled runner toolchains (free=${FREE_GIB}G < 40G; cold Bazel + disk cache + Cargo + RedTeam needs ~24G)..."
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
             df -h /
           fi
           if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
             echo "startup --host_jvm_args=-Xmx2560m" >> "$HOME/.bazelrc"
           fi
+          # Pre-create /opt/rattle owned by $USER BEFORE actions/cache@v4 so non-root tar restore into /opt/rattle succeeds on cache hits.
+          sudo mkdir -p /opt/rattle
+          sudo chown -R "$USER:$USER" /opt/rattle
 
       - name: Install Deterministic CI Dependencies (Valgrind Cachegrind, Musl, Zstd & Bazelisk)
         run: |
@@ -150,6 +153,10 @@ jobs:
             cd /opt/rattle/rattle
             ./bootstrap.sh
           )
+          # Prune multi-GiB bootstrap scratch so actions/cache@v4 post-step stays ~516 MiB (< 10 GiB limit).
+          rm -rf /opt/rattle/.git /opt/rattle/rattle/build/stage* /opt/rattle/rattle/build/cargo \
+            /opt/rattle/antt/target/release/deps /opt/rattle/antt/target/release/build \
+            /opt/rattle/antt/target/release/incremental /opt/rattle/antt/target/release/.fingerprint
 
       - name: Link Read-Only Rattle SDK
         run: |
@@ -178,6 +185,7 @@ jobs:
       - name: Clippy Lint Gate (`-D warnings` Across All Workspace Targets & Bench Engines)
         run: |
           cargo clippy --workspace --all-targets --features verified-wasm/bench-engines -- -D warnings
+          cargo clean --profile dev
 
       - name: Build Rust `verified-wasm` Crate, Ratchet Runner & Differential Oracle (`wasmtime` + `wasmi` + `wasm-smith`)
         run: |
@@ -187,11 +195,12 @@ jobs:
 
       - name: Run Full 5-Gate Adversarial Verifier (Live Cachegrind Deterministic Backend)
         run: |
+          SALT="0x$(printf '%s' "${GITHUB_RUN_ID:-0}:${GITHUB_RUN_ATTEMPT:-1}:${GITHUB_SHA:-20261219}" | sha256sum | cut -c1-16)"
           python3 verifier/verify_submission.py \
             --mode full \
             --metric-backend cachegrind \
             --fuzz-count 10000 \
-            --salt "0x${{ github.run_id }}20261219"
+            --salt "$SALT"
 
       - name: Run 17-Exploit Adversarial Red-Team Self-Test
         run: |

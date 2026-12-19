@@ -45,7 +45,7 @@
       "dual_kernel_passed": true,
       "modules_checked": 423,
       "kernel_items_checked": 32005,
-      "elapsed_sec": 5.164
+      "elapsed_sec": 5.257
     },
     "rattle_crate_proofs": {
       "passed": true,
@@ -57,7 +57,7 @@
         "//crates/verified_wasm_verdict",
         "//crates/verified_wasm_ffi:libverified_wasm.so"
       ],
-      "elapsed_sec": 0.403,
+      "elapsed_sec": 0.475,
       "closure_caches_checked": 21,
       "closure_modules_checked": 7339,
       "closure_kernel_items_checked": 1442303,
@@ -83,8 +83,8 @@
       "errors": [],
       "backend": "cachegrind_deterministic",
       "live_executed": true,
-      "retired_ir": 7954743,
-      "virtual_cycles": 10343093
+      "retired_ir": 7960350,
+      "virtual_cycles": 10359205
     }
   },
   "passed": true
