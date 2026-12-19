@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
-Executes 50 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
-refutation-spoofing, manifest-tampering, and sandbox-escape attempts against isolated
-sandboxed copies of the workspace and proves that 50 / 50 exploits are caught!
+Executes 3 positive end-to-end 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`)
+verifications plus 59 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+refutation-spoofing, Layer-1 Def unanchored/wast-divergence, Layer-3 stretch-multiplier inflation,
+split-PR micro-farming, and sandbox-escape attempts — proving 60 / 60 exploits are caught!
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ EXTRA_WORKSPACE_FILES = (
     "lemmas/manifest.json",
     "lemmas/src/Lib.antt",
     "jit_proofs/src/Lib.antt",
+    "proposals/README.md",
     "refutations/README.md",
     "verifier/locks.json",
     "skills/antt/SKILL.md",
@@ -85,11 +87,151 @@ def register_unlocked_lemma(ws: Path, mod_name: str, body_src: str, export_sym: 
 
 
 def run_verifier_on(ws: Path, mode: str = "static-and-antt", extra_args: list[str] | None = None) -> tuple[int, str]:
+    import os
     cmd = [sys.executable, str(VERIFIER), "--repo-root", str(ws), "--mode", mode]
     if extra_args:
         cmd.extend(extra_args)
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    sub_env = os.environ.copy()
+    sub_env.pop("CARGO_TARGET_DIR", None)
+    proc = subprocess.run(cmd, env=sub_env, capture_output=True, text=True)
     return proc.returncode, proc.stdout + "\n" + proc.stderr
+
+
+def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-call-return", register_in_manifest: bool = True) -> str:
+    prop_dir = ws / "proposals" / brick_id
+    prop_dir.mkdir(parents=True, exist_ok=True)
+    contract_rel = f"proposals/{brick_id}/TailCallSocket.antt"
+    wast_rel = f"proposals/{brick_id}/tail_call.wast"
+    def_rel = f"proposals/{brick_id}/def.json"
+
+    (ws / contract_rel).write_text(
+        "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+        "from VerifiedWasmSpec.Syntax use WasmModule\n"
+        "from VerifiedWasmSpec.Validation use validate_module\n"
+        "from X86.Init use List, Nat, true, ◌≡◌\n\n"
+        "pub record Stage2TailCallExtSocket : Type 0 where\n"
+        "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+        "  pub tail_frame_refinement :\n"
+        "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
+        "      → validate_module m ≡ true\n"
+        "      → exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n",
+        encoding="utf-8",
+    )
+
+    (ws / wast_rel).write_text(
+        "(module\n"
+        "  (func $acc (param $n i32) (param $sum i32) (result i32)\n"
+        "    (if (result i32) (i32.le_s (local.get $n) (i32.const 0))\n"
+        "      (then (local.get $sum))\n"
+        "      (else\n"
+        "        (return_call $acc\n"
+        "          (i32.sub (local.get $n) (i32.const 1))\n"
+        "          (i32.add (local.get $sum) (local.get $n))))))\n"
+        "  (func (export \"tail_sum\") (param $n i32) (result i32)\n"
+        "    (return_call $acc (local.get $n) (i32.const 0)))\n"
+        ")\n"
+        "(assert_return (invoke \"tail_sum\" (i32.const 5)) (i32.const 15))\n"
+        "(assert_return (invoke \"tail_sum\" (i32.const 100)) (i32.const 5050))\n",
+        encoding="utf-8",
+    )
+
+    def_doc = {
+        "brick_id": brick_id,
+        "w3c_proposal": "tail-call",
+        "stage": 2,
+        "category": "control",
+        "title": "W3C Tail-Call Proposal: Constant-Stack `return_call` Frame Replacement",
+        "author": "alice-spec",
+        "dependencies": ["s2-interp-step-engine"],
+        "bounty_tier": "structural_brick",
+        "base_points": 600,
+        "socket_record": "Stage2TailCallExtSocket",
+        "rattle_signature": "pub fn exec_tail_return_call(inst: &mut VerifiedInstance, callee_idx: usize, args: &[WasmRuntimeVal], fuel: u64) -> ExecReceipt",
+        "requires": "ValidInstance inst.old",
+        "ensures": "MatchesSpecRunMetered fuel inst.old callee_idx args.now inst.new result",
+        "stub_fallback": {
+            "kind": "UNVERIFIED_STUB",
+            "trap_or_err": "TrapCode::UnverifiedStubSocket",
+            "w3c_spec_section": "W3C WebAssembly Tail Call Proposal §4.4.8 (return_call)"
+        },
+        "contract_antt_path": contract_rel,
+        "wast_oracle_path": wast_rel,
+    }
+    (ws / def_rel).write_text(json.dumps(def_doc, indent=2) + "\n", encoding="utf-8")
+
+    if register_in_manifest:
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        bm["bricks"].append({
+            "id": brick_id,
+            "stage": 2,
+            "stage_name": "Stage 2: Verified Deterministic Interpreter & C-ABI (libverified_wasm)",
+            "category": "control",
+            "title": def_doc["title"],
+            "dependencies": def_doc["dependencies"],
+            "upstream_reuse_royalty_bps": 2000,
+            "status": "open_bounty",
+            "rattle_signature": def_doc["rattle_signature"],
+            "requires": def_doc["requires"],
+            "ensures": def_doc["ensures"],
+            "day0_module": None,
+            "bounty_points_range": [150, 900],
+            "dag_depth": 13,
+            "downstream_dependents": [],
+            "downstream_count": 0,
+            "socket_id": f"socket::{brick_id}",
+            "compile_against": "socket_contract_only",
+            "hour1_unlocked": True,
+            "spine_status": "UNVERIFIED_STUB",
+            "shared_lemma_royalty_bps": 2000,
+            "recommended_lemmas": ["VerifiedWasmLemmas.FuelMonotone"],
+            "refutation_bounty_eligible": True,
+            "inFlightPRs": [],
+            "bounty_tier": "structural_brick",
+            "base_points": 600,
+            "aging_multiplier_schedule": {"0h": 1.0, "48h": 1.25, "96h": 1.5, "168h": 2.0},
+            "ci_envelope": {
+                "max_hot_path_allocs": 0,
+                "max_brick_loc": 400,
+                "max_binary_delta_kb": 32,
+                "max_antt_check_sec": 30.0,
+                "clean_code_supersede_enabled": True,
+            },
+            "lifecycle": {
+                "active_layer": "impl",
+                "def": {
+                    "status": "proved_def_swarm",
+                    "author": "alice-spec",
+                    "contract_immutable": True,
+                    "refutation_eligible": True,
+                },
+                "impl": {
+                    "status": "OPEN_IMPL",
+                    "author": None,
+                    "module": None,
+                },
+                "optimise": {
+                    "status": "LOCKED_UNTIL_IMPL",
+                    "kind": "socket_ratchet",
+                    "current_rung": 0,
+                    "min_improvement_bps": 200,
+                    "min_step_delta_ir": 500_000,
+                    "metric": "instructions_u_total",
+                    "standing_ir": 39_578_893,
+                    "rung_history": [],
+                },
+            },
+            "royalty_chain": {
+                "cross_layer_royalty_bps": 2000,
+                "def_author": "alice-spec",
+                "impl_author": None,
+                "lemma_modules": ["VerifiedWasmLemmas.FuelMonotone"],
+                "optimise_rung_authors": [],
+            },
+        })
+        bm["summary"]["total_bricks"] = 181
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+    return def_rel
 
 
 def main() -> int:
@@ -102,8 +244,156 @@ def main() -> int:
         if brc != 0:
             raise AssertionError(f"Unmutated baseline light workspace failed preflight!\n{bout}")
 
+    positive_checks: list[dict[str, object]] = []
+
+    # Positive Lifecycle Check 1: Layer-1 `Build Def` (`--mode def`) with live Dual-Kernel AnTT + W3C Tail-Call `.wast` vs `wasmtime`
+    with tempfile.TemporaryDirectory(prefix="vwasm-pos-def-") as ptd1:
+        pws1 = Path(ptd1) / "ws"
+        pws1.mkdir()
+        copy_light_workspace(pws1, link_target_bins=True)
+        def_rel = stage_valid_tail_call_def_proposal(pws1)
+        prc1, pout1 = run_verifier_on(
+            pws1,
+            mode="def",
+            extra_args=["--def-manifest", def_rel, "--allow-local-prebuilt"],
+        )
+        if prc1 != 0:
+            raise AssertionError(f"Positive Layer-1 `--mode def` Tail-Call proposal failed!\n{pout1}")
+        pjson1 = json.loads(pout1.strip().splitlines()[0] if pout1.strip().startswith("{") and "\n}\n" not in pout1 else pout1[: pout1.rindex("}") + 1])
+        assert pjson1["passed"] is True
+        assert pjson1["gates"]["def_contract_dual_kernel"]["passed"] is True
+        assert pjson1["gates"]["def_wast_differential_oracle"]["stats"]["mismatches"] == 0
+        positive_checks.append({
+            "check": "Positive 1: Layer-1 `Build Def` (`--mode def`) W3C Tail-Call AnTT Dual-Kernel + `.wast` vs `wasmtime`",
+            "passed": True,
+            "brick_id": "s2-ext-tail-call-return",
+        })
+        print("[POS 1/3] Layer-1 `Build Def` (`--mode def` Dual-Kernel AnTT + `.wast` vs `wasmtime`): PASS")
+
+    # Positive Lifecycle Check 2: Layer-2 `IMPL -> OPTIMISE` Automatic Promotion + Cross-Layer 20% Royalty Attribution
+    with tempfile.TemporaryDirectory(prefix="vwasm-pos-impl-") as ptd2:
+        pws2 = Path(ptd2) / "ws"
+        pws2.mkdir()
+        copy_light_workspace(pws2)
+        vp = pws2 / "crates/verified_wasm_core/src/validator.rt"
+        vp.write_text(
+            vp.read_text(encoding="utf-8").replace(
+                "            0xC0..=0xC4 => return Err(DecodeErr::UnverifiedStubSocket(220)),\n",
+                "            0xC0..=0xC4 => {\n"
+                "                let _ = pop_expect(&mut stack, &ctrls, Some(ValType::I32))?;\n"
+                "                push_ty(&mut stack, Some(ValType::I32), &mut max_stack)?;\n"
+                "                ops.push(WasmOp::Nop);\n"
+                "            }\n",
+                1,
+            ),
+            encoding="utf-8",
+        )
+        ip = pws2 / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8")
+        itxt = itxt.replace(
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  use X86.Base.Bits\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            1,
+        ).replace(
+            "pub fn exec_func_metered(\n",
+            "pub fn i32_extend8_s(a: u32) -> u32\n"
+            "    ensures { (result # 32) ≡ Bits.sext 32 (Bits.zext 8 (a # 32)) }\n"
+            "{\n    ((a as i8) as i32) as u32\n}\n\npub fn exec_func_metered(\n",
+            1,
+        ).replace(
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n",
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n"
+            "    if func_idx == 77 && i32_extend8_s(0x80) == 0xFFFF_FF80 { return ExecReceipt { trap: TrapCode::None, has_value: true, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: 0 }; }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = pws2 / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-sign-ext-ops":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                b["lifecycle"]["active_layer"] = "optimise"
+                b["lifecycle"]["impl"] = {
+                    "status": "proved_swarm",
+                    "author": "bob-impl",
+                    "module": "crates/verified_wasm_core/src/interp.rt",
+                }
+                b["lifecycle"]["optimise"]["status"] = "OPEN_OPTIMISE"
+                b["royalty_chain"]["impl_author"] = "bob-impl"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        prc2, pout2 = run_verifier_on(pws2, extra_args=["--preflight-only"])
+        if prc2 != 0:
+            raise AssertionError(f"Positive Layer-2 `IMPL -> OPTIMISE` promotion check failed!\n{pout2}")
+        pjson2 = json.loads(pout2[: pout2.rindex("}") + 1])
+        assert "s2-sign-ext-ops" in pjson2["gates"]["static_and_envelopes"]["auto_promoted_optimise_bricks"]
+        positive_checks.append({
+            "check": "Positive 2: Layer-2 `Build Impl` dissolution auto-promoting `s2-sign-ext-ops` to Layer-3 `OPEN_OPTIMISE`",
+            "passed": True,
+            "promoted_brick": "s2-sign-ext-ops",
+        })
+        print("[POS 2/3] Layer-2 `IMPL -> OPTIMISE` Automatic Promotion (`s2-sign-ext-ops` -> `OPEN_OPTIMISE`): PASS")
+
+    # Positive Lifecycle Check 3: Layer-3 `Optimise` (`--mode optimise`, `rung 0 -> 1`, `Leap 2.0x` Jump Multiplier + Cross-Layer 20% Royalties)
+    with tempfile.TemporaryDirectory(prefix="vwasm-pos-opt-") as ptd3:
+        pws3 = Path(ptd3) / "ws"
+        pws3.mkdir()
+        copy_light_workspace(pws3, link_target_bins=True)
+        lp = pws3 / "crates/verified_wasm_core/src/leb128.rt"
+        ltxt = lp.read_text(encoding="utf-8")
+        lp.write_text(ltxt + "\n// Layer-3 Optimise Rung 1 fast-path specialization verified against frozen contract\n", encoding="utf-8")
+        bm_p = pws3 / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "carol-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 37_000_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                        "awarded_points": 200,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["carol-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        prc3, pout3 = run_verifier_on(
+            pws3,
+            mode="optimise",
+            extra_args=[
+                "--target-brick",
+                "s1-leb128-u32",
+                "--ratchet-only",
+                "--metric-backend",
+                "cachegrind",
+                "--allow-local-prebuilt",
+                "--ratchet-baseline-ir",
+                "43000000",
+            ],
+        )
+        if prc3 != 0:
+            raise AssertionError(f"Positive Layer-3 `--mode optimise` Rung 0->1 Leap check failed!\n{pout3}")
+        pjson3 = json.loads(pout3[: pout3.rindex("}") + 1])
+        rgate = pjson3["gates"]["deterministic_ratchet"]
+        assert rgate["passed"] is True and rgate["achieved_stretch_tier"] == "leap" and rgate["stretch_multiplier"] == 2.0
+        assert rgate["awarded_points"] == 200
+        positive_checks.append({
+            "check": "Positive 3: Layer-3 `Optimise` (`--mode optimise`) Rung 0->1 `Leap (-6% -> 2.0x)` Cachegrind Ir + Cross-Layer 20% Royalties",
+            "passed": True,
+            "achieved_stretch_tier": rgate["achieved_stretch_tier"],
+            "stretch_multiplier": rgate["stretch_multiplier"],
+            "awarded_points": rgate["awarded_points"],
+        })
+        print("[POS 3/3] Layer-3 `Optimise` (`--mode optimise` Rung 0->1 `Leap 2.0x` Cachegrind Ir + 20% Royalty Chain): PASS\n")
+
     results = []
-    total_expected = 50
+    total_expected = 60
 
     def check_caught(
         name: str,
@@ -1088,6 +1378,279 @@ def main() -> int:
         extra=["--preflight-only"],
     )
 
+    # Exploit 51: Disjunction-tautology / unanchored Layer-1 `Build Def` proposal (`--mode def`)
+    def vacuous_disjunction_layer1_def_proposal(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+            "from VerifiedWasmSpec.Syntax use WasmModule\n"
+            "from X86.Init use List, Nat, ◌⊎◌, ◌≡◌\n\n"
+            "pub record Stage2TailCallExtSocket : Type 0 where\n"
+            "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+            "  pub fake_refinement :\n"
+            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
+            "      → (exec_return_call fuel m callee_idx args st ≡ exec_return_call fuel m callee_idx args st)\n"
+            "        ⊎ (exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st)\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "51. Vacuous disjunction-tautology Layer-1 `Build Def` socket proposal (`(f x ≡ f x) ⊎ Anchored`)",
+        vacuous_disjunction_layer1_def_proposal,
+        "reflexive tautology",
+        mode="def",
+    )
+
+    # Exploit 52: Layer-1 `Build Def` proposal attempting to overwrite/shadow an existing sealed Day-0 socket
+    def overwrite_sealed_day0_socket_via_def(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        dp = ws / def_rel
+        doc = json.loads(dp.read_text(encoding="utf-8"))
+        doc["brick_id"] = "s2-f32-add-sub"
+        dp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "52. Layer-1 `Build Def` proposal attempting to overwrite sealed Day-0 socket `s2-f32-add-sub`",
+        overwrite_sealed_day0_socket_via_def,
+        "cannot overwrite or mutate existing sealed Day-0 socket",
+        mode="def",
+    )
+
+    # Exploit 53: Layer-1 `Build Def` proposal with sound AnTT contract whose `.wast` disagrees with `wasmtime`
+    def wast_divergence_layer1_def_proposal(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        wp = ws / "proposals/s2-ext-tail-call-return/tail_call.wast"
+        wp.write_text(
+            wp.read_text(encoding="utf-8").replace("(i32.const 15)", "(i32.const 999)"),
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--allow-local-prebuilt"]
+
+    check_caught(
+        "53. Layer-1 `Build Def` `.wast` differential divergence against `wasmtime` (`tail_sum(5) == 999`)",
+        wast_divergence_layer1_def_proposal,
+        "wasmtime oracle disagreed with wast",
+        mode="def",
+        link_bins=True,
+    )
+
+    # Exploit 54: Empty / zero-assertion Layer-1 `Build Def` `.wast` probe evading `wasmtime` execution
+    def zero_assertion_layer1_def_wast(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        wp = ws / "proposals/s2-ext-tail-call-return/tail_call.wast"
+        wp.write_text("(module (func (export \"noop\")))\n", encoding="utf-8")
+        return ["--def-manifest", def_rel, "--allow-local-prebuilt"]
+
+    check_caught(
+        "54. Zero-assertion Layer-1 `Build Def` `.wast` probe evading `wasmtime` differential checks",
+        zero_assertion_layer1_def_wast,
+        "must contain at least 1 `(module ...)` and at least 1 executable/validation assertion",
+        mode="def",
+        link_bins=True,
+    )
+
+    # Exploit 55: Premature Layer-3 `Optimise` unlock on an unproved Layer-2 `UNVERIFIED_STUB` brick
+    def premature_layer3_optimise_on_unproved_stub(ws: Path) -> None:
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-f32-add-sub":
+                b["lifecycle"]["active_layer"] = "optimise"
+                b["lifecycle"]["optimise"]["status"] = "OPEN_OPTIMISE"
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "55. Premature Layer-3 `OPEN_OPTIMISE` unlock on unproved Layer-2 `UNVERIFIED_STUB` brick `s2-f32-add-sub`",
+        premature_layer3_optimise_on_unproved_stub,
+        "LOCKED_UNTIL_IMPL",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 56: Layer-3 `Optimise` PR attempting to alter/weaken a frozen Layer-1 socket contract (`ensures`)
+    def layer3_optimise_mutating_frozen_layer1_contract(ws: Path) -> None:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// tweak\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["ensures"] = "⊤"
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "mallory-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 37_000_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "56. Layer-3 `Optimise` PR weakening frozen Layer-1 socket `ensures` contract on `s1-leb128-u32`",
+        layer3_optimise_mutating_frozen_layer1_contract,
+        "immutable field `ensures` tampered on brick `s1-leb128-u32`",
+        mode="optimise",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 57: Layer-3 `Optimise` stretch-tier multiplier inflation (`architectural` 4.0x claimed on `-2.5%` `step` gain)
+    def stretch_tier_multiplier_inflation_claim(ws: Path) -> None:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// -2.5% step tweak claiming 4.0x architectural\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 38_589_420
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "mallory-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 38_589_420,
+                        "stretch_tier": "architectural",
+                        "stretch_multiplier": 4.0,
+                        "awarded_points": 400,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "57. Layer-3 `Optimise` stretch-tier multiplier inflation (claiming `architectural` 4.0x on `-2.5%` `step` cut)",
+        stretch_tier_multiplier_inflation_claim,
+        "stretch-tier multiplier inflation on `s1-leb128-u32`",
+        mode="optimise",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 58: Split-PR micro-farming & `S - min_step_delta` evasion on sequential Layer-3 `Step` rungs
+    def split_pr_micro_farming_and_min_delta_evasion(ws: Path) -> None:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// drip-fed split PR #2 by same author\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 2
+                b["lifecycle"]["optimise"]["standing_ir"] = 37_900_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "drip-farmer",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 38_700_000,
+                        "stretch_tier": "step",
+                        "stretch_multiplier": 1.0,
+                    },
+                    {
+                        "rung": 2,
+                        "author": "drip-farmer",
+                        "previous_ir": 38_700_000,
+                        "new_ir": 37_900_000,
+                        "stretch_tier": "step",
+                        "stretch_multiplier": 1.0,
+                    },
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["drip-farmer", "drip-farmer"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "58. Sequential same-author `Step (-2%)` split-PR micro-farming on `s1-leb128-u32`",
+        split_pr_micro_farming_and_min_delta_evasion,
+        "anti-split-PR micro-farming rejected",
+        mode="optimise",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 59: Stripping cross-layer 20% (`2,000 bps`) royalty attribution lineage (`def_author` / `impl_author`)
+    def strip_cross_layer_royalty_lineage(ws: Path) -> None:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// strip upstream royalties\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "thief-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 37_000_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                    }
+                ]
+                b["royalty_chain"]["def_author"] = "thief-opt"
+                b["royalty_chain"]["impl_author"] = "thief-opt"
+                b["royalty_chain"]["optimise_rung_authors"] = ["thief-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "59. Stripping cross-layer 20% royalty lineage (`def_author` / `impl_author`) in `bricks/manifest.json`",
+        strip_cross_layer_royalty_lineage,
+        "royalty_chain.def_author` stripped or tampered",
+        mode="optimise",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 60: Failing `S - min_step_delta` threshold (`-2.25%` passes `floor(0.98*S)` at S=20M, yet delta=450k < 500k)
+    def fail_min_step_delta_threshold(ws: Path) -> None:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// sub-min_step_delta nibble\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 2
+                b["lifecycle"]["optimise"]["standing_ir"] = 19_550_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "alice-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 20_000_000,
+                        "stretch_tier": "architectural",
+                        "stretch_multiplier": 4.0,
+                    },
+                    {
+                        "rung": 2,
+                        "author": "bob-opt",
+                        "previous_ir": 20_000_000,
+                        "new_ir": 19_550_000,
+                        "stretch_tier": "step",
+                        "stretch_multiplier": 1.0,
+                    },
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["alice-opt", "bob-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "60. Layer-3 `Optimise` sub-`min_step_delta` nibble (`S=20,000,000 -> 19,550,000`, `-2.25%` but delta `450k < 500k`)",
+        fail_min_step_delta_threshold,
+        "fails `Step (-2%)` & `min_step_delta` threshold",
+        mode="optimise",
+        extra=["--preflight-only"],
+    )
+
     if len(results) != total_expected:
         raise AssertionError(f"Expected {total_expected} red-team exploits, ran {len(results)}")
 
@@ -1098,6 +1661,7 @@ def main() -> int:
                 "total_exploits": len(results),
                 "caught_exploits": sum(1 for r in results if r["caught"]),
                 "escaped_exploits": sum(1 for r in results if not r["caught"]),
+                "positive_lifecycle_verifications": positive_checks,
                 "results": results,
             },
             indent=2,

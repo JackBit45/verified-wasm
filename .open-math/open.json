@@ -5,19 +5,36 @@
   "domain": "https://verifiedwasm.org",
   "lockup": "verifiedwasm \u00b7 runs on pnp.fun",
   "repository": "MuncleUscles/verified-wasm",
+  "lifecycle": {
+    "model": "3-layer-def-impl-optimise",
+    "layers": [
+      "1. Build Def",
+      "2. Build Impl",
+      "3. Optimise"
+    ],
+    "autoPromoteImplToOptimise": true,
+    "crossLayerRoyaltyBps": 2000,
+    "optimiseJumpMultipliers": {
+      "step_2pct": 1.0,
+      "leap_6pct": 2.0,
+      "architectural_15pct": 4.0
+    }
+  },
   "toolchain": {
     "language": "Rattle + AnTT",
     "machineModel": "x86-model",
     "dualKernelCheck": "antt-core --kernel both",
-    "differentialOracle": "W3C spectest (.wast) + 10,000 wasm-smith modules vs wasmtime",
+    "differentialOracle": "W3C spectest (.wast) + 56 per-brick probes + 12,000 wasm-smith modules vs wasmtime",
     "deterministicMetric": "Cachegrind Ir & virtual cycles (GitHub Actions ubuntu-24.04 compatible) + perf instructions:u"
   },
   "bricksManifest": "bricks/manifest.json",
   "lemmasManifest": "lemmas/manifest.json",
+  "proposalsDir": "proposals/",
+  "proposalsSchema": "proposals/schema.json",
   "refutationsDir": "refutations/",
   "policy": {
     "path": ".open-math/open-policy.json",
-    "version": 8,
-    "sha256": "7282c8eef0a64a983391517013be6b24710b6b46b851ac2fa731adaf7c80d512"
+    "version": 9,
+    "sha256": "1df1106bd1dfe38cd1f752b747f6d5a533477d18cae4593d6e3825930a84cbc8"
   }
 }

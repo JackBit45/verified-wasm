@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "VerifiedWasm Layer-1 Build Def Socket Proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "brick_id",
+    "w3c_proposal",
+    "stage",
+    "category",
+    "title",
+    "author",
+    "socket_record",
+    "rattle_signature",
+    "requires",
+    "ensures",
+    "stub_fallback",
+    "contract_antt_path",
+    "wast_oracle_path"
+  ],
+  "properties": {
+    "brick_id": {
+      "type": "string",
+      "pattern": "^s[1-4]-ext-[a-z0-9-]+$"
+    },
+    "w3c_proposal": {
+      "type": "string",
+      "enum": [
+        "tail-call",
+        "multi-memory",
+        "extended-const",
+        "exception-handling",
+        "gc",
+        "relaxed-simd",
+        "threads",
+        "memory64",
+        "wide-arithmetic",
+        "custom-page-sizes"
+      ]
+    },
+    "stage": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "category": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 12,
+      "maxLength": 240
+    },
+    "author": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]{2,64}$"
+    },
+    "dependencies": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "pattern": "^s[1-4]-[a-z0-9-]+$"
+      }
+    },
+    "bounty_tier": {
+      "type": "string",
+      "enum": [
+        "leaf_opcode",
+        "structural_brick",
+        "deep_structural_proof"
+      ]
+    },
+    "base_points": {
+      "type": "integer",
+      "minimum": 100,
+      "maximum": 1600
+    },
+    "socket_record": {
+      "type": "string",
+      "pattern": "^Stage[1-4][A-Za-z0-9]+ExtSocket$"
+    },
+    "rattle_signature": {
+      "type": "string",
+      "minLength": 12,
+      "maxLength": 320
+    },
+    "requires": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 320
+    },
+    "ensures": {
+      "type": "string",
+      "minLength": 4,
+      "maxLength": 320
+    },
+    "stub_fallback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "trap_or_err"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "UNVERIFIED_STUB"
+          ]
+        },
+        "trap_or_err": {
+          "type": "string",
+          "enum": [
+            "DecodeErr::UnverifiedStubSocket",
+            "TrapCode::UnverifiedStubSocket"
+          ]
+        },
+        "w3c_spec_section": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        }
+      }
+    },
+    "contract_antt_path": {
+      "type": "string",
+      "pattern": "^proposals/s[1-4]-ext-[a-z0-9-]+/[A-Za-z0-9_-]+\\.antt$"
+    },
+    "wast_oracle_path": {
+      "type": "string",
+      "pattern": "^proposals/s[1-4]-ext-[a-z0-9-]+/[A-Za-z0-9_-]+\\.wast$"
+    }
+  }
+}

@@ -1,17 +1,105 @@
 {
-  "policyVersion": 8,
+  "policyVersion": 9,
   "trackKind": "equivalence-ratchet-v1",
   "initiative": "VerifiedWasm",
   "domain": "https://verifiedwasm.org",
   "repository": "MuncleUscles/verified-wasm",
   "upstreamReuseRoyaltyBps": 2000,
+  "crossLayerRoyaltyBps": 2000,
   "sharedLemmaPackage": "VerifiedWasmLemmas",
   "ratchetMinImprovementBps": 200,
+  "ratchetMinStepDeltaIr": 500000,
+  "day0CachegrindBaselineIr": 39578893,
   "maxDirectDependencies": 8,
+  "proposalsDir": "proposals/",
+  "proposalsSchema": "proposals/schema.json",
+  "lifecycle": {
+    "model": "3-layer-def-impl-optimise",
+    "autoPromoteImplToOptimise": true,
+    "antiSplitPrMicroFarming": {
+      "enabled": true,
+      "rule": "Drip-feeding minor incremental tweaks across sequential PRs earns 0 points (accept: false) after the first credited installment; sequential same-author bare Step (-2%) rungs on the same socket are rejected in favor of consolidated Leap (-6% -> 2.0x) or Architectural (-15% -> 4.0x) jumps."
+    },
+    "crossLayerRoyaltyAttribution": {
+      "royaltyBps": 2000,
+      "lineageOrder": [
+        "layer1_def_author",
+        "layer2_impl_and_shared_lemma_authors",
+        "prior_layer3_optimise_rung_authors"
+      ]
+    },
+    "layers": [
+      {
+        "layer": 1,
+        "id": "def",
+        "name": "1. Build Def",
+        "verifierEntrypoint": "python3 verifier/verify_submission.py --mode def --def-manifest proposals/<brick-id>/def.json",
+        "schema": "proposals/schema.json",
+        "deliverables": [
+          "proposals/<brick-id>/def.json",
+          "proposals/<brick-id>/*.antt",
+          "proposals/<brick-id>/*.wast"
+        ],
+        "soundFrozenSpecAnchorRequired": true,
+        "wastWasmtimeZeroDivergenceRequired": true,
+        "downstreamRoyaltyBps": 2000
+      },
+      {
+        "layer": 2,
+        "id": "impl",
+        "name": "2. Build Impl",
+        "verifierEntrypoint": "python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000",
+        "autoPromotesToLayer3Optimise": true,
+        "upstreamDefRoyaltyBps": 2000,
+        "sharedLemmaRoyaltyBps": 2000,
+        "downstreamOptimiseRoyaltyBps": 2000
+      },
+      {
+        "layer": 3,
+        "id": "optimise",
+        "name": "3. Optimise",
+        "verifierEntrypoint": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
+        "preservesFrozenLayer1Contract": true,
+        "metric": "cachegrind_ir_total",
+        "direction": "minimize",
+        "standingBaselineIr": 39578893,
+        "minStepDeltaIr": 500000,
+        "stretchTiers": [
+          {
+            "tier": "step",
+            "label": "Step (-2%)",
+            "minImprovementBps": 200,
+            "formula": "new_metric <= min(floor(0.98 * S), S - min_step_delta)",
+            "starterTargetIr": 38787315,
+            "pointMultiplier": 1.0
+          },
+          {
+            "tier": "leap",
+            "label": "Leap (-6%)",
+            "minImprovementBps": 600,
+            "formula": "new_metric <= min(floor(0.94 * S), S - min_step_delta)",
+            "starterTargetIr": 37204159,
+            "pointMultiplier": 2.0
+          },
+          {
+            "tier": "architectural",
+            "label": "Architectural (-15%)",
+            "minImprovementBps": 1500,
+            "formula": "new_metric <= min(floor(0.85 * S), S - min_step_delta)",
+            "starterTargetIr": 33642059,
+            "pointMultiplier": 4.0
+          }
+        ],
+        "upstreamChainRoyaltyBps": 2000
+      }
+    ]
+  },
   "swarmMechanics": {
+    "threeLayerLifecycle": true,
     "contractOnlySockets": true,
     "shipOfTheseusExecutableSpine": true,
     "sharedLemmaRoyaltyBps": 2000,
+    "crossLayerRoyaltyBps": 2000,
     "specBugRefutationCreditPct": 100,
     "inFlightClaimRadar": true,
     "tieredBountyRangePts": [
@@ -24,6 +112,11 @@
       "96h": 1.5,
       "168h": 2.0
     },
+    "optimiseJumpMultipliers": {
+      "step_2pct": 1.0,
+      "leap_6pct": 2.0,
+      "architectural_15pct": 4.0
+    },
     "nonFunctionalEnvelopes": {
       "maxHotPathAllocs": 0,
       "maxBrickLoc": 400,
@@ -34,6 +127,9 @@
   },
   "verifier": {
     "entrypoint": "python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000",
+    "defEntrypoint": "python3 verifier/verify_submission.py --mode def --def-manifest proposals/<brick-id>/def.json",
+    "optimiseEntrypoint": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
+    "refutationEntrypoint": "python3 verifier/verify_submission.py --mode refutation --refutation-manifest refutations/<brick-id>/refutation.json",
     "dockerfile": "verifier/Dockerfile",
     "containerFlags": [
       "--network=none",
@@ -44,6 +140,8 @@
     "immutablePaths": [
       "spec/",
       "bricks/sockets/",
+      "proposals/schema.json",
+      "refutations/schema.json",
       "verifier/",
       ".open-math/"
     ]

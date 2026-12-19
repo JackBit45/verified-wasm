@@ -2,7 +2,14 @@
 """Generates and validates the 180-brick VerifiedWasm compositional swarm DAG (`bricks/manifest.json`)."""
 import hashlib
 import json
+import sys
 from pathlib import Path
+
+DAY0_CACHEGRIND_BASELINE_IR = 39_578_893
+OPTIMISE_MIN_STEP_DELTA_IR = 500_000
+STEP_TARGET_IR = min((DAY0_CACHEGRIND_BASELINE_IR * 98) // 100, DAY0_CACHEGRIND_BASELINE_IR - OPTIMISE_MIN_STEP_DELTA_IR)
+LEAP_TARGET_IR = min((DAY0_CACHEGRIND_BASELINE_IR * 94) // 100, DAY0_CACHEGRIND_BASELINE_IR - OPTIMISE_MIN_STEP_DELTA_IR)
+ARCH_TARGET_IR = min((DAY0_CACHEGRIND_BASELINE_IR * 85) // 100, DAY0_CACHEGRIND_BASELINE_IR - OPTIMISE_MIN_STEP_DELTA_IR)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -799,6 +806,53 @@ for item in BRICKS:
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": True,
     }
+    opt_entry = {
+        "status": "OPEN_OPTIMISE" if (is_proved or is_ratchet) else "LOCKED_UNTIL_IMPL",
+        "kind": "architectural_ratchet" if is_ratchet else "socket_ratchet",
+        "current_rung": 0,
+        "min_improvement_bps": 200,
+        "min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
+        "metric": item["ratchet"]["metric"] if is_ratchet else "instructions_u_total",
+        "standing_ir": DAY0_CACHEGRIND_BASELINE_IR,
+        "stretch_targets_ir": {
+            "step_2pct_1x": STEP_TARGET_IR,
+            "leap_6pct_2x": LEAP_TARGET_IR,
+            "architectural_15pct_4x": ARCH_TARGET_IR,
+        },
+        "rung_history": [],
+    }
+    if is_ratchet and "replaces" in item["ratchet"]:
+        opt_entry["replaces"] = item["ratchet"]["replaces"]
+    item["lifecycle"] = {
+        "active_layer": "optimise" if (is_proved or is_ratchet) else "impl",
+        "def": {
+            "status": "sealed_day0",
+            "author": "day0-spec",
+            "contract_immutable": True,
+            "refutation_eligible": item["refutation_bounty_eligible"],
+        },
+        "impl": (
+            {"status": "proved_day0", "author": "day0-core", "module": item["day0_module"]}
+            if is_proved
+            else (
+                {"status": "architectural_ratchet", "author": None, "module": None}
+                if is_ratchet
+                else {"status": "OPEN_IMPL", "author": None, "module": None}
+            )
+        ),
+        "optimise": opt_entry,
+    }
+    item["royalty_chain"] = {
+        "cross_layer_royalty_bps": 2000,
+        "def_author": "day0-spec",
+        "impl_author": "day0-core" if is_proved else None,
+        "lemma_modules": list(item["recommended_lemmas"]),
+        "optimise_rung_authors": [],
+    }
+
+open_impl_count = sum(1 for x in BRICKS if x["spine_status"] == "UNVERIFIED_STUB")
+open_arch_ratchets = sum(1 for x in BRICKS if x["spine_status"] == "SPEED_RATCHET_TARGET")
+proved_day0_total = sum(day0_counts.values())
 
 manifest = {
     "schema": "verified-wasm-bricks-v1",
@@ -808,17 +862,107 @@ manifest = {
     "repository": "MuncleUscles/verified-wasm",
     "upstream_reuse_royalty_bps": 2000,
     "ratchet_min_improvement_bps": 200,
+    "ratchet_min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
     "root_spec_package": "VerifiedWasmSpec",
     "x86_model_package": "X86",
+    "lifecycle_layers": {
+        "model": "def-impl-optimise-v1",
+        "cross_layer_royalty_bps": 2000,
+        "auto_promote_impl_to_optimise": True,
+        "anti_split_pr_micro_farming": True,
+        "day0_cachegrind_baseline_ir": DAY0_CACHEGRIND_BASELINE_IR,
+        "min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
+        "stretch_jump_multipliers": [
+            {
+                "tier": "step",
+                "label": "Step (-2%)",
+                "min_improvement_bps": 200,
+                "factor": 0.98,
+                "formula": "new_metric <= min(floor(0.98 * S), S - min_step_delta)",
+                "starter_target_ir": STEP_TARGET_IR,
+                "point_multiplier": 1.0,
+            },
+            {
+                "tier": "leap",
+                "label": "Leap (-6%)",
+                "min_improvement_bps": 600,
+                "factor": 0.94,
+                "formula": "new_metric <= min(floor(0.94 * S), S - min_step_delta)",
+                "starter_target_ir": LEAP_TARGET_IR,
+                "point_multiplier": 2.0,
+            },
+            {
+                "tier": "architectural",
+                "label": "Architectural (-15%)",
+                "min_improvement_bps": 1500,
+                "factor": 0.85,
+                "formula": "new_metric <= min(floor(0.85 * S), S - min_step_delta)",
+                "starter_target_ir": ARCH_TARGET_IR,
+                "point_multiplier": 4.0,
+            },
+        ],
+        "layers": {
+            "1_def": {
+                "id": "def",
+                "label": "1. Build Def",
+                "role": "Frozen W3C socket contract (requires/ensures sound-anchored to VerifiedWasmSpec) + UNVERIFIED_STUB fallback + isolated .wast vs wasmtime differential probe",
+                "submission_mode": "python3 verifier/verify_submission.py --mode def --def-manifest proposals/<brick-id>/def.json",
+                "proposals_dir": "proposals/",
+                "schema": "proposals/schema.json",
+                "sealed_day0_count": len(BRICKS),
+                "open_extension_domains": [
+                    "tail-call",
+                    "multi-memory",
+                    "extended-const",
+                    "exception-handling",
+                    "gc",
+                    "relaxed-simd",
+                    "threads",
+                    "memory64",
+                ],
+                "downstream_royalty_bps": 2000,
+            },
+            "2_impl": {
+                "id": "impl",
+                "label": "2. Build Impl",
+                "role": "First zero-axiom Rattle + Dual-Kernel AnTT proof dissolving UNVERIFIED_STUB within CI envelopes (0 hot allocs, <= 400 LOC, <= 32 KiB .so delta, < 30s check)",
+                "submission_mode": "python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000",
+                "proved_day0_count": proved_day0_total,
+                "open_impl_bounties": open_impl_count,
+                "auto_unlocks_layer3_optimise": True,
+                "downstream_royalty_bps": 2000,
+            },
+            "3_optimise": {
+                "id": "optimise",
+                "label": "3. Optimise",
+                "role": "Universal open-ended Cachegrind Ir speed ratchet on every proved socket + Stage-4 architectural ratchets with 1.0x / 2.0x / 4.0x jump multipliers",
+                "submission_mode": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
+                "unlocked_socket_ratchets": proved_day0_total,
+                "open_architectural_ratchets": open_arch_ratchets,
+                "total_open_optimise_targets": proved_day0_total + open_arch_ratchets,
+                "locked_until_impl_count": open_impl_count,
+                "min_improvement_bps": 200,
+                "min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
+                "upstream_royalty_bps": 2000,
+            },
+        },
+    },
     "swarm_mechanics": {
+        "three_layer_lifecycle": {
+            "enabled": True,
+            "pipeline": ["1. Build Def", "2. Build Impl", "3. Optimise"],
+            "auto_promote_impl_to_optimise": True,
+            "cross_layer_royalty_bps": 2000,
+            "jump_multipliers": {"step_2pct": 1.0, "leap_6pct": 2.0, "architectural_15pct": 4.0},
+        },
         "contract_only_sockets": {"enabled": True, "hour1_parallel_unlocked_bricks": sum(1 for x in BRICKS if x["hour1_unlocked"])},
         "ship_of_theseus_spine": {
             "enabled": True,
             "day0_spectest_pass_rate": "100%",
-            "proved_rattle_antt_bricks": sum(day0_counts.values()),
-            "unverified_stub_sockets": sum(1 for x in BRICKS if x["spine_status"] == "UNVERIFIED_STUB"),
-            "speed_ratchet_targets": sum(1 for x in BRICKS if x["spine_status"] == "SPEED_RATCHET_TARGET"),
-            "verified_binary_pct": round(100.0 * sum(day0_counts.values()) / len(BRICKS), 1),
+            "proved_rattle_antt_bricks": proved_day0_total,
+            "unverified_stub_sockets": open_impl_count,
+            "speed_ratchet_targets": open_arch_ratchets,
+            "verified_binary_pct": round(100.0 * proved_day0_total / len(BRICKS), 1),
         },
         "shared_lemma_royalties": {"package": "VerifiedWasmLemmas", "manifest": "lemmas/manifest.json", "royalty_bps": 2000},
         "spec_bug_refutations": {"enabled": True, "credit_pct": 100, "witness_module": "VerifiedWasmSockets.Refutation"},
@@ -827,10 +971,20 @@ manifest = {
     },
     "summary": {
         "total_bricks": len(BRICKS),
-        "proved_day0_bricks": sum(day0_counts.values()),
+        "proved_day0_bricks": proved_day0_total,
         "open_bounty_bricks": sum(open_counts.values()),
         "max_dag_depth": max(depths.values()),
         "total_dependency_edges": sum(len(x["dependencies"]) for x in BRICKS),
+        "layers": {
+            "def_sealed_day0": len(BRICKS),
+            "def_open_extension_lane": True,
+            "impl_proved_day0": proved_day0_total,
+            "impl_open_bounty": open_impl_count,
+            "optimise_open_socket_ratchets": proved_day0_total,
+            "optimise_open_arch_ratchets": open_arch_ratchets,
+            "optimise_total_open": proved_day0_total + open_arch_ratchets,
+            "optimise_locked_until_impl": open_impl_count,
+        },
         "stages": {
             str(s): {
                 "name": STAGE_NAMES[s],
@@ -849,170 +1003,173 @@ out_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print("Generated", out_path, "sha256=", hashlib.sha256(out_path.read_bytes()).hexdigest()[:16])
 print("Summary:", json.dumps(manifest["summary"], indent=2))
 
-# Emit frozen machine-checked AnTT typed socket interfaces (bricks/sockets/)
-sockets_dir = ROOT / "bricks" / "sockets" / "src"
-sockets_dir.mkdir(parents=True, exist_ok=True)
-(ROOT / "bricks" / "sockets" / "antt-project.json").write_text(json.dumps({
-    "name": "VerifiedWasmSockets",
-    "mounts": {
-        "VerifiedWasmSpec": "../spec",
-        "X86": "../compiler/backend/refinement/model/source/x86",
-        "native": "../antt/lib/native",
-        "std": "../antt/lib",
-    },
-    "native-extensions": ["nat", "char", "string"],
-}, indent=2) + "\n")
-(ROOT / "bricks" / "sockets" / "BUILD.bazel").write_text("""load("@rattle//bazel:antt.bzl", "antt_library")
+# Emit frozen machine-checked AnTT typed socket interfaces only when `--emit-sockets` is explicitly requested
+if "--emit-sockets" in sys.argv:
+    sockets_dir = ROOT / "bricks" / "sockets" / "src"
+    sockets_dir.mkdir(parents=True, exist_ok=True)
+    (ROOT / "bricks" / "sockets" / "antt-project.json").write_text(json.dumps({
+        "name": "VerifiedWasmSockets",
+        "mounts": {
+            "VerifiedWasmSpec": "../spec",
+            "X86": "../compiler/backend/refinement/model/source/x86",
+            "native": "../antt/lib/native",
+            "std": "../antt/lib",
+        },
+        "native-extensions": ["nat", "char", "string"],
+    }, indent=2) + "\n")
+    (ROOT / "bricks" / "sockets" / "BUILD.bazel").write_text("""load("@rattle//bazel:antt.bzl", "antt_library")
 
-antt_library(
-    name = "sockets",
-    folder = "sockets",
-    jobs = 4,
-    visibility = ["//visibility:public"],
-    deps = [
-        "//spec",
-        "@rattle//compiler/backend/refinement/model/source:x86",
-    ],
+    antt_library(
+        name = "sockets",
+        folder = "sockets",
+        jobs = 4,
+        visibility = ["//visibility:public"],
+        deps = [
+            "//spec",
+            "@rattle//compiler/backend/refinement/model/source:x86",
+        ],
+    )
+    """)
+
+    (sockets_dir / "Lib.antt").write_text("pub mod Sockets\npub mod Refutation\n")
+    (sockets_dir / "Sockets.antt").write_text("""-- Frozen AnTT Typed Socket Interfaces for the 180-Brick VerifiedWasm Compositional DAG.
+    -- Downstream bricks on pnp.fun compose purely through these immutable socket contracts,
+    -- unlocking all open sockets in parallel on Hour 1 and attributing 20% upstream royalties.
+    use X86.Base.Bits
+    from X86.Base.Bits use Byte
+    from X86.Base.Table use get
+    from X86.Init use List, Nat, Option, [], mulNat, some, true, ◌*◌, ◌<◌, ◌∷◌, ◌≡◌
+    from X86.State.Regs use Gpr
+    from X86.Syntax.Instr use Instr
+    from VerifiedWasmSpec.Semantics use
+        ExecOutcome, Result, Store, WasmVal, eval_f32_binop, eval_i32_binop, eval_i64_binop,
+        eval_simd_binop, mem_load_bytes, run_metered
+    from VerifiedWasmSpec.Syntax use
+        FloatBinOp, I32BinOp, I64BinOp, Instr as WasmInstr, MemArg, SimdOp, U32, U64, V128, WasmModule
+    from VerifiedWasmSpec.Validation use
+        EngineConfig, StackState, ValCtx, check_instr, decode_uleb32, validate_module,
+        validate_module_cfg
+    from VerifiedWasmSpec.X86JitSpec use
+        EncodesX86Seq, JitMachineRun, RegTable, SandboxRegions, Theorem1_SandboxContainment,
+        Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches, sfi_ea64
+
+    -- Stage 1 Granular Sockets (LEB128, Opcode Typechecker & Full Binary Module Validator)
+    pub record Stage1Leb128Socket : Type 0 where
+      pub decode : List Byte → Option (Nat × List Byte)
+      pub exact_uleb32 : (raw : List Byte) → decode raw ≡ decode_uleb32 raw
+
+    pub record Stage1OpcodeTypecheckSocket : Type 0 where
+      pub check : ValCtx → WasmInstr → StackState → Option StackState
+      pub exact_typing : (ctx : ValCtx) (ins : WasmInstr) (st : StackState) → check ctx ins st ≡ check_instr ctx ins st
+
+    pub record Stage1ValidatorSocket : Type 0 where
+      pub decode_and_validate : EngineConfig → List Byte → Option WasmModule
+      pub sound_wrt_spec :
+          (cfg : EngineConfig) (raw : List Byte) (m : WasmModule)
+          → decode_and_validate cfg raw ≡ some m
+          → validate_module_cfg cfg m ≡ true
+
+    -- Stage 2 Granular Sockets (32/64-bit Integer ALU, IEEE-754 Canonical-NaN Float ALU, SFI Memory & Interpreter)
+    pub record Stage2Alu32Socket (op : I32BinOp) : Type 0 where
+      pub eval : U32 → U32 → Result U32
+      pub exact_w3c : (a b : U32) → eval a b ≡ eval_i32_binop op a b
+
+    pub record Stage2Alu64Socket (op : I64BinOp) : Type 0 where
+      pub eval : U64 → U64 → Result U64
+      pub exact_w3c : (a b : U64) → eval a b ≡ eval_i64_binop op a b
+
+    pub record Stage2Float32Socket (op : FloatBinOp) : Type 0 where
+      pub eval : U32 → U32 → U32
+      pub exact_ieee_canon_nan : (a b : U32) → eval a b ≡ eval_f32_binop op a b
+
+    pub record Stage2MemoryLoadSocket : Type 0 where
+      pub load : List Byte → U32 → MemArg → (width : Nat) → Result (List Byte)
+      pub exact_bounds :
+          (mem : List Byte) (base : U32) (arg : MemArg) (w : Nat)
+          → load mem base arg w ≡ mem_load_bytes mem base arg w
+
+    pub record Stage2InterpreterSocket : Type 0 where
+      pub exec_export : (fuel : Nat) → WasmModule → (func_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome
+      pub exact_spec_refinement :
+          (fuel : Nat) (m : WasmModule) (func_idx : Nat) (args : List WasmVal) (st : Store)
+          → validate_module m ≡ true
+          → exec_export fuel m func_idx args st ≡ run_metered fuel m func_idx args st
+
+    -- Stage 3 Per-Opcode x86-64 Lowering Sockets:
+    -- Directly bridge emitted bytes -> `X86.Decode.Decoder.decode` -> `X86.Insn.Instr.dispatch` -> W3C `Semantics.antt`!
+    pub record Stage3RegAlu64Socket (op : I64BinOp) : Type 0 where
+      pub emitted_bytes : List Byte
+      pub step_len : U64
+      pub x86_instr : Instr
+      pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
+      pub executes_on_x86_model :
+          X86Dispatches x86_instr step_len (λ r t.
+            Result.ok (get t.gpr Gpr.rax) ≡ eval_i64_binop op (get r.gpr Gpr.rax) (get r.gpr Gpr.rcx))
+
+    pub record Stage3RegAlu32Socket (op : I32BinOp) : Type 0 where
+      pub emitted_bytes : List Byte
+      pub step_len : U64
+      pub x86_instr : Instr
+      pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
+      pub executes_and_zero_extends_on_x86_model :
+          X86Dispatches x86_instr step_len (λ r t.
+            (out32 : U32)
+            × (eval_i32_binop op (Bits.zext 32 (get r.gpr Gpr.rax)) (Bits.zext 32 (get r.gpr Gpr.rcx)) ≡ Result.ok out32)
+            × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32))
+
+    pub record Stage3SfiAddrSocket : Type 0 where
+      pub emitted_bytes : List Byte
+      pub step_len : U64
+      pub x86_instr : Instr
+      pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
+      pub executes_sfi_ea64_on_x86_model :
+          X86Dispatches x86_instr step_len (λ r t.
+            (base32 off32 : U32)
+            → get r.gpr Gpr.rax ≡ Bits.zext 64 base32
+            → get r.gpr Gpr.rdx ≡ Bits.zext 64 off32
+            → get t.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
+
+    -- Stage 3 Whole-Function Baseline JIT Socket (Consistent, Non-Vacuous Execution Binding)
+    pub record Stage3BaselineJitSocket : Type 0 where
+      pub compile_func : WasmModule → (func_idx : Nat) → Option (List Byte)
+      pub trace_x86 : WasmModule → (func_idx : Nat) → List Instr
+      pub run_compiled :
+          WasmModule → (func_idx : Nat) → SandboxRegions → (fuel : Nat) → List WasmVal → Store → RegTable → JitMachineRun
+      pub init_regs_bound :
+          (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
+          → (run_compiled m idx sb fuel args st iregs).init_regs ≡ iregs
+      pub containment :
+          (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
+          (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
+          → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
+          → Theorem1_SandboxContainment sb bytes (trace_x86 m idx) (run_compiled m idx sb fuel args st iregs)
+      pub equivalence :
+          (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
+          (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
+          → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
+          → Theorem2_SemanticEquivalence m idx fuel args st (run_compiled m idx sb fuel args st iregs)
+
+    -- Stage 4 Sockets: v128 SIMD Lane Equivalence & >= 2% (200 bps) Retired-Instruction Speed Ratchet
+    pub record Stage4SimdLaneSocket (op : SimdOp) : Type 0 where
+      pub eval : V128 → V128 → V128
+      pub exact_lanes : (a b : V128) → eval a b ≡ eval_simd_binop op a b
+
+    pub record Stage4RatchetSocket (A B : Type 0) : Type 0 where
+      pub baseline : A → B
+      pub candidate : A → B
+      pub semantic_equiv : (x : A) → candidate x ≡ baseline x
+      pub baseline_ir : Nat
+      pub candidate_ir : Nat
+      pub min_2pct_improvement : candidate_ir * 10000 < baseline_ir * 9801
+    """)
+
+
+(ROOT / "bricks" / "README.md").write_text(
+    f"# VerifiedWasm 180-Brick Compositional Swarm DAG (3-Layer `Def -> Impl -> Optimise` Lifecycle)\n\n"
+    f"- **Manifest:** `bricks/manifest.json` (`{manifest["summary"]["total_bricks"]}` bricks across 4 stages, `{manifest["summary"]["total_dependency_edges"]}` DAG edges, max depth `{manifest["summary"]["max_dag_depth"]}`)\n"
+    f"- **Layer 1 (`Build Def`):** `{manifest["summary"]["layers"]["def_sealed_day0"]}` sealed Day-0 W3C Core 2.0 + `v128` SIMD sockets + `OPEN_DEF` post-Core-2.0 W3C extension lane (`proposals/schema.json`, `--mode def`)\n"
+    f"- **Layer 2 (`Build Impl`):** `{manifest["summary"]["proved_day0_bricks"]}` Day-0 proved bricks + `{manifest["summary"]["layers"]["impl_open_bounty"]}` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)\n"
+    f"- **Layer 3 (`Optimise`):** `{manifest["summary"]["layers"]["optimise_total_open"]}` live open speed ratchets (`{manifest["summary"]["layers"]["optimise_open_socket_ratchets"]}` proved-socket ratchets + `{manifest["summary"]["layers"]["optimise_open_arch_ratchets"]}` Stage-4 architectural ratchets) with 3-tier jump multipliers (`Step -2% -> 1.0x`, `Leap -6% -> 2.0x`, `Architectural -15% -> 4.0x`)\n"
+    f"- **Cross-Layer Royalty Attribution:** `20%` (`2,000 bps`) recurring attribution across `Layer 1 Def -> Layer 2 Impl + VerifiedWasmLemmas -> Layer 3 Optimise` rungs\n"
+    f"- **Frozen Socket Interfaces:** `bricks/sockets/src/Sockets.antt` (machine-checked against `VerifiedWasmSpec` & `X86`)\n"
 )
-""")
-
-(sockets_dir / "Lib.antt").write_text("pub mod Sockets\npub mod Refutation\n")
-(sockets_dir / "Sockets.antt").write_text("""-- Frozen AnTT Typed Socket Interfaces for the 180-Brick VerifiedWasm Compositional DAG.
--- Downstream bricks on pnp.fun compose purely through these immutable socket contracts,
--- unlocking all open sockets in parallel on Hour 1 and attributing 20% upstream royalties.
-use X86.Base.Bits
-from X86.Base.Bits use Byte
-from X86.Base.Table use get
-from X86.Init use List, Nat, Option, [], mulNat, some, true, ◌*◌, ◌<◌, ◌∷◌, ◌≡◌
-from X86.State.Regs use Gpr
-from X86.Syntax.Instr use Instr
-from VerifiedWasmSpec.Semantics use
-    ExecOutcome, Result, Store, WasmVal, eval_f32_binop, eval_i32_binop, eval_i64_binop,
-    eval_simd_binop, mem_load_bytes, run_metered
-from VerifiedWasmSpec.Syntax use
-    FloatBinOp, I32BinOp, I64BinOp, Instr as WasmInstr, MemArg, SimdOp, U32, U64, V128, WasmModule
-from VerifiedWasmSpec.Validation use
-    EngineConfig, StackState, ValCtx, check_instr, decode_uleb32, validate_module,
-    validate_module_cfg
-from VerifiedWasmSpec.X86JitSpec use
-    EncodesX86Seq, JitMachineRun, RegTable, SandboxRegions, Theorem1_SandboxContainment,
-    Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches, sfi_ea64
-
--- Stage 1 Granular Sockets (LEB128, Opcode Typechecker & Full Binary Module Validator)
-pub record Stage1Leb128Socket : Type 0 where
-  pub decode : List Byte → Option (Nat × List Byte)
-  pub exact_uleb32 : (raw : List Byte) → decode raw ≡ decode_uleb32 raw
-
-pub record Stage1OpcodeTypecheckSocket : Type 0 where
-  pub check : ValCtx → WasmInstr → StackState → Option StackState
-  pub exact_typing : (ctx : ValCtx) (ins : WasmInstr) (st : StackState) → check ctx ins st ≡ check_instr ctx ins st
-
-pub record Stage1ValidatorSocket : Type 0 where
-  pub decode_and_validate : EngineConfig → List Byte → Option WasmModule
-  pub sound_wrt_spec :
-      (cfg : EngineConfig) (raw : List Byte) (m : WasmModule)
-      → decode_and_validate cfg raw ≡ some m
-      → validate_module_cfg cfg m ≡ true
-
--- Stage 2 Granular Sockets (32/64-bit Integer ALU, IEEE-754 Canonical-NaN Float ALU, SFI Memory & Interpreter)
-pub record Stage2Alu32Socket (op : I32BinOp) : Type 0 where
-  pub eval : U32 → U32 → Result U32
-  pub exact_w3c : (a b : U32) → eval a b ≡ eval_i32_binop op a b
-
-pub record Stage2Alu64Socket (op : I64BinOp) : Type 0 where
-  pub eval : U64 → U64 → Result U64
-  pub exact_w3c : (a b : U64) → eval a b ≡ eval_i64_binop op a b
-
-pub record Stage2Float32Socket (op : FloatBinOp) : Type 0 where
-  pub eval : U32 → U32 → U32
-  pub exact_ieee_canon_nan : (a b : U32) → eval a b ≡ eval_f32_binop op a b
-
-pub record Stage2MemoryLoadSocket : Type 0 where
-  pub load : List Byte → U32 → MemArg → (width : Nat) → Result (List Byte)
-  pub exact_bounds :
-      (mem : List Byte) (base : U32) (arg : MemArg) (w : Nat)
-      → load mem base arg w ≡ mem_load_bytes mem base arg w
-
-pub record Stage2InterpreterSocket : Type 0 where
-  pub exec_export : (fuel : Nat) → WasmModule → (func_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome
-  pub exact_spec_refinement :
-      (fuel : Nat) (m : WasmModule) (func_idx : Nat) (args : List WasmVal) (st : Store)
-      → validate_module m ≡ true
-      → exec_export fuel m func_idx args st ≡ run_metered fuel m func_idx args st
-
--- Stage 3 Per-Opcode x86-64 Lowering Sockets:
--- Directly bridge emitted bytes -> `X86.Decode.Decoder.decode` -> `X86.Insn.Instr.dispatch` -> W3C `Semantics.antt`!
-pub record Stage3RegAlu64Socket (op : I64BinOp) : Type 0 where
-  pub emitted_bytes : List Byte
-  pub step_len : U64
-  pub x86_instr : Instr
-  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-  pub executes_on_x86_model :
-      X86Dispatches x86_instr step_len (λ r t.
-        Result.ok (get t.gpr Gpr.rax) ≡ eval_i64_binop op (get r.gpr Gpr.rax) (get r.gpr Gpr.rcx))
-
-pub record Stage3RegAlu32Socket (op : I32BinOp) : Type 0 where
-  pub emitted_bytes : List Byte
-  pub step_len : U64
-  pub x86_instr : Instr
-  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-  pub executes_and_zero_extends_on_x86_model :
-      X86Dispatches x86_instr step_len (λ r t.
-        (out32 : U32)
-        × (eval_i32_binop op (Bits.zext 32 (get r.gpr Gpr.rax)) (Bits.zext 32 (get r.gpr Gpr.rcx)) ≡ Result.ok out32)
-        × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32))
-
-pub record Stage3SfiAddrSocket : Type 0 where
-  pub emitted_bytes : List Byte
-  pub step_len : U64
-  pub x86_instr : Instr
-  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-  pub executes_sfi_ea64_on_x86_model :
-      X86Dispatches x86_instr step_len (λ r t.
-        (base32 off32 : U32)
-        → get r.gpr Gpr.rax ≡ Bits.zext 64 base32
-        → get r.gpr Gpr.rdx ≡ Bits.zext 64 off32
-        → get t.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
-
--- Stage 3 Whole-Function Baseline JIT Socket (Consistent, Non-Vacuous Execution Binding)
-pub record Stage3BaselineJitSocket : Type 0 where
-  pub compile_func : WasmModule → (func_idx : Nat) → Option (List Byte)
-  pub trace_x86 : WasmModule → (func_idx : Nat) → List Instr
-  pub run_compiled :
-      WasmModule → (func_idx : Nat) → SandboxRegions → (fuel : Nat) → List WasmVal → Store → RegTable → JitMachineRun
-  pub init_regs_bound :
-      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-      → (run_compiled m idx sb fuel args st iregs).init_regs ≡ iregs
-  pub containment :
-      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
-      (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-      → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
-      → Theorem1_SandboxContainment sb bytes (trace_x86 m idx) (run_compiled m idx sb fuel args st iregs)
-  pub equivalence :
-      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
-      (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-      → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
-      → Theorem2_SemanticEquivalence m idx fuel args st (run_compiled m idx sb fuel args st iregs)
-
--- Stage 4 Sockets: v128 SIMD Lane Equivalence & >= 2% (200 bps) Retired-Instruction Speed Ratchet
-pub record Stage4SimdLaneSocket (op : SimdOp) : Type 0 where
-  pub eval : V128 → V128 → V128
-  pub exact_lanes : (a b : V128) → eval a b ≡ eval_simd_binop op a b
-
-pub record Stage4RatchetSocket (A B : Type 0) : Type 0 where
-  pub baseline : A → B
-  pub candidate : A → B
-  pub semantic_equiv : (x : A) → candidate x ≡ baseline x
-  pub baseline_ir : Nat
-  pub candidate_ir : Nat
-  pub min_2pct_improvement : candidate_ir * 10000 < baseline_ir * 9801
-""")
-
-(ROOT / "bricks" / "README.md").write_text(f"""# VerifiedWasm 180-Brick Compositional Swarm DAG
-
-- **Manifest:** `bricks/manifest.json` (`{manifest['summary']['total_bricks']}` bricks across 4 stages, `{manifest['summary']['total_dependency_edges']}` DAG edges, max depth `{manifest['summary']['max_dag_depth']}`)
-- **Day-0 Proved Vertical Slice:** `{manifest['summary']['proved_day0_bricks']}` bricks proved in Rattle + AnTT (zero axioms, zero `unsafe`)
-- **Open Swarm Bounties:** `{manifest['summary']['open_bounty_bricks']}` bricks & speed ratchets open on `pnp.fun`
-- **Upstream Royalty Attribution:** `20%` (`2,000 bps`) recurring downstream reuse share per imported socket
-- **Frozen Socket Interfaces:** `bricks/sockets/src/Sockets.antt` (machine-checked against `VerifiedWasmSpec` & `X86`)
-""")

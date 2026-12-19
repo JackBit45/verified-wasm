@@ -1174,12 +1174,217 @@ fn parse_salt_u64(raw: &str) -> u64 {
     h ^ (h >> 31)
 }
 
+
+#[derive(Serialize, Debug)]
+struct ProposalWastReport {
+    proposal_wast: String,
+    modules_checked: usize,
+    assertions_passed: usize,
+    theseus_assertions_checked: usize,
+    mismatches: usize,
+}
+
+fn parse_expected_vec(rets: &[WastRet<'_>]) -> Option<Vec<ExpectedRet>> {
+    let mut out = Vec::with_capacity(rets.len());
+    for r in rets {
+        let single = parse_wast_expected(std::slice::from_ref(r))?;
+        out.push(single);
+    }
+    Some(out)
+}
+
+fn run_proposal_wast_oracle(
+    path: &Path,
+    theseus_eng: &Engine,
+) -> Result<ProposalWastReport, String> {
+    let mut wt_cfg = wasmtime::Config::new();
+    wt_cfg.consume_fuel(true);
+    wt_cfg.wasm_simd(true);
+    wt_cfg.wasm_tail_call(true);
+    wt_cfg.wasm_multi_memory(true);
+    wt_cfg.wasm_extended_const(true);
+    wt_cfg.wasm_relaxed_simd(true);
+    wt_cfg.wasm_memory64(true);
+    wt_cfg.wasm_wide_arithmetic(true);
+    wt_cfg.wasm_custom_page_sizes(true);
+    let wt_eng = wasmtime::Engine::new(&wt_cfg)
+        .map_err(|e| format!("failed to build proposal wasmtime engine: {e}"))?;
+
+    let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let buf = wast::parser::ParseBuffer::new(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    let ast = wast::parser::parse::<Wast>(&buf).map_err(|e| format!("{}: {e}", path.display()))?;
+
+    let mut report = ProposalWastReport {
+        proposal_wast: path.display().to_string(),
+        modules_checked: 0,
+        assertions_passed: 0,
+        theseus_assertions_checked: 0,
+        mismatches: 0,
+    };
+
+    let mut cur_wt: Option<(wasmtime::Store<()>, wasmtime::Instance)> = None;
+    let mut cur_theseus: Option<Instance> = None;
+
+    for dir in ast.directives {
+        match dir {
+            WastDirective::Module(mut qmod) => {
+                let wasm = qmod
+                    .encode()
+                    .map_err(|e| format!("encode error in {}: {e}", path.display()))?;
+                let wt_mod = wasmtime::Module::new(&wt_eng, &wasm)
+                    .map_err(|e| format!("wasmtime compile error in {}: {e}", path.display()))?;
+                let mut wt_store = wasmtime::Store::new(&wt_eng, ());
+                wt_store.set_fuel(5_000_000).unwrap();
+                let wt_inst = wasmtime::Instance::new(&mut wt_store, &wt_mod, &[])
+                    .map_err(|e| format!("wasmtime instantiate error in {}: {e}", path.display()))?;
+                cur_wt = Some((wt_store, wt_inst));
+                cur_theseus = Module::validate(theseus_eng, &wasm)
+                    .ok()
+                    .and_then(|tm| Instance::instantiate(&tm).ok());
+                report.modules_checked += 1;
+            }
+            WastDirective::AssertReturn {
+                exec: WastExecute::Invoke(inv),
+                results,
+                ..
+            } => {
+                let args = parse_wast_args(&inv.args)
+                    .ok_or_else(|| format!("unsupported invoke arg in {}", path.display()))?;
+                let expected_vec = parse_expected_vec(&results)
+                    .ok_or_else(|| format!("unsupported expected result in {}", path.display()))?;
+                let Some((ref mut wts, ref wti)) = cur_wt else {
+                    return Err(format!("assert_return before `(module ...)` in {}", path.display()));
+                };
+                wts.set_fuel(5_000_000).unwrap();
+                let f = wti
+                    .get_func(&mut *wts, inv.name)
+                    .ok_or_else(|| format!("missing export `{}` in wasmtime", inv.name))?;
+                let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
+                let mut wt_res = vec![wasmtime::Val::I32(0); results.len()];
+                if let Err(e) = f.call(&mut *wts, &wt_args, &mut wt_res) {
+                    report.mismatches += 1;
+                    return Err(format!("wasmtime trapped unexpectedly in {} `{}`: {e}", path.display(), inv.name));
+                }
+                for (idx, exp_item) in expected_vec.iter().enumerate() {
+                    let wt_v = wt_res.get(idx).and_then(from_wt_val);
+                    if !exp_item.matches(wt_v) {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "wasmtime oracle disagreed with wast in {} `{}` result #{idx}: expected={exp_item:?}, got={wt_v:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                }
+                if expected_vec.len() <= 1 {
+                    if let Some(ref mut th_inst) = cur_theseus {
+                        if let Ok(rt) = th_inst.call_metered(inv.name, &args, Some(5_000_000)) {
+                            let exp0 = expected_vec.first().copied().unwrap_or(ExpectedRet::Void);
+                            if rt.trap.is_some() || !exp0.matches(rt.value) {
+                                report.mismatches += 1;
+                                return Err(format!(
+                                    "Ship-of-Theseus disagreed with wasmtime in {} `{}`: expected={exp0:?}, got={rt:?}",
+                                    path.display(),
+                                    inv.name
+                                ));
+                            }
+                            report.theseus_assertions_checked += 1;
+                        }
+                    }
+                }
+                report.assertions_passed += 1;
+            }
+            WastDirective::AssertTrap {
+                exec: WastExecute::Invoke(inv),
+                message,
+                ..
+            } => {
+                let args = parse_wast_args(&inv.args)
+                    .ok_or_else(|| format!("unsupported trap arg in {}", path.display()))?;
+                let Some((ref mut wts, ref wti)) = cur_wt else {
+                    return Err(format!("assert_trap before `(module ...)` in {}", path.display()));
+                };
+                wts.set_fuel(5_000_000).unwrap();
+                let f = wti
+                    .get_func(&mut *wts, inv.name)
+                    .ok_or_else(|| format!("missing export `{}` in wasmtime", inv.name))?;
+                let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
+                let res_arity = f.ty(&*wts).results().len();
+                let mut wt_res = vec![wasmtime::Val::I32(0); res_arity];
+                if f.call(&mut *wts, &wt_args, &mut wt_res).is_ok() {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "wasmtime oracle disagreed with wast assert_trap (`{message}`) in {} `{}`: returned without trap",
+                        path.display(),
+                        inv.name
+                    ));
+                }
+                report.assertions_passed += 1;
+            }
+            WastDirective::AssertExhaustion { call: inv, message, .. } => {
+                let args = parse_wast_args(&inv.args)
+                    .ok_or_else(|| format!("unsupported exhaustion arg in {}", path.display()))?;
+                let Some((ref mut wts, ref wti)) = cur_wt else {
+                    return Err(format!("assert_exhaustion before `(module ...)` in {}", path.display()));
+                };
+                wts.set_fuel(5_000_000).unwrap();
+                let f = wti
+                    .get_func(&mut *wts, inv.name)
+                    .ok_or_else(|| format!("missing export `{}` in wasmtime", inv.name))?;
+                let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
+                let res_arity = f.ty(&*wts).results().len();
+                let mut wt_res = vec![wasmtime::Val::I32(0); res_arity];
+                if f.call(&mut *wts, &wt_args, &mut wt_res).is_ok() {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "wasmtime oracle disagreed with wast assert_exhaustion (`{message}`) in {} `{}`",
+                        path.display(),
+                        inv.name
+                    ));
+                }
+                report.assertions_passed += 1;
+            }
+            WastDirective::AssertInvalid { mut module, message, .. }
+            | WastDirective::AssertMalformed { mut module, message, .. } => {
+                match module.encode() {
+                    Ok(wasm) => {
+                        if wasmtime::Module::validate(&wt_eng, &wasm).is_ok() {
+                            report.mismatches += 1;
+                            return Err(format!(
+                                "wasmtime oracle disagreed with wast assert_invalid/malformed (`{message}`) in {}: module validated as legal",
+                                path.display()
+                            ));
+                        }
+                        report.assertions_passed += 1;
+                    }
+                    Err(_) => {
+                        report.assertions_passed += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if report.modules_checked == 0 || report.assertions_passed == 0 {
+        return Err(format!(
+            "Layer-1 Def `.wast` probe {} must contain at least 1 `(module ...)` and at least 1 executable/validation assertion (found modules={}, assertions={})",
+            path.display(),
+            report.modules_checked,
+            report.assertions_passed
+        ));
+    }
+
+    Ok(report)
+}
+
 fn main() {
     let mut fuzz_count: usize = 10_000;
     let mut salt: u64 = 0x2026_1218_5741_534D;
     let mut out_json: Option<PathBuf> = None;
     let mut repo_root_override: Option<PathBuf> = None;
     let mut required_proved_bricks: BTreeSet<String> = BTreeSet::new();
+    let mut proposal_wast: Option<PathBuf> = None;
 
     let args: Vec<String> = env::args().collect();
     let mut i = 1;
@@ -1201,6 +1406,11 @@ fn main() {
             "--repo-root" => {
                 i += 1;
                 repo_root_override = Some(PathBuf::from(&args[i]));
+            }
+            "--proposal-wast" => {
+                i += 1;
+                assert!(i < args.len(), "--proposal-wast requires a .wast file path");
+                proposal_wast = Some(PathBuf::from(&args[i]));
             }
             "--require-proved-bricks" => {
                 i += 1;
@@ -1231,6 +1441,23 @@ fn main() {
 
     let strict_eng = Engine::new(Config::strict_verified_only()).expect("strict engine");
     let theseus_eng = Engine::new(Config::ship_of_theseus_full_w3c()).expect("theseus engine");
+
+    if let Some(ref pw) = proposal_wast {
+        match run_proposal_wast_oracle(pw, &theseus_eng) {
+            Ok(prop_rep) => {
+                let json = serde_json::to_string_pretty(&prop_rep).unwrap();
+                if let Some(out) = out_json {
+                    fs::write(out, json.clone() + "\n").unwrap();
+                }
+                println!("{json}");
+                return;
+            }
+            Err(err) => {
+                eprintln!("FAIL [proposal-wast]: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
 
     let mut wt_cfg = wasmtime::Config::new();
     wt_cfg.consume_fuel(true);

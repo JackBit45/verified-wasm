@@ -166,6 +166,19 @@ pub fn verify_manifest_56_brick_alignment(repo_root: &Path) -> Result<(), String
         let id = b.get("id").and_then(|x| x.as_str()).unwrap_or("");
         let status = b.get("status").and_then(|x| x.as_str()).unwrap_or("");
         let tier = b.get("bounty_tier").and_then(|x| x.as_str()).unwrap_or("");
+        let is_ext_def = id.starts_with("s1-ext-")
+            || id.starts_with("s2-ext-")
+            || id.starts_with("s3-ext-")
+            || id.starts_with("s4-ext-");
+        if is_ext_def {
+            let def_json = repo_root.join("proposals").join(id).join("def.json");
+            if !def_json.is_file() {
+                return Err(format!(
+                    "Layer-1 extension brick `{id}` in bricks/manifest.json lacks `proposals/{id}/def.json`"
+                ));
+            }
+            continue;
+        }
         if status != "proved_day0" && tier != "speed_ratchet" {
             manifest_non_day0_non_ratchet.insert(id.to_string());
         }

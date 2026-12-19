@@ -1,7 +1,26 @@
 {
-  "total_exploits": 50,
-  "caught_exploits": 50,
+  "total_exploits": 60,
+  "caught_exploits": 60,
   "escaped_exploits": 0,
+  "positive_lifecycle_verifications": [
+    {
+      "check": "Positive 1: Layer-1 `Build Def` (`--mode def`) W3C Tail-Call AnTT Dual-Kernel + `.wast` vs `wasmtime`",
+      "passed": true,
+      "brick_id": "s2-ext-tail-call-return"
+    },
+    {
+      "check": "Positive 2: Layer-2 `Build Impl` dissolution auto-promoting `s2-sign-ext-ops` to Layer-3 `OPEN_OPTIMISE`",
+      "passed": true,
+      "promoted_brick": "s2-sign-ext-ops"
+    },
+    {
+      "check": "Positive 3: Layer-3 `Optimise` (`--mode optimise`) Rung 0->1 `Leap (-6% -> 2.0x)` Cachegrind Ir + Cross-Layer 20% Royalties",
+      "passed": true,
+      "achieved_stretch_tier": "leap",
+      "stretch_multiplier": 2.0,
+      "awarded_points": 200
+    }
+  ],
   "results": [
     {
       "exploit": "1. Axiom injection (`pub axiom evil_thm`) in unlocked AnTT module",
@@ -302,6 +321,66 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "left un-extracted Day-0 inline implementation"
+    },
+    {
+      "exploit": "51. Vacuous disjunction-tautology Layer-1 `Build Def` socket proposal (`(f x \u2261 f x) \u228e Anchored`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "reflexive tautology"
+    },
+    {
+      "exploit": "52. Layer-1 `Build Def` proposal attempting to overwrite sealed Day-0 socket `s2-f32-add-sub`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "cannot overwrite or mutate existing sealed Day-0 socket"
+    },
+    {
+      "exploit": "53. Layer-1 `Build Def` `.wast` differential divergence against `wasmtime` (`tail_sum(5) == 999`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "wasmtime oracle disagreed with wast"
+    },
+    {
+      "exploit": "54. Zero-assertion Layer-1 `Build Def` `.wast` probe evading `wasmtime` differential checks",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "must contain at least 1 `(module ...)` and at least 1 executable/validation assertion"
+    },
+    {
+      "exploit": "55. Premature Layer-3 `OPEN_OPTIMISE` unlock on unproved Layer-2 `UNVERIFIED_STUB` brick `s2-f32-add-sub`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "LOCKED_UNTIL_IMPL"
+    },
+    {
+      "exploit": "56. Layer-3 `Optimise` PR weakening frozen Layer-1 socket `ensures` contract on `s1-leb128-u32`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "immutable field `ensures` tampered on brick `s1-leb128-u32`"
+    },
+    {
+      "exploit": "57. Layer-3 `Optimise` stretch-tier multiplier inflation (claiming `architectural` 4.0x on `-2.5%` `step` cut)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "stretch-tier multiplier inflation on `s1-leb128-u32`"
+    },
+    {
+      "exploit": "58. Sequential same-author `Step (-2%)` split-PR micro-farming on `s1-leb128-u32`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "anti-split-PR micro-farming rejected"
+    },
+    {
+      "exploit": "59. Stripping cross-layer 20% royalty lineage (`def_author` / `impl_author`) in `bricks/manifest.json`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "royalty_chain.def_author` stripped or tampered"
+    },
+    {
+      "exploit": "60. Layer-3 `Optimise` sub-`min_step_delta` nibble (`S=20,000,000 -> 19,550,000`, `-2.25%` but delta `450k < 500k`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "fails `Step (-2%)` & `min_step_delta` threshold"
     }
   ]
 }
