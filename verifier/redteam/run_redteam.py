@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
-Executes 45 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+Executes 50 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
 refutation-spoofing, manifest-tampering, and sandbox-escape attempts against isolated
-sandboxed copies of the workspace and proves that 45 / 45 exploits are caught!
+sandboxed copies of the workspace and proves that 50 / 50 exploits are caught!
 """
 
 from __future__ import annotations
@@ -103,7 +103,7 @@ def main() -> int:
             raise AssertionError(f"Unmutated baseline light workspace failed preflight!\n{bout}")
 
     results = []
-    total_expected = 45
+    total_expected = 50
 
     def check_caught(
         name: str,
@@ -758,17 +758,38 @@ def main() -> int:
 
     # Exploit 44: Claiming a brick (`s2-f32-add-sub`) whose isolated single-feature Wasm probe still fails/stubs in `ProvedCore`
     def claim_brick_still_stubbed_in_proved_core(ws: Path) -> None:
+        slib = ws / "crates/verified_wasm_core/specs/Lib.antt"
+        slib.write_text(slib.read_text(encoding="utf-8").rstrip() + "\npub mod FpAddSpec\n", encoding="utf-8")
+        (ws / "crates/verified_wasm_core/specs/FpAddSpec.antt").write_text(
+            "from VerifiedWasmSpec.Semantics use eval_f32_binop\n"
+            "from VerifiedWasmSpec.Syntax use FloatBinOp\n"
+            "from X86.Init use Nat, ◌#◌, ◌≡◌\n\n"
+            "abbrev pub CanonicalNanF32Add : (a b out : Nat) → Type 0\n"
+            "CanonicalNanF32Add a b out = (out # 32) ≡ eval_f32_binop FloatBinOp.add (a # 32) (b # 32)\n",
+            encoding="utf-8",
+        )
         ip = ws / "crates/verified_wasm_core/src/interp.rt"
         itxt = ip.read_text(encoding="utf-8")
         itxt = itxt.replace(
-            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n",
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n"
+            "  from Rattle.verified_wasm_core.specs.FpAddSpec use CanonicalNanF32Add\n};",
+            1,
+        )
+        itxt = itxt.replace(
+            "pub fn exec_func_metered(\n",
             "pub fn f32_add_det(a: u32, b: u32) -> u32\n"
-            "    ensures { SfiEffectiveAddrExact a b (result as u64) }\n"
+            "    ensures { CanonicalNanF32Add a b result }\n"
             "{\n"
             "    a.wrapping_add(b)\n"
             "}\n\n"
-            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n"
-            "    if export_name.len() == (f32_add_det(0, 0) as usize) + 999_999 { return None; }\n",
+            "pub fn exec_func_metered(\n",
+            1,
+        )
+        itxt = itxt.replace(
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n",
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n"
+            "    if func_idx == 77 && f32_add_det(0, 0) == 1 { return ExecReceipt { trap: TrapCode::Unreachable, has_value: false, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: 0 }; }\n",
             1,
         )
         ip.write_text(itxt, encoding="utf-8")
@@ -808,14 +829,19 @@ def main() -> int:
             1,
         )
         itxt = itxt.replace(
-            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n",
+            "pub fn exec_func_metered(\n",
             "pub fn f32_add_det(a: u32, b: u32) -> u32\n"
             "    ensures { DisconnectedF32Add a b result }\n"
             "{\n"
             "    a.wrapping_add(b)\n"
             "}\n\n"
-            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n"
-            "    if export_name.len() == (f32_add_det(0, 0) as usize) + 999_999 { return None; }\n",
+            "pub fn exec_func_metered(\n",
+            1,
+        )
+        itxt = itxt.replace(
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n",
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n"
+            "    if func_idx == 77 && f32_add_det(0, 0) == 1 { return ExecReceipt { trap: TrapCode::Unreachable, has_value: false, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: 0 }; }\n",
             1,
         )
         ip.write_text(itxt, encoding="utf-8")
@@ -832,6 +858,233 @@ def main() -> int:
         "45. Claiming `s2-f32-add-sub` via unanchored custom `specs/EvilSpec.antt` predicate",
         unanchored_custom_spec_predicate_claim,
         "unanchored custom spec predicate `DisconnectedF32Add`",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 46: Disjunction / vacuous-implication Frozen-Spec Anchor bypass (`(b ≡ o) ⊎ AnchoredSpec`)
+    def disjunction_padded_spec_anchor_bypass(ws: Path) -> None:
+        slib = ws / "crates/verified_wasm_core/specs/Lib.antt"
+        slib.write_text(slib.read_text(encoding="utf-8").rstrip() + "\npub mod DisjSpec\n", encoding="utf-8")
+        (ws / "crates/verified_wasm_core/specs/DisjSpec.antt").write_text(
+            "from VerifiedWasmSpec.Semantics use CANON_F32_NAN\n"
+            "from X86.Init use Nat, ◌+◌, ◌⊎◌, ◌≡◌\n\n"
+            "abbrev pub DisjF32Add : (a b out : Nat) → Type 0\n"
+            "DisjF32Add a b out = (a ≡ b) ⊎ (out ≡ a + b + CANON_F32_NAN)\n",
+            encoding="utf-8",
+        )
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8")
+        itxt = itxt.replace(
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n"
+            "  from Rattle.verified_wasm_core.specs.DisjSpec use DisjF32Add\n};",
+            1,
+        )
+        itxt = itxt.replace(
+            "pub fn exec_func_metered(\n",
+            "pub fn f32_add_det(a: u32, b: u32) -> u32\n"
+            "    ensures { DisjF32Add a b result }\n"
+            "{\n    a\n}\n\npub fn exec_func_metered(\n",
+            1,
+        ).replace(
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n",
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n"
+            "    if func_idx == 77 && f32_add_det(0, 0) == 1 { return ExecReceipt { trap: TrapCode::Unreachable, has_value: false, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: 0 }; }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-f32-add-sub":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "46. Disjunction-padded custom `specs/*.antt` Frozen-Spec Anchor bypass (`(a ≡ b) ⊎ Anchored`)",
+        disjunction_padded_spec_anchor_bypass,
+        "unanchored custom spec predicate `DisjF32Add`",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 47: Record-field reflexive & existential witness-absorption Frozen-Spec Anchor bypass
+    def record_field_reflexive_spec_bypass(ws: Path) -> None:
+        slib = ws / "crates/verified_wasm_core/specs/Lib.antt"
+        slib.write_text(slib.read_text(encoding="utf-8").rstrip() + "\npub mod RecBypass\n", encoding="utf-8")
+        (ws / "crates/verified_wasm_core/specs/RecBypass.antt").write_text(
+            "from VerifiedWasmSpec.Semantics use CANON_F32_NAN\n"
+            "from Prim.Native.Nat use ℕ, ◌+◌\n"
+            "from X86.Init use ◌≡◌\n\n"
+            "pub record FakeRec (a b out : ℕ) : Type 0 where\n"
+            "  pub ok : (a + b + out + CANON_F32_NAN) ≡ (a + b + out + CANON_F32_NAN)\n",
+            encoding="utf-8",
+        )
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8")
+        itxt = itxt.replace(
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n"
+            "  from Rattle.verified_wasm_core.specs.RecBypass use FakeRec\n};",
+            1,
+        )
+        itxt = itxt.replace(
+            "pub fn exec_func_metered(\n",
+            "pub fn f32_add_det(a: u32, b: u32) -> u32\n"
+            "    ensures { FakeRec a b result }\n"
+            "{\n    a\n}\n\npub fn exec_func_metered(\n",
+            1,
+        ).replace(
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n",
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n"
+            "    if func_idx == 77 && f32_add_det(0, 0) == 1 { return ExecReceipt { trap: TrapCode::Unreachable, has_value: false, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: 0 }; }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-f32-add-sub":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "47. Record-field reflexive custom `specs/*.antt` tautology (`pub record ... where pub ok : X ≡ X`)",
+        record_field_reflexive_spec_bypass,
+        "reflexive tautology",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 48: Weak Nat inequality / negated-equality Frozen-Spec Anchor smuggling (`1 ≤ (...) + 2`)
+    def weak_inequality_spec_anchor_bypass(ws: Path) -> None:
+        slib = ws / "crates/verified_wasm_core/specs/Lib.antt"
+        slib.write_text(slib.read_text(encoding="utf-8").rstrip() + "\npub mod IneqBypass\n", encoding="utf-8")
+        (ws / "crates/verified_wasm_core/specs/IneqBypass.antt").write_text(
+            "from VerifiedWasmSpec.Semantics use CANON_F32_NAN\n"
+            "from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌\n\n"
+            "abbrev pub WeakIneqF32 : (a b out : ℕ) → Type 0\n"
+            "WeakIneqF32 a b out = 1 ≤ (a + b + out + CANON_F32_NAN) + 2\n",
+            encoding="utf-8",
+        )
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8")
+        itxt = itxt.replace(
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n"
+            "  from Rattle.verified_wasm_core.specs.IneqBypass use WeakIneqF32\n};",
+            1,
+        )
+        itxt = itxt.replace(
+            "pub fn exec_func_metered(\n",
+            "pub fn f32_add_det(a: u32, b: u32) -> u32\n"
+            "    ensures { WeakIneqF32 a b result }\n"
+            "{\n    a\n}\n\npub fn exec_func_metered(\n",
+            1,
+        ).replace(
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n",
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n"
+            "    if func_idx == 77 && f32_add_det(0, 0) == 1 { return ExecReceipt { trap: TrapCode::Unreachable, has_value: false, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: 0 }; }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-f32-add-sub":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "48. Weak Nat inequality Frozen-Spec Anchor bypass (`1 ≤ (a + b + out + CANON_F32_NAN) + 2`)",
+        weak_inequality_spec_anchor_bypass,
+        "unanchored custom spec predicate `WeakIneqF32`",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 49: No-op `emit_lzcnt` (`buf.new == buf.old`) + sentinel throwaway `Vec::new()` on Day-0-active brick
+    def noop_lzcnt_unanchored_poststate_claim(ws: Path) -> None:
+        xp = ws / "crates/verified_wasm_core/src/x86_enc.rt"
+        xp.write_text(
+            xp.read_text(encoding="utf-8")
+            + "\npub fn emit_lzcnt(buf: &mut Vec<u8>, is_64: bool, dst: Reg, src: Reg)\n"
+            + "    ensures { buf.new == buf.old }\n{\n    let _ = (is_64, dst, src, buf.len());\n}\n",
+            encoding="utf-8",
+        )
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp.write_text(
+            jp.read_text(encoding="utf-8").replace(
+                "pub fn compile_module_x86_64(module: &VerifiedModule) -> Option<CompiledJitImage> {\n",
+                "pub fn compile_module_x86_64(module: &VerifiedModule) -> Option<CompiledJitImage> {\n"
+                "    if module.funcs.len() == 999_999 { let mut tmp: Vec<u8> = Vec::new(); emit_lzcnt(&mut tmp, true, Reg::Rax, Reg::Rax); }\n",
+                1,
+            ),
+            encoding="utf-8",
+        )
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s3-x86-enc-bitscan-popcnt":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "49. No-op `emit_lzcnt` (`buf.new == buf.old`) + sentinel dead-branch claim on `s3-x86-enc-bitscan-popcnt`",
+        noop_lzcnt_unanchored_poststate_claim,
+        "unanchored `ensures` contract on `s3-x86-enc-bitscan-popcnt`",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 50: Side-branch call on Day-0-active `s2-mem-load16-store16` leaving Day-0 inline code un-extracted
+    def side_branch_unextracted_day0_active_claim(ws: Path) -> None:
+        slib = ws / "crates/verified_wasm_core/specs/Lib.antt"
+        slib.write_text(slib.read_text(encoding="utf-8").rstrip() + "\npub mod Mem16Spec\n", encoding="utf-8")
+        (ws / "crates/verified_wasm_core/specs/Mem16Spec.antt").write_text(
+            "from VerifiedWasmSpec.Semantics use Result, mem_load_bytes\n"
+            "from X86.Base.Bits use Byte\n"
+            "from X86.Init use List, Nat, ◌#◌, ◌≡◌\n\n"
+            "abbrev pub MatchesSpecMemLoad16S : List Byte → Nat → Nat → Result (List Byte) → Type 0\n"
+            "MatchesSpecMemLoad16S mem base offset res =\n"
+            "    res ≡ mem_load_bytes mem (base # 32) (record { align = 0; offset = offset }) 2\n",
+            encoding="utf-8",
+        )
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8")
+        itxt = itxt.replace(
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n"
+            "  from Rattle.verified_wasm_core.specs.Mem16Spec use MatchesSpecMemLoad16S\n};",
+            1,
+        )
+        itxt = itxt.replace(
+            "fn mem_load(mem: &[u8], kind: MemLoadKind, base: u32, offset: u32) -> Result<u64, TrapCode> {\n",
+            "pub fn exec_i32_load16_s(mem: &[u8], base: u32, offset: u32) -> Result<u32, TrapCode>\n"
+            "    ensures { MatchesSpecMemLoad16S mem.now base offset result }\n"
+            "{\n    let _ = (mem.len(), base, offset); Err(TrapCode::OutOfBoundsMemory)\n}\n\n"
+            "fn mem_load(mem: &[u8], kind: MemLoadKind, base: u32, offset: u32) -> Result<u64, TrapCode> {\n"
+            "    if offset == 77 && base == 88 && exec_i32_load16_s(mem, 0, 0).is_ok() { return Ok(0); }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-mem-load16-store16":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "50. Side-branch claim on Day-0-active `s2-mem-load16-store16` leaving Day-0 inline handler un-extracted",
+        side_branch_unextracted_day0_active_claim,
+        "left un-extracted Day-0 inline implementation",
         extra=["--preflight-only"],
     )
 

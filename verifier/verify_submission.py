@@ -35,7 +35,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual cryptographic root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "bdd1ce317eb06362198b53eb038544f785b13beaa51c2ffbdb0be978c2c39667"
+PINNED_LOCKS_CORE_SHA256 = "9fe4678d8fb7279afd72ab5e6bf2c38295b79254f2ddd9bbd78070b8d7910d44"
 
 DEFAULT_DAY0_CACHEGRIND_BASELINE_IR = 39_578_893
 
@@ -271,22 +271,25 @@ DAY0_TOTAL_STUB_CALL_SITES = 21
 
 DEDICATED_STUB_CODE_BY_BRICK: dict[str, tuple[int, int]] = {
     "s1-import-section": (102, 1),
-    "s1-table-section": (104, 3),
     "s1-start-section": (108, 1),
     "s1-element-section": (109, 1),
     "s1-datacount-section": (112, 1),
-    "s1-typecheck-br-table-indirect": (135, 3),
+    "s1-instr-simd-prefix-decoder": (401, 2),
+    "s1-typecheck-br-table-indirect": (136, 1),
     "s2-ctrl-br-table": (136, 1),
     "s2-sign-ext-ops": (220, 1),
     "s2-tables-call-indirect": (236, 1),
-    "s4-simd-v128-const-mem": (401, 2),
+}
+
+PARTIAL_STUB_CODE_MAX_REMAINING_BY_BRICK: dict[str, tuple[int, int, int]] = {
+    "s1-table-section": (104, 2, 1),
 }
 
 STUB_CODE_GOVERNED_BRICKS: dict[int, tuple[int, tuple[str, ...]]] = {
     102: (1, ("s1-import-section", "s2-host-import-trampoline")),
-    104: (3, ("s1-table-section", "s2-tables-call-indirect", "s3-lower-call-indirect")),
+    104: (3, ("s1-table-section", "s1-typecheck-br-table-indirect", "s2-tables-call-indirect", "s3-lower-call-indirect")),
     108: (1, ("s1-start-section",)),
-    109: (1, ("s1-element-section", "s2-tables-call-indirect", "s3-lower-call-indirect")),
+    109: (1, ("s1-element-section", "s1-typecheck-br-table-indirect", "s2-tables-call-indirect", "s3-lower-call-indirect")),
     111: (2, ("s1-datacount-section", "s2-mem-bulk-copy-fill")),
     112: (1, ("s1-datacount-section",)),
     135: (3, ("s1-typecheck-br-table-indirect",)),
@@ -1521,6 +1524,27 @@ def _check_stub_socket_calls_in_core(
 
 def _strip_dummy_dead_calls(body: str, parsed_fns: dict[str, list[ParsedRtFn]]) -> str:
     cleaned = re.sub(r"\b(?:if|while)\s+false\s*\{[^{}]*\}", "", body)
+    cleaned = re.sub(r"\b(?:if|while)\s+(?:0\s*==\s*1|1\s*==\s*0)\s*\{[^{}]*\}", "", body)
+    cleaned = re.sub(
+        r"\bif\s+[^{};]*?==\s*(?:0x[0-9a-fA-F_]{5,}|[1-9][0-9_]{5,})\s*\{[^{}]*\}",
+        "",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"\bif\s+(?:0x[0-9a-fA-F_]{5,}|[1-9][0-9_]{5,})\s*==[^{};]*?\{[^{}]*\}",
+        "",
+        cleaned,
+    )
+
+    for vm in list(re.finditer(r"\blet\s+mut\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?::[^=;]+)?=\s*Vec::new\(\s*\)\s*;", cleaned)):
+        vname = vm.group(1)
+        uses_outside_mut_arg = re.sub(rf"&\s*mut\s+{re.escape(vname)}\b", "", cleaned[vm.end():])
+        if not re.search(rf"\b{re.escape(vname)}\b", uses_outside_mut_arg):
+            cleaned = re.sub(
+                rf"\b[A-Za-z_][A-Za-z0-9_]*\s*\(\s*&\s*mut\s+{re.escape(vname)}\b[^;]*;",
+                "",
+                cleaned,
+            )
 
     def _repl_discard(m: re.Match[str]) -> str:
         callee = m.group(1)
@@ -1565,15 +1589,61 @@ def _compute_reachable_from_entrypoints(
 
 def _entrypoints_for_brick(bid: str, is_ratchet: bool) -> tuple[str, ...]:
     if is_ratchet:
-        return LIVE_RUNTIME_ENTRYPOINTS
+        if bid == "s4-ratchet-simd-leb128-decoder":
+            return ("decode_and_validate_module",)
+        if bid == "s4-ratchet-threaded-interp-dispatch":
+            return ("exec_func_metered",)
+        if bid == "s4-ratchet-singlepass-validate-jit":
+            return ("compile_module_x86_64", "decode_and_validate_module")
+        return ("compile_module_x86_64",)
     if bid.startswith("s1-"):
         return ("decode_and_validate_module",)
     if bid.startswith("s3-") or bid == "s4-simd-x86-avx2-jit-lowering":
         return ("compile_module_x86_64",)
-    return ("exec_func_metered", "instantiate_verified_module", "resolve_exported_func")
+    return ("exec_func_metered", "instantiate_verified_module")
+
+
+DAY0_INLINE_EXTRACTION_RULES: dict[str, tuple[tuple[str, ...], str, str]] = {
+    "s1-global-section": (("decode_raw_module",), "decode_raw_module", "globals.push(GlobalDef"),
+    "s2-mem-load16-store16": (("mem_load", "exec_func_metered"), "mem_load", "MemLoadKind::I32Load16S => {\n            let v = i16::from_le_bytes"),
+    "s2-globals-store": (("exec_func_metered",), "exec_func_metered", "inst.globals[gu] ="),
+    "s3-x86-enc-bitscan-popcnt": (("compile_internal_func",), "compile_internal_func", "emit_bsr32_eax("),
+    "s3-sfi-4gib-guard-lowering": (("emit_sfi_addr_check", "compile_internal_func"), "", ""),
+    "s3-lower-int-bitcount": (("compile_internal_func",), "compile_internal_func", "emit_popcnt32_eax("),
+    "s3-lower-mem-load16-store16": (("compile_internal_func",), "compile_internal_func", "emit_movsx_eax_ax("),
+    "s3-lower-globals-mem-grow": (("compile_internal_func",), "compile_internal_func", "CTX_OFF_MEM_CAP_PAGES"),
+}
+
+
+def _verify_day0_active_brick_extraction(
+    bid: str,
+    target_fn: str,
+    parsed_core_fns: dict[str, list[ParsedRtFn]],
+) -> str | None:
+    rule = DAY0_INLINE_EXTRACTION_RULES.get(bid)
+    if rule is None:
+        return None
+    req_roots, caller_fn, banned_inline = rule
+    sub_reach = _compute_reachable_from_entrypoints(parsed_core_fns, req_roots)
+    if target_fn not in sub_reach:
+        return (
+            f"Day-0-active brick `{bid}` must wire `fn {target_fn}` directly into live handler "
+            f"{list(req_roots)} (side-branch calls outside {list(req_roots)} rejected)"
+        )
+    if caller_fn and banned_inline and caller_fn in parsed_core_fns:
+        for cdef in parsed_core_fns[caller_fn]:
+            norm_b = re.sub(r"\s+", " ", cdef.body)
+            norm_ban = re.sub(r"\s+", " ", banned_inline)
+            if norm_ban in norm_b:
+                return (
+                    f"Day-0-active brick `{bid}` left un-extracted Day-0 inline implementation "
+                    f"(`{norm_ban}`) inside `fn {caller_fn}` alongside `fn {target_fn}`"
+                )
+    return None
 
 
 ANTT_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_\x27?-]*")
+CLOSED_ARITH_ATOM_TOKENS = {"suc", "zero", "true", "false", "True", "False", "tt", "nil"}
 
 
 def _collect_antt_pub_exports(repo_root: Path, subdir: str) -> dict[str, set[str]]:
@@ -1621,21 +1691,113 @@ def _normalize_rel_side(expr: str) -> str:
     return s
 
 
+def _is_closed_constant_expr(expr: str) -> bool:
+    s = _normalize_rel_side(expr)
+    if not s:
+        return True
+    idents = [tok for tok in ANTT_IDENT_RE.findall(s) if not re.match(r"^(?:0x[0-9a-fA-F_]+|[0-9][0-9_]*)$", tok)]
+    return all(tok in CLOSED_ARITH_ATOM_TOKENS for tok in idents)
+
+
+def _find_constant_branch_eraser(expr: str) -> str | None:
+    s = re.sub(r"\s+", " ", expr.strip())
+    if_m = re.search(r"\bif\b(.+?)\bthen\b(.+?)\belse\b(.+)$", s)
+    if if_m:
+        t_br = _normalize_rel_side(if_m.group(2))
+        e_br = _normalize_rel_side(if_m.group(3))
+        if t_br and t_br == e_br:
+            return f"constant-branch conditional eraser (`then {t_br} else {e_br}`)"
+    for mm in re.finditer(r"\bmatch\b", s):
+        b_open = s.find("{", mm.end())
+        if b_open == -1:
+            continue
+        depth = 0
+        b_close = -1
+        for idx in range(b_open, len(s)):
+            if s[idx] == "{":
+                depth += 1
+            elif s[idx] == "}":
+                depth -= 1
+                if depth == 0:
+                    b_close = idx
+                    break
+        if b_close == -1:
+            continue
+        arms_body = s[b_open + 1 : b_close]
+        arm_rhss: list[str] = []
+        for arm in _split_top_level_binop(arms_body, ","):
+            if "=>" in arm:
+                rhs = _normalize_rel_side(arm.split("=>", 1)[1])
+                if rhs:
+                    arm_rhss.append(rhs)
+        if len(arm_rhss) >= 2 and len(set(arm_rhss)) == 1:
+            return f"constant-arm `match` output eraser (`=> {arm_rhss[0]}` across all arms)"
+    return None
+
+
+def _peel_typed_forall_binders(expr: str) -> tuple[str, set[str]]:
+    s = _normalize_rel_side(expr)
+    bound: set[str] = set()
+    while True:
+        m = re.match(r"^\(([^():≡=<>≤≥×⊎]+):([^()≡=<>≤≥×⊎]+)\)\s*(?:→|->)\s*(.+)$", s)
+        if not m:
+            break
+        bnames = [t for t in ANTT_IDENT_RE.findall(m.group(1)) if t != "_"]
+        if not bnames:
+            break
+        bound.update(bnames)
+        s = _normalize_rel_side(m.group(3))
+    return s, bound
+
+
 def _find_reflexive_or_annihilator_hack(expr: str) -> str | None:
-    s = expr.strip()
+    s = _normalize_rel_side(expr)
     if not s:
         return "empty contract expression"
-    if re.match(r"^(?:⊤|true|True|tt|Bool|Nat|ℕ|Unit)$", s):
-        return f"trivial constant predicate `{s}`"
-    if re.search(r"(?:\b0\s*\*|\*\s*0\b)", s):
+    s_peeled, _ = _peel_typed_forall_binders(s)
+    if re.match(r"^(?:⊤|⊥|true|false|True|False|tt|Bool|Nat|ℕ|Unit\s*(?:\{[^}]*\})?)$", s_peeled):
+        return f"trivial constant predicate `{s_peeled}`"
+    if re.search(r"(?:\b0\s*\*|\*\s*0\b)", s_peeled):
         return "zero-multiplication parameter-annihilator hack (`0 * x`)"
-    if re.search(r"\b(?:if|cond)\s+(?:true|True)\b", s):
-        return "constant-true conditional eraser (`if/cond true`)"
+    if re.search(r"\b(?:if|cond)\s+(?:true|True|false|False)\b", s_peeled):
+        return "constant-condition eraser (`if/cond true/false`)"
+    br_hack = _find_constant_branch_eraser(s_peeled)
+    if br_hack:
+        return br_hack
 
-    # Reject excluded-middle disjunctions (`P ⊎ ¬P`, `X == Y || X != Y`)
-    disj_parts = _split_top_level_binop(s, "⊎")
+    sig_m = re.match(r"^\(\s*([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*:[^()≡=<>≤≥]+\)\s*×\s*(.+)$", s_peeled)
+    if sig_m:
+        w_var, sig_rest = sig_m.group(1), sig_m.group(2)
+        conj_parts = _split_top_level_binop(sig_rest, "×")
+        w_conjs = [cp for cp in conj_parts if w_var in set(ANTT_IDENT_RE.findall(cp))]
+        if len(w_conjs) <= 1:
+            if not w_conjs:
+                return f"unused existential Sigma binder `({w_var} : ...)`"
+            only_c = _normalize_rel_side(w_conjs[0])
+            for eq_op in ("≡", "=="):
+                ep = _split_top_level_binop(only_c, eq_op)
+                if len(ep) == 2 and (_normalize_rel_side(ep[0]) == w_var or _normalize_rel_side(ep[1]) == w_var):
+                    return f"existential witness-absorption tautology `({w_var} : ...) × ({only_c})`"
+
+    imp_parts = _split_top_level_binop(s_peeled, "→")
+    if len(imp_parts) < 2:
+        imp_parts = _split_top_level_binop(s_peeled, "->")
+    if len(imp_parts) >= 2:
+        for ant in imp_parts[:-1]:
+            ant_n = _normalize_rel_side(ant)
+            if _is_closed_constant_expr(ant_n) or re.match(r"^(?:⊥|false|False)$", ant_n):
+                return f"vacuous/closed implication antecedent `{ant_n} → ...`"
+            ant_h = _find_reflexive_or_annihilator_hack(ant_n)
+            if ant_h and "closed constant comparison" in ant_h:
+                return f"vacuous implication antecedent ({ant_h})"
+        cons_n = _normalize_rel_side(imp_parts[-1])
+        if _is_closed_constant_expr(cons_n):
+            return f"vacuous closed implication consequent `... → {cons_n}`"
+        return _find_reflexive_or_annihilator_hack(cons_n)
+
+    disj_parts = _split_top_level_binop(s_peeled, "⊎")
     if len(disj_parts) < 2:
-        disj_parts = _split_top_level_binop(s, "||")
+        disj_parts = _split_top_level_binop(s_peeled, "||")
     if len(disj_parts) >= 2:
         norm_disj = [_normalize_rel_side(d) for d in disj_parts]
         for d in norm_disj:
@@ -1649,42 +1811,52 @@ def _find_reflexive_or_annihilator_hack(expr: str) -> str | None:
                     cand_eq = f"{_normalize_rel_side(ep[0])} {eq_op} {_normalize_rel_side(ep[1])}"
                     if any(_normalize_rel_side(x) == cand_eq for x in norm_disj):
                         return f"excluded-middle tautology `{cand_eq} || {d}`"
+        for d in norm_disj:
+            dh = _find_reflexive_or_annihilator_hack(d)
+            if dh:
+                return dh
+        return None
 
-    # Split into atomic propositions across top-level connectives and inspect comparisons
-    clauses = _split_top_level_connectives(s)
-    for cl in clauses:
-        c = _normalize_rel_side(cl)
-        if re.match(r"^(?:⊤|true|True|tt)$", c) and len(clauses) > 1:
-            return f"vacuous `⊤/true` conjunct/disjunct inside `{s}`"
-        for op in ("≡", "==", "<=", "≤", ">=", "≥", "<", ">"):
-            parts = _split_top_level_binop(c, op)
-            if len(parts) == 2:
-                lhs = _normalize_rel_side(parts[0])
-                rhs = _normalize_rel_side(parts[1])
-                if op in ("≡", "==", "<=", "≤", ">=", "≥") and lhs and lhs == rhs:
-                    return f"reflexive tautology `{lhs} {op} {rhs}`"
-                if op in ("<=", "≤") and lhs in ("0", "zero"):
-                    return f"universal Nat tautology `0 {op} {rhs}`"
-                if op in (">=", "≥") and rhs in ("0", "zero"):
-                    return f"universal Nat tautology `{lhs} {op} 0`"
-                if op in ("<=", "≤", "<") and lhs:
-                    if rhs == f"suc {lhs}" or rhs == f"suc ({lhs})":
-                        return f"universal successor tautology `{lhs} {op} {rhs}`"
-                    add_p = [_normalize_rel_side(x) for x in _split_top_level_binop(rhs, "+")]
-                    if len(add_p) >= 2 and lhs in add_p:
-                        return f"additive Nat tautology `{lhs} {op} {rhs}`"
-                if op in (">=", "≥", ">") and rhs:
-                    if lhs == f"suc {rhs}" or lhs == f"suc ({rhs})":
-                        return f"universal successor tautology `{lhs} {op} {rhs}`"
-                    add_p = [_normalize_rel_side(x) for x in _split_top_level_binop(lhs, "+")]
-                    if len(add_p) >= 2 and rhs in add_p:
-                        return f"additive Nat tautology `{lhs} {op} {rhs}`"
-        sub_parts = _split_top_level_binop(c, "-")
-        if len(sub_parts) == 2:
-            lhs = _normalize_rel_side(sub_parts[0])
-            rhs = _normalize_rel_side(sub_parts[1])
-            if lhs and lhs == rhs and re.match(r"^[A-Za-z_][A-Za-z0-9_.]*$", lhs):
-                return f"self-cancellation `{lhs} - {rhs}`"
+    clauses = _split_top_level_connectives(s_peeled)
+    if len(clauses) > 1:
+        for cl in clauses:
+            c = _normalize_rel_side(cl)
+            if re.match(r"^(?:⊤|true|True|tt)$", c):
+                return f"vacuous `⊤/true` conjunct/disjunct inside `{s}`"
+            ch = _find_reflexive_or_annihilator_hack(c)
+            if ch:
+                return ch
+        return None
+
+    c = _normalize_rel_side(s_peeled)
+    for op in ("≡", "≢", "==", "!=", "<=", "≤", ">=", "≥", "<", ">"):
+        parts = _split_top_level_binop(c, op)
+        if len(parts) == 2:
+            lhs = _normalize_rel_side(parts[0])
+            rhs = _normalize_rel_side(parts[1])
+            if _is_closed_constant_expr(lhs) and _is_closed_constant_expr(rhs):
+                return f"closed constant comparison `{lhs} {op} {rhs}`"
+            if op in ("≡", "==", "<=", "≤", ">=", "≥") and lhs and lhs == rhs:
+                return f"reflexive tautology `{lhs} {op} {rhs}`"
+            if op in ("<=", "≤") and lhs in ("0", "zero"):
+                return f"universal Nat tautology `0 {op} {rhs}`"
+            if op in (">=", "≥") and rhs in ("0", "zero"):
+                return f"universal Nat tautology `{lhs} {op} 0`"
+            if op in ("<=", "≤", "<") and lhs:
+                if rhs == f"suc {lhs}" or rhs == f"suc ({lhs})":
+                    return f"universal successor tautology `{lhs} {op} {rhs}`"
+                add_p = [_normalize_rel_side(x) for x in _split_top_level_binop(rhs, "+")]
+                if len(add_p) >= 2 and lhs in add_p:
+                    return f"additive Nat tautology `{lhs} {op} {rhs}`"
+            if op in (">=", "≥", ">") and rhs:
+                if lhs == f"suc {rhs}" or lhs == f"suc ({rhs})":
+                    return f"universal successor tautology `{lhs} {op} {rhs}`"
+                add_p = [_normalize_rel_side(x) for x in _split_top_level_binop(lhs, "+")]
+                if len(add_p) >= 2 and rhs in add_p:
+                    return f"additive Nat tautology `{lhs} {op} {rhs}`"
+    for term_m in re.finditer(r"([A-Za-z_][A-Za-z0-9_.]*)\s*-\s*([A-Za-z_][A-Za-z0-9_.]*)", c):
+        if term_m.group(1) == term_m.group(2):
+            return f"self-cancellation `{term_m.group(1)} - {term_m.group(2)}`"
     return None
 
 
@@ -1749,7 +1921,6 @@ def _split_top_level_binop(expr: str, op: str) -> list[str]:
             i += 1
             continue
         if depth == 0 and expr[i : i + oplen] == op:
-            # Avoid splitting `->` on `-` or `!=` / `<=` / `>=` on `=`
             prev_c = expr[i - 1] if i > 0 else ""
             next_c = expr[i + oplen] if i + oplen < n else ""
             if op == "-" and next_c == ">":
@@ -1757,6 +1928,14 @@ def _split_top_level_binop(expr: str, op: str) -> list[str]:
                 i += 1
                 continue
             if op == "==" and (prev_c in "!<>=" or next_c == "="):
+                cur.append(ch)
+                i += 1
+                continue
+            if op in ("<", ">") and next_c in ("=", "<", ">"):
+                cur.append(ch)
+                i += 1
+                continue
+            if op == ">" and prev_c in ("-", "="):
                 cur.append(ch)
                 i += 1
                 continue
@@ -1770,11 +1949,138 @@ def _split_top_level_binop(expr: str, op: str) -> list[str]:
     return out
 
 
+def _expr_has_anchor_token(expr: str, valid_anchor_tokens: set[str]) -> bool:
+    return any(
+        re.search(rf"(?<![A-Za-z0-9_\x27.-]){re.escape(tok)}(?:\.[A-Za-z0-9_\x27?-]+)?(?![A-Za-z0-9_\x27-])", expr)
+        for tok in valid_anchor_tokens
+    )
+
+
+def _clause_is_soundly_anchored(
+    expr: str,
+    param_vars: set[str],
+    valid_anchor_tokens: set[str],
+    unanchored_local_syms: set[str],
+    required_output_markers: tuple[str, ...] = (),
+) -> bool:
+    s, forall_vars = _peel_typed_forall_binders(expr)
+    if not s or _find_reflexive_or_annihilator_hack(s) is not None:
+        return False
+
+    active_params = set(param_vars) | forall_vars
+
+    sig_m = re.match(r"^\(\s*([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*:[^()≡=<>≤≥]+\)\s*×\s*(.+)$", s)
+    if sig_m:
+        w_var, sig_rest = sig_m.group(1), sig_m.group(2)
+        conj_parts = _split_top_level_binop(sig_rest, "×")
+        w_conjs = [cp for cp in conj_parts if w_var in set(ANTT_IDENT_RE.findall(cp))]
+        if len(w_conjs) < 2:
+            if len(w_conjs) != 1:
+                return False
+            only_c = _normalize_rel_side(w_conjs[0])
+            if len(_split_top_level_binop(only_c, "≡")) == 2 or len(_split_top_level_binop(only_c, "==")) == 2:
+                return False
+        return _clause_is_soundly_anchored(
+            sig_rest,
+            active_params | {w_var},
+            valid_anchor_tokens,
+            unanchored_local_syms,
+            required_output_markers,
+        )
+
+    imp_parts = _split_top_level_binop(s, "→")
+    if len(imp_parts) < 2:
+        imp_parts = _split_top_level_binop(s, "->")
+    if len(imp_parts) >= 2:
+        for ant in imp_parts[:-1]:
+            ant_idents = set(ANTT_IDENT_RE.findall(ant))
+            if active_params and not (ant_idents & active_params):
+                return False
+        return _clause_is_soundly_anchored(
+            imp_parts[-1],
+            active_params,
+            valid_anchor_tokens,
+            unanchored_local_syms,
+            required_output_markers,
+        )
+
+    disj_parts = _split_top_level_binop(s, "⊎")
+    if len(disj_parts) < 2:
+        disj_parts = _split_top_level_binop(s, "||")
+    if len(disj_parts) >= 2:
+        return all(
+            _clause_is_soundly_anchored(
+                d,
+                active_params,
+                valid_anchor_tokens,
+                unanchored_local_syms,
+                required_output_markers,
+            )
+            for d in disj_parts
+        )
+
+    conj_parts = _split_top_level_binop(s, "×")
+    if len(conj_parts) < 2:
+        conj_parts = _split_top_level_binop(s, "&&")
+    if len(conj_parts) >= 2:
+        return any(
+            _clause_is_soundly_anchored(
+                c,
+                active_params,
+                valid_anchor_tokens,
+                unanchored_local_syms,
+                required_output_markers,
+            )
+            for c in conj_parts
+        )
+
+    if not _expr_has_anchor_token(s, valid_anchor_tokens):
+        return False
+
+    atom_idents = set(ANTT_IDENT_RE.findall(s))
+    if param_vars and not (atom_idents & active_params):
+        return False
+
+    if required_output_markers:
+        if not any(
+            (m == ".new" and ".new" in s) or (m != ".new" and re.search(rf"\b{re.escape(m)}\b", s))
+            for m in required_output_markers
+        ):
+            return False
+
+    if s.startswith(("¬", "!")):
+        return False
+    for bad_rel in ("≢", "!=", "<=", "≤", ">=", "≥", "<", ">"):
+        if len(_split_top_level_binop(s, bad_rel)) == 2:
+            return False
+
+    is_pos_eq = (len(_split_top_level_binop(s, "≡")) == 2) or (len(_split_top_level_binop(s, "==")) == 2)
+    if is_pos_eq:
+        for eq_op in ("≡", "=="):
+            ep = _split_top_level_binop(s, eq_op)
+            if len(ep) == 2:
+                for side in ep:
+                    side_n = _normalize_rel_side(side)
+                    hm = re.match(r"^([A-Za-z_][A-Za-z0-9_\x27?-]*)", side_n)
+                    if hm and hm.group(1) in unanchored_local_syms:
+                        return False
+        return True
+
+    head_m = re.match(r"^([A-Za-z_][A-Za-z0-9_\x27?.-]*)", s)
+    if not head_m:
+        return False
+    head_tok = head_m.group(1)
+    if head_tok in unanchored_local_syms:
+        return False
+    return _expr_has_anchor_token(head_tok, valid_anchor_tokens)
+
+
 class CustomSpecDefInfo:
     def __init__(self, rel: str, mod_name: str, name: str) -> None:
         self.rel = rel
         self.mod_name = mod_name
         self.name = name
+        self.is_data: bool = False
         self.sig_binders: list[str] = []
         self.clauses: list[tuple[list[str], str]] = []
         self.frozen_tokens_in_file: set[str] = set()
@@ -1802,12 +2108,29 @@ def _parse_antt_top_blocks(code: str) -> list[str]:
 
 def _extract_sig_binders(sig_rhs: str) -> list[str]:
     binders: list[str] = []
-    # Match explicit typed telescopes `(a b : T)` before the final codomain
     for grp in re.findall(r"\(([^():]+):[^()]+\)", sig_rhs):
         for tok in ANTT_IDENT_RE.findall(grp):
             if tok not in ("pub", "_"):
                 binders.append(tok)
     return binders
+
+
+def _extract_record_field_types(fields_body: str) -> list[str]:
+    s = fields_body.strip()
+    if not s:
+        return []
+    parts = re.split(r"(?:^|\s+|;)\s*(?:pub\s+)([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*:\s*", s)
+    if len(parts) >= 3:
+        out: list[str] = []
+        for idx in range(2, len(parts), 2):
+            fty = parts[idx].strip().rstrip(";")
+            if fty:
+                out.append(fty)
+        return out
+    m = re.match(r"^(?:pub\s+)?([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*:\s*(.+)$", s)
+    if m:
+        return [m.group(2).strip().rstrip(";")]
+    return [s]
 
 
 def _split_lhs_pattern_args(lhs_rest: str) -> list[str]:
@@ -1836,17 +2159,9 @@ def analyze_custom_core_specs(
     repo_root: Path,
     antt_code_by_rel: dict[str, str],
 ) -> tuple[dict[tuple[str, str], CustomSpecDefInfo], set[str], set[str]]:
-    """
-    Analyzes unlocked `crates/verified_wasm_core/specs/*.antt` definitions and enforces:
-      1. Zero reflexive/annihilator tautology hacks (`result ≡ result`, `a ≡ a`, `0 * a`, `⊤`).
-      2. Zero unused or wildcard-ignored parameters in custom predicates.
-      3. Transitive parameter-coupled anchoring to frozen `VerifiedWasmSpec` or `VerifiedWasmSockets`
-         (or SHA-256-locked `Contracts.antt`).
-    """
     spec_exports = _collect_antt_pub_exports(repo_root, "spec/src")
     socket_exports = _collect_antt_pub_exports(repo_root, "bricks/sockets/src")
     contracts_exports = _collect_antt_pub_exports(repo_root, "crates/verified_wasm_core/specs").get("Contracts", set())
-    # Also include top-level abbrev pub names in Contracts.antt
     contracts_p = repo_root / "crates/verified_wasm_core/specs/Contracts.antt"
     if contracts_p.is_file():
         c_code = strip_antt_comments(contracts_p.read_text(encoding="utf-8"))
@@ -1864,7 +2179,7 @@ def analyze_custom_core_specs(
     for rel, code in sorted(antt_code_by_rel.items()):
         if not rel.startswith("crates/verified_wasm_core/specs/"):
             continue
-        if rel == "crates/verified_wasm_core/specs/Contracts.antt":
+        if rel in ("crates/verified_wasm_core/specs/Contracts.antt", "crates/verified_wasm_core/specs/Lib.antt"):
             continue
         mod_name = Path(rel).stem
         blocks = _parse_antt_top_blocks(code)
@@ -1899,18 +2214,11 @@ def analyze_custom_core_specs(
                     for orig, alias in items:
                         if orig in known:
                             frozen_tokens.add(alias)
-                elif src_mod in (
-                    "Rattle.verified_wasm_core.specs.Contracts",
-                    "specs.Contracts",
-                    "Contracts",
-                ):
-                    for orig, alias in items:
-                        if orig in contracts_exports:
-                            frozen_tokens.add(alias)
                 elif src_mod.startswith(("Rattle.verified_wasm_core.specs.", "specs.")):
                     sub = src_mod.split(".")[-1]
-                    for orig, alias in items:
-                        sibling_imports[alias] = (sub, orig)
+                    if sub != "Contracts":
+                        for orig, alias in items:
+                            sibling_imports[alias] = (sub, orig)
                 continue
 
             um = re.match(r"^(?:pub\s+)?use\s+([A-Za-z0-9_.]+)(?:\s+as\s+([A-Za-z0-9_]+))?$", blk)
@@ -1933,21 +2241,39 @@ def analyze_custom_core_specs(
             if blk.startswith(("pub mod ", "mod ", "unfolding ")):
                 continue
 
-            # Record declaration
             rm = re.match(
-                r"^(?:(?:abbrev|unfoldable)\s+)*pub\s+record\s+([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*(.*?)\s+where\s*(.*)$",
+                r"^(?:(?:abbrev|unfoldable)\s+)*(?:pub\s+)?record\s+([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*(.*?)\s+where(?:\s+(.*))?$",
                 blk,
             )
             if rm:
-                dname, tele, fields_body = rm.group(1), rm.group(2), rm.group(3)
+                dname, tele, fields_body = rm.group(1), rm.group(2), (rm.group(3) or "").strip()
                 info = custom_defs.setdefault((mod_name, dname), CustomSpecDefInfo(rel, mod_name, dname))
                 info.frozen_tokens_in_file = frozen_tokens
                 info.sibling_imports_in_file = sibling_imports
                 info.sig_binders = _extract_sig_binders(tele)
-                info.clauses.append((list(info.sig_binders), fields_body))
+                ftys = _extract_record_field_types(fields_body)
+                if not ftys:
+                    info.issues.append(f"empty record predicate `{dname}` in `{rel}` with zero proof fields")
+                else:
+                    info.clauses.append((list(info.sig_binders), " × ".join(f"({ft})" for ft in ftys)))
                 continue
 
-            # Signature line `abbrev pub Foo : ...` or `pub Foo (a : Nat) : Type 0`
+            dm = re.match(
+                r"^(?:(?:abbrev|unfoldable)\s+)*(?:pub\s+)?data\s+([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*(.*?)\s+where(?:\s+(.*))?$",
+                blk,
+            )
+            if dm:
+                dname, tele = dm.group(1), dm.group(2)
+                info = custom_defs.setdefault((mod_name, dname), CustomSpecDefInfo(rel, mod_name, dname))
+                info.is_data = True
+                info.frozen_tokens_in_file = frozen_tokens
+                info.sibling_imports_in_file = sibling_imports
+                info.sig_binders = _extract_sig_binders(tele)
+                info.issues.append(
+                    f"custom inductive `data {dname}` in `{rel}` cannot be used as an unlocked spec predicate wrapper"
+                )
+                continue
+
             sm = re.match(
                 r"^(?:(?:abbrev|unfoldable|instance)\s+)*(?:pub\s+)?([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*(?:\{[^}]*\}\s*)?((?:\([^:=]+\)\s*)*):\s*(.+)$",
                 blk,
@@ -1962,7 +2288,6 @@ def analyze_custom_core_specs(
                     info.sig_binders = _extract_sig_binders(tele_and_ty)
                 continue
 
-            # Equation clause `Foo a b = rhs` (or `abbrev pub Foo a b = rhs`)
             eq_parts = _split_top_level_binop(blk, "=")
             if len(eq_parts) >= 2:
                 lhs_raw = re.sub(r"^(?:(?:abbrev|unfoldable|instance|pub)\s+)+", "", eq_parts[0].strip())
@@ -1992,9 +2317,8 @@ def analyze_custom_core_specs(
                         info.sibling_imports_in_file = sibling_imports
                         info.clauses.append((clause_args, peeled_rhs))
 
-    # Validate each custom definition locally (tautologies + unused parameters)
     for key, info in custom_defs.items():
-        if not info.clauses:
+        if not info.clauses and not info.issues:
             info.issues.append(f"`{info.name}` in `{info.rel}` has no defining equation body")
             continue
 
@@ -2022,7 +2346,6 @@ def analyze_custom_core_specs(
                         else:
                             col_used[idx] = True
                 if not args and info.sig_binders:
-                    # Point-free or lambda RHS `Foo = λ a b. ...`
                     for sb in info.sig_binders:
                         if sb not in rhs_idents:
                             info.issues.append(
@@ -2042,7 +2365,31 @@ def analyze_custom_core_specs(
                         f"`{info.name}` in `{info.rel}` ignores parameter position #{idx + 1} across all clauses"
                     )
 
-    # Fixed-point transitive frozen-spec anchoring with parameter-coupling check
+    issue_prop = True
+    while issue_prop:
+        issue_prop = False
+        for (mod_name, dname), info in custom_defs.items():
+            if info.issues:
+                continue
+            for _, rhs in info.clauses:
+                rhs_ids = set(ANTT_IDENT_RE.findall(rhs))
+                for (m2, d2), info2 in custom_defs.items():
+                    if m2 == mod_name and d2 != dname and d2 in rhs_ids and info2.issues:
+                        info.issues.append(f"`{dname}` calls defective helper `{d2}` ({info2.issues[0]})")
+                        issue_prop = True
+                        break
+                if info.issues:
+                    break
+                for local_alias, (target_mod, orig_sym) in info.sibling_imports_in_file.items():
+                    if local_alias in rhs_ids:
+                        sib = custom_defs.get((target_mod, orig_sym))
+                        if sib is not None and sib.issues:
+                            info.issues.append(f"`{dname}` calls defective imported helper `{local_alias}` ({sib.issues[0]})")
+                            issue_prop = True
+                            break
+                if info.issues:
+                    break
+
     changed = True
     while changed:
         changed = False
@@ -2050,20 +2397,24 @@ def analyze_custom_core_specs(
             if info.anchored or info.issues:
                 continue
             valid_anchor_tokens: set[str] = set(info.frozen_tokens_in_file)
-            # Same-file anchored siblings
+            unanchored_local_syms: set[str] = set()
             for (m2, d2), info2 in custom_defs.items():
-                if m2 == mod_name and d2 != dname and info2.anchored:
-                    valid_anchor_tokens.add(d2)
-            # Imported anchored siblings
+                if m2 == mod_name and d2 != dname:
+                    if info2.anchored:
+                        valid_anchor_tokens.add(d2)
+                    else:
+                        unanchored_local_syms.add(d2)
             for local_alias, (target_mod, orig_sym) in info.sibling_imports_in_file.items():
                 sib = custom_defs.get((target_mod, orig_sym))
                 if sib is not None and sib.anchored:
                     valid_anchor_tokens.add(local_alias)
+                else:
+                    unanchored_local_syms.add(local_alias)
 
             if not valid_anchor_tokens:
                 continue
 
-            coupled_ok = False
+            all_clauses_ok = len(info.clauses) > 0
             for args, rhs in info.clauses:
                 param_vars: set[str] = set()
                 for pat in args:
@@ -2072,30 +2423,33 @@ def analyze_custom_core_specs(
                             param_vars.add(v)
                 if not param_vars:
                     param_vars.update(info.sig_binders)
-
-                sub_clauses = _split_top_level_connectives(rhs)
-                for sc in sub_clauses:
-                    has_anchor = any(
-                        re.search(rf"(?<![A-Za-z0-9_\x27.-]){re.escape(tok)}(?![A-Za-z0-9_\x27-])", sc)
-                        for tok in valid_anchor_tokens
-                    )
-                    if not has_anchor:
-                        continue
-                    if not param_vars:
-                        coupled_ok = True
-                        break
-                    sc_idents = set(ANTT_IDENT_RE.findall(sc))
-                    if sc_idents & param_vars:
-                        coupled_ok = True
-                        break
-                if coupled_ok:
+                if not _clause_is_soundly_anchored(
+                    rhs,
+                    param_vars,
+                    valid_anchor_tokens,
+                    unanchored_local_syms,
+                ):
+                    all_clauses_ok = False
                     break
 
-            if coupled_ok:
+            if all_clauses_ok:
                 info.anchored = True
                 changed = True
 
     return custom_defs, all_frozen_symbols, contracts_exports
+
+
+def _allowed_contracts_exports_for_brick(bid: str) -> set[str]:
+    allowed: set[str] = set()
+    if "sfi" in bid:
+        allowed.add("SfiEffectiveAddrExact")
+    if "fuel" in bid or bid == "s2-host-import-trampoline":
+        allowed.add("FuelTickExact")
+    if "leb128" in bid:
+        allowed.add("Uleb32TerminalValid")
+    if "modrm" in bid:
+        allowed.add("ModRmBounded")
+    return allowed
 
 
 def _verify_claimed_brick_ensures_anchor(
@@ -2111,16 +2465,33 @@ def _verify_claimed_brick_ensures_anchor(
         if hack:
             return f"tautological/weak `ensures` clause ({hack})"
 
-    ens_joined = " ".join(ec.strip() for ec in ens_clauses)
+    ens_joined = " × ".join(f"({ec.strip()})" for ec in ens_clauses if ec.strip())
+    hack_all = _find_reflexive_or_annihilator_hack(ens_joined)
+    if hack_all:
+        return f"tautological/weak `ensures` clause ({hack_all})"
 
-    # Collect ghost imports in this `.rt` file
+    if bid == "s4-simd-splat-all-lanes" and len(pfn.param_names) == 1:
+        p0 = pfn.param_names[0]
+        norm_ens = _normalize_rel_side(ens_joined)
+        for eq_op in ("≡", "=="):
+            ep = _split_top_level_binop(norm_ens, eq_op)
+            if len(ep) == 2:
+                lhs, rhs = _normalize_rel_side(ep[0]), _normalize_rel_side(ep[1])
+                expected_vec = f"[{p0},{p0},{p0},{p0}]"
+                rhs_compact = re.sub(r"\s+", "", rhs)
+                lhs_compact = re.sub(r"\s+", "", lhs)
+                if (lhs == "result" and rhs_compact == expected_vec) or (
+                    rhs == "result" and lhs_compact == expected_vec
+                ):
+                    return None
+
+    allowed_contracts = _allowed_contracts_exports_for_brick(bid)
+    allow_x86_bits_direct = bid in ("s2-sign-ext-ops",)
+
     rt_frozen_syms: set[str] = set()
     rt_custom_spec_refs: dict[str, tuple[str, str]] = {}
 
-    for gm in re.finditer(
-        r"\bfrom\s+([A-Za-z0-9_.]+)\s+use\s+([^;}]+)",
-        rt_clean,
-    ):
+    for gm in re.finditer(r"\bfrom\s+([A-Za-z0-9_.]+)\s+use\s+([^;}]+)", rt_clean):
         src_mod, raw_list = gm.group(1), gm.group(2)
         for part in raw_list.split(","):
             pt = part.strip()
@@ -2130,25 +2501,31 @@ def _verify_claimed_brick_ensures_anchor(
                 orig, alias = [x.strip() for x in pt.split(" as ", 1)]
             else:
                 orig, alias = pt, pt
-            if src_mod.startswith(("VerifiedWasmSpec.", "VerifiedWasmSockets.", "X86.Base.Bits")):
+            if src_mod.startswith(("VerifiedWasmSpec.", "VerifiedWasmSockets.")):
+                rt_frozen_syms.add(alias)
+            elif allow_x86_bits_direct and src_mod == "X86.Base.Bits":
                 rt_frozen_syms.add(alias)
             elif src_mod in ("Rattle.verified_wasm_core.specs.Contracts", "specs.Contracts"):
-                if orig in contracts_exports:
+                if orig in contracts_exports and orig in allowed_contracts:
                     rt_frozen_syms.add(alias)
             elif src_mod.startswith(("Rattle.verified_wasm_core.specs.", "specs.")):
                 sub = src_mod.split(".")[-1]
                 rt_custom_spec_refs[alias] = (sub, orig)
 
     for um in re.finditer(r"\buse\s+(VerifiedWasmSpec\.[A-Za-z0-9_.]+|VerifiedWasmSockets\.[A-Za-z0-9_.]+|X86\.Base\.Bits)\b", rt_clean):
-        short_p = um.group(1).split(".")[-1]
+        mod_full = um.group(1)
+        if mod_full == "X86.Base.Bits" and not allow_x86_bits_direct:
+            continue
+        short_p = mod_full.split(".")[-1]
         rt_frozen_syms.add(short_p)
+        rt_frozen_syms.add(mod_full)
 
-    # Check explicit `specs.<Mod>.<Sym>` or `specs.<Sym>` references in `ens_joined`
     for qm in re.finditer(r"\bspecs\.([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z_][A-Za-z0-9_]*))?\b", ens_joined):
         g1, g2 = qm.group(1), qm.group(2)
         if g2:
-            if g1 == "Contracts" and g2 in contracts_exports:
-                rt_frozen_syms.add(f"specs.Contracts.{g2}")
+            if g1 == "Contracts":
+                if g2 in contracts_exports and g2 in allowed_contracts:
+                    rt_frozen_syms.add(f"specs.Contracts.{g2}")
             else:
                 rt_custom_spec_refs[f"specs.{g1}.{g2}"] = (g1, g2)
         else:
@@ -2159,7 +2536,6 @@ def _verify_claimed_brick_ensures_anchor(
         if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(tok)}(?![A-Za-z0-9_])", ens_joined):
             used_custom.append((tok, target_key))
 
-    # Also catch unqualified calls to any custom definition defined in unlocked specs/*.antt
     ens_idents = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", ens_joined))
     already_keys = {k for _, k in used_custom}
     for (m_name, d_name), info in sorted(custom_defs.items()):
@@ -2167,50 +2543,54 @@ def _verify_claimed_brick_ensures_anchor(
             used_custom.append((d_name, (m_name, d_name)))
             already_keys.add((m_name, d_name))
 
-    anchored_custom_used = False
+    valid_ens_anchors: set[str] = set(rt_frozen_syms)
+    unanchored_ens_syms: set[str] = set()
+    sep_semi = "; "
     for tok, (m_name, d_name) in used_custom:
         info = custom_defs.get((m_name, d_name))
         if info is None:
             return f"references undefined custom spec predicate `{tok}` (`{m_name}.{d_name}`)"
         if info.issues:
-            return f"custom spec predicate `{d_name}` rejected: {'; '.join(info.issues)}"
+            return f"custom spec predicate `{d_name}` rejected: {sep_semi.join(info.issues)}"
         if not info.anchored:
             return (
                 f"unanchored custom spec predicate `{d_name}` in `{info.rel}`: "
-                f"must transitively reference `VerifiedWasmSpec` or `VerifiedWasmSockets` with parameter-coupled anchoring"
+                f"must transitively reference `VerifiedWasmSpec` or `VerifiedWasmSockets` with sound parameter-coupled anchoring"
             )
-        anchored_custom_used = True
+        valid_ens_anchors.add(tok)
 
-    direct_frozen_used = any(
-        re.search(rf"(?<![A-Za-z0-9_.]){re.escape(fs)}(?:\.[A-Za-z0-9_]+)?(?![A-Za-z0-9_])", ens_joined)
-        for fs in rt_frozen_syms
-    )
+    if not valid_ens_anchors:
+        return (
+            f"unanchored `ensures` contract on `{bid}`: must reference a predicate anchored to "
+            f"`VerifiedWasmSpec` or `VerifiedWasmSockets`"
+        )
 
-    if anchored_custom_used or direct_frozen_used:
-        return None
+    param_vars = {pn for pn in pfn.param_names if pn != "_"}
+    req_outputs = ("result",) if pfn.has_ret else (".new", "result")
+    if not _clause_is_soundly_anchored(
+        ens_joined,
+        param_vars,
+        valid_ens_anchors,
+        unanchored_ens_syms,
+        required_output_markers=req_outputs,
+    ):
+        return (
+            f"unanchored or weakly-coupled `ensures` contract on `{bid}`: anchored proposition must directly "
+            f"couple input parameter(s) and `{req_outputs[0]}` to `VerifiedWasmSpec` / `VerifiedWasmSockets` "
+            f"(disjunction/implication/inequality/constant-output bypasses rejected)"
+        )
 
-    # Otherwise, only allow an exact functional equation `<out_expr> ≡ <input_expr>` (or `==`)
-    # where `result` / `.new` appears strictly on ONE side and input params appear on the other side!
-    for eq_op in ("≡", "=="):
-        parts = _split_top_level_binop(ens_joined, eq_op)
-        if len(parts) == 2:
-            lhs, rhs = parts[0].strip(), parts[1].strip()
-            lhs_has_out = bool(re.search(r"\bresult\b|\.new\b", lhs))
-            rhs_has_out = bool(re.search(r"\bresult\b|\.new\b", rhs))
-            if lhs_has_out != rhs_has_out:
-                in_side = rhs if lhs_has_out else lhs
-                has_in_param = (len(pfn.param_names) == 0) or any(
-                    re.search(rf"\b{re.escape(pn)}\b", in_side)
-                    for pn in pfn.param_names
-                    if pn != "_"
-                )
-                if has_in_param:
-                    return None
+    return None
 
-    return (
-        f"unanchored `ensures` contract on `{bid}`: must reference a predicate anchored to "
-        f"`VerifiedWasmSpec` / `VerifiedWasmSockets` (or exact functional output equality)"
-    )
+
+DAY0_PROTECTED_INTERP_FNS = (
+    "sfi_effective_addr",
+    "fuel_tick",
+    "canon_f32_bits",
+    "canon_f64_bits",
+    "mem_load",
+    "mem_store",
+)
 
 
 def check_bricks_manifest(
@@ -2239,9 +2619,9 @@ def check_bricks_manifest(
         errors.append("bricks/manifest.json: `bricks` array must contain exact 180 entries")
         return 0, 0, []
 
-    # Pre-scan dissolved bricks so Stage 1 runtime stub allowance & stub-governance rules know the claimed set
     dissolved_stub_bricks: list[str] = []
     dissolved_set: set[str] = set()
+    open_interp_stub_bricks: set[str] = set()
     for b in bricks_list:
         if not isinstance(b, dict):
             continue
@@ -2251,17 +2631,29 @@ def check_bricks_manifest(
             continue
         st = b.get("status")
         sp = b.get("spine_status")
-        if (st == "proved_swarm") or (not exp["is_ratchet"] and sp == "PROVED_RATTLE_ANTT"):
+        is_dis = (st == "proved_swarm") or (not exp["is_ratchet"] and sp == "PROVED_RATTLE_ANTT")
+        if is_dis:
             dissolved_set.add(bid)
             if not exp["is_ratchet"]:
                 dissolved_stub_bricks.append(bid)
+        elif not exp["is_ratchet"] and (
+            bid.startswith("s2-") or (bid.startswith("s4-simd-") and bid != "s4-simd-x86-avx2-jit-lowering")
+        ):
+            open_interp_stub_bricks.add(bid)
 
-    allow_s1_interp_stub = any(bid.startswith("s1-") for bid in dissolved_set)
+    allow_interp_runtime_stub = bool(dissolved_stub_bricks) and bool(open_interp_stub_bricks)
     active_stub_codes, stub_counts_by_code, total_stub_sites = _check_stub_socket_calls_in_core(
         core_clean_by_rel,
-        allow_s1_interp_stub,
+        allow_interp_runtime_stub,
         errors,
     )
+    if allow_interp_runtime_stub:
+        for dfn in DAY0_PROTECTED_INTERP_FNS:
+            for pfn in parsed_core_fns.get(dfn, []):
+                if "UnverifiedStubSocket" in pfn.body:
+                    errors.append(
+                        f"crates/verified_wasm_core/src/interp.rt: banned `UnverifiedStubSocket` regression inside Day-0 function `fn {dfn}`"
+                    )
 
     for code_num, (day0_cnt, gov_bricks) in sorted(STUB_CODE_GOVERNED_BRICKS.items()):
         if not any(g in dissolved_set for g in gov_bricks):
@@ -2279,7 +2671,7 @@ def check_bricks_manifest(
     in_flight_bricks: list[str] = []
     newly_proved_count = 0
     ratchet_claimed_count = 0
-    expected_removed_stub_sites = 0
+    required_removed_by_code: dict[int, int] = {}
 
     for b in bricks_list:
         if not isinstance(b, dict):
@@ -2401,22 +2793,33 @@ def check_bricks_manifest(
 
                     if not valid_def_found:
                         r_sig = exp["rattle_signature"]
-                        sep = "; "
-                        detail = f" ({sep.join(mismatch_reasons)})" if mismatch_reasons else ""
+                        sep_semi = "; "
+                        detail = f" ({sep_semi.join(mismatch_reasons)})" if mismatch_reasons else ""
                         errors.append(
                             f"bricks/manifest.json: brick `{bid}` marked dissolved, but `crates/verified_wasm_core` lacks proved `fn {target_fn}` matching `{r_sig}`{detail}"
                         )
-                    elif target_fn not in stage_reachable:
+                    if defs and target_fn not in stage_reachable:
                         errors.append(
-                            f"bricks/manifest.json: brick `{bid}` defines `fn {target_fn}`, but it is dead/unreachable from live runtime entrypoints {list(ep_roots)} in `crates/verified_wasm_core` (discarded `let _ = ...` calls do not count)"
+                            f"bricks/manifest.json: brick `{bid}` defines `fn {target_fn}`, but it is dead/unreachable from live runtime entrypoints {list(ep_roots)} in `crates/verified_wasm_core` (discarded `let _ = ...` and sentinel dead branches do not count)"
                         )
+                    elif valid_def_found:
+                        ext_err = _verify_day0_active_brick_extraction(bid, target_fn, parsed_core_fns)
+                        if ext_err is not None:
+                            errors.append(f"bricks/manifest.json: {ext_err}")
 
                 if bid in DEDICATED_STUB_CODE_BY_BRICK:
                     code_num, site_cnt = DEDICATED_STUB_CODE_BY_BRICK[bid]
-                    expected_removed_stub_sites += site_cnt
+                    required_removed_by_code[code_num] = max(required_removed_by_code.get(code_num, 0), site_cnt)
                     if code_num in active_stub_codes:
                         errors.append(
                             f"bricks/manifest.json: brick `{bid}` marked dissolved, but `UnverifiedStubSocket({code_num})` fallback (decimal or hex) remains in `verified_wasm_core`"
+                        )
+                if bid in PARTIAL_STUB_CODE_MAX_REMAINING_BY_BRICK:
+                    code_num, max_rem, min_removed = PARTIAL_STUB_CODE_MAX_REMAINING_BY_BRICK[bid]
+                    required_removed_by_code[code_num] = max(required_removed_by_code.get(code_num, 0), min_removed)
+                    if stub_counts_by_code.get(code_num, 0) > max_rem:
+                        errors.append(
+                            f"bricks/manifest.json: brick `{bid}` marked dissolved, but all `{stub_counts_by_code.get(code_num, 0)}` `UnverifiedStubSocket({code_num})` sites remain in `verified_wasm_core`"
                         )
 
         in_flight = b.get("inFlightPRs")
@@ -2432,6 +2835,7 @@ def check_bricks_manifest(
                 if not (valid_int or valid_str):
                     errors.append(f"bricks/manifest.json: invalid `inFlightPRs` claim `{claim!r}` on `{bid}`")
 
+    expected_removed_stub_sites = sum(required_removed_by_code.values())
     if expected_removed_stub_sites > 0 and total_stub_sites > (DAY0_TOTAL_STUB_CALL_SITES - expected_removed_stub_sites):
         errors.append(
             f"crates/verified_wasm_core: expected <= {DAY0_TOTAL_STUB_CALL_SITES - expected_removed_stub_sites} remaining `UnverifiedStubSocket` sites after dissolving dedicated sockets, found {total_stub_sites}"
@@ -3623,6 +4027,12 @@ def main() -> int:
         if not os.access(repo_root, os.W_OK) and not args.allow_local_prebuilt:
             if (repo_root / "target/release/verified-wasm-diff-oracle").exists():
                 ro_err = "untrusted prebuilt `target/release/verified-wasm-diff-oracle` inside read-only submission workspace is banned"
+                report["gates"]["differential_oracle"] = {"passed": False, "errors": [ro_err]}
+                report["passed"] = False
+                print(json.dumps(report, indent=2))
+                return 1
+            if "VERIFIED_WASM_LIB_PATH" not in env and (repo_root / "lib/libverified_wasm.so").exists():
+                ro_err = "untrusted prebuilt `lib/libverified_wasm.so` inside read-only submission workspace is banned without `--allow-local-prebuilt`"
                 report["gates"]["differential_oracle"] = {"passed": False, "errors": [ro_err]}
                 report["passed"] = False
                 print(json.dumps(report, indent=2))

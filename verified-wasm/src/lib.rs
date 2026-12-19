@@ -533,6 +533,21 @@ impl Instance {
                 let lib = get_lib().map_err(Error::LibraryLoad)?;
                 let raw_args: Vec<u64> = args.iter().map(|v| v.to_raw_bits()).collect();
                 let mut c_rec = CReceipt::default();
+                // Snapshot pre-call guest memory before Interpreter execution when Theseus
+                // fallback is enabled so an aborted mid-function `TrapCode::UnverifiedStubSocket`
+                // rolls back cleanly without double-applying pre-stub stores in `wasmi`.
+                let pre_interp_snap = if self.config.ship_of_theseus_stubs && mode == ExecMode::Interpreter {
+                    let mlen = unsafe { (lib.memory_len)(*handle) };
+                    if mlen > 0 {
+                        let mut buf = vec![0u8; mlen];
+                        let r = unsafe { (lib.read_memory)(*handle, 0, buf.as_mut_ptr(), mlen) };
+                        if r == 0 { Some(buf) } else { None }
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 let call_fn = match mode {
                     ExecMode::Interpreter => lib.call_metered,
                     ExecMode::VerifiedJit => lib.call_jit_metered,
@@ -560,13 +575,17 @@ impl Instance {
                             code: eff_code,
                         });
                     }
-                    let mlen = unsafe { (lib.memory_len)(*handle) };
-                    let snap = if mlen > 0 {
-                        let mut buf = vec![0u8; mlen];
-                        let r = unsafe { (lib.read_memory)(*handle, 0, buf.as_mut_ptr(), mlen) };
-                        if r == 0 { Some(buf) } else { None }
+                    let snap = if pre_interp_snap.is_some() || mode == ExecMode::Interpreter {
+                        pre_interp_snap
                     } else {
-                        None
+                        let mlen = unsafe { (lib.memory_len)(*handle) };
+                        if mlen > 0 {
+                            let mut buf = vec![0u8; mlen];
+                            let r = unsafe { (lib.read_memory)(*handle, 0, buf.as_mut_ptr(), mlen) };
+                            if r == 0 { Some(buf) } else { None }
+                        } else {
+                            None
+                        }
                     };
                     let old_h = *handle;
                     *handle = 0;

@@ -57,25 +57,37 @@
 )
 (assert_return (invoke "sign_ext8" (i32.const 0x80)) (i32.const -128))
 
-;; 5. IEEE-754 `f32` Arithmetic, `-0.0 < +0.0`, `copysign` & Canonical NaN
+;; 5a. IEEE-754 `f32.add` (`s2-f32-add-sub`)
 (module
   (func (export "f32_add") (param f32 f32) (result f32)
     (f32.add (local.get 0) (local.get 1))
   )
+)
+(assert_return (invoke "f32_add" (f32.const 1.5) (f32.const 2.25)) (f32.const 3.75))
+
+;; 5b. IEEE-754 `f32.min` `-0.0 < +0.0` (`s2-f32-min-max-round`)
+(module
   (func (export "f32_min") (param f32 f32) (result f32)
     (f32.min (local.get 0) (local.get 1))
   )
+)
+(assert_return (invoke "f32_min" (f32.const 0.0) (f32.const -0.0)) (f32.const -0.0))
+(assert_return (invoke "f32_min" (f32.const -0.0) (f32.const 0.0)) (f32.const -0.0))
+
+;; 5c. IEEE-754 `f32.copysign` (`s2-f32-abs-neg-copysign`)
+(module
   (func (export "f32_copysign") (param f32 f32) (result f32)
     (f32.copysign (local.get 0) (local.get 1))
   )
+)
+(assert_return (invoke "f32_copysign" (f32.const 3.5) (f32.const -1.0)) (f32.const -3.5))
+
+;; 5d. IEEE-754 `f32.div` Canonical NaN (`s2-f32-mul-div-sqrt`)
+(module
   (func (export "f32_div_nan") (param f32 f32) (result f32)
     (f32.div (local.get 0) (local.get 1))
   )
 )
-(assert_return (invoke "f32_add" (f32.const 1.5) (f32.const 2.25)) (f32.const 3.75))
-(assert_return (invoke "f32_min" (f32.const 0.0) (f32.const -0.0)) (f32.const -0.0))
-(assert_return (invoke "f32_min" (f32.const -0.0) (f32.const 0.0)) (f32.const -0.0))
-(assert_return (invoke "f32_copysign" (f32.const 3.5) (f32.const -1.0)) (f32.const -3.5))
 (assert_return (invoke "f32_div_nan" (f32.const 0.0) (f32.const 0.0)) (f32.const nan:canonical))
 
 ;; 6. IEEE-754 `f64` Arithmetic

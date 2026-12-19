@@ -379,12 +379,22 @@ fn build_stage1_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<Stage1Prob
         }
         "s1-instr-float-decoder" => {
             let f_off = ((k % 97) as f32) * 0.5 + 1.25;
+            let d_off = ((k % 83) as f64) * 0.25 + 2.5;
             let p1 = parse_wat(
                 &format!(
                     r#"(module
                       (memory (export "memory") 1)
-                      (func (export "run") (param f32) (result f32)
-                        (f32.store (i32.const 0) (f32.add (local.get 0) (f32.const {f_off})))
+                      (func (export "run") (param $x f32) (result f32)
+                        (f32.store (i32.const 0)
+                          (f32.copysign
+                            (f32.sqrt (f32.abs (f32.add (local.get $x) (f32.const {f_off}))))
+                            (f32.convert_i32_s (i32.trunc_sat_f64_s (f64.add (f64.promote_f32 (local.get $x)) (f64.const {d_off}))))))
+                        (f64.store (i32.const 8)
+                          (f64.mul (f64.load (i32.const 0)) (f64.convert_i64_u (i64.trunc_sat_f32_u (f32.const 4.0)))))
+                        (if (f32.le (f32.load (i32.const 0)) (f32.demote_f64 (f64.load (i32.const 8))))
+                          (then (nop)))
+                        (if (f64.gt (f64.load (i32.const 8)) (f64.const 0.0))
+                          (then (drop (i64.reinterpret_f64 (f64.load (i32.const 8))))))
                         (f32.load (i32.const 0)))
                     )"#
                 ),
@@ -412,10 +422,16 @@ fn build_stage1_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<Stage1Prob
                       (memory (export "memory") 1)
                       (func (export "run") (param i32) (result i32)
                         (v128.store (i32.const 0)
-                          (i32x4.add
-                            (v128.const i32x4 {k} 2 3 4)
-                            (i32x4.splat (local.get 0))))
-                        (i32x4.extract_lane 0 (v128.load (i32.const 0))))
+                          (i8x16.shuffle 0 17 2 19 4 21 6 23 8 25 10 27 12 29 14 31
+                            (i32x4.add
+                              (v128.const i32x4 {k} 2 3 4)
+                              (i32x4.replace_lane 1 (i32x4.splat (local.get 0)) (local.get 0)))
+                            (v128.load8_lane 3 (i32.const 0) (v128.load32_zero (i32.const 0)))))
+                        (v128.store16_lane 2 (i32.const 16)
+                          (i32x4.trunc_sat_f32x4_s (f32x4.convert_i32x4_s (v128.load8_splat (i32.const 0)))))
+                        (i32.add
+                          (i8x16.extract_lane_s 0 (v128.load (i32.const 0)))
+                          (i32x4.extract_lane 0 (v128.load (i32.const 0)))))
                     )"#
                 ),
                 brick_id,
@@ -428,9 +444,13 @@ fn build_stage1_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<Stage1Prob
                 r#"(module (memory 1) (func (drop (v128.load align=32 (i32.const 0)))))"#,
                 brick_id,
             )?;
+            let n3 = parse_wat(
+                r#"(module (func (result v128) (i8x16.shuffle 32 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 (v128.const i32x4 1 2 3 4) (v128.const i32x4 5 6 7 8))))"#,
+                brick_id,
+            )?;
             Ok(Stage1ProbeSpec {
                 positive_wasms: vec![p1],
-                negative_wasms: vec![n1, n2],
+                negative_wasms: vec![n1, n2, n3],
                 exec_smoke: Some(("run", vec![Value::I32(9)])),
                 require_floats_disabled_reject: false,
             })
@@ -476,9 +496,17 @@ fn build_stage1_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<Stage1Prob
                 r#"(module (type $t (func)) (func (i32.const 0) (call_indirect (type $t))))"#,
                 brick_id,
             )?;
+            let n3 = parse_wat(
+                r#"(module (func (param i32) (block (br_table 0 5 (local.get 0)))))"#,
+                brick_id,
+            )?;
+            let n4 = parse_wat(
+                r#"(module (func (block (br_table 0 (i64.const 0)))))"#,
+                brick_id,
+            )?;
             Ok(Stage1ProbeSpec {
                 positive_wasms: vec![p1],
-                negative_wasms: vec![n1, n2],
+                negative_wasms: vec![n1, n2, n3, n4],
                 exec_smoke: Some(("run", vec![Value::I32(0)])),
                 require_floats_disabled_reject: false,
             })
@@ -549,7 +577,7 @@ fn build_simd_mem_probe(
     Ok(ExecProbeSpec {
         wasm,
         calls,
-        check_mem_bytes: 96,
+        check_mem_bytes: 160,
         require_exact_canon_nan,
         mem_nan_mode,
     })
@@ -621,6 +649,8 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                     ProbeCall { export: "bulk", args: vec![Value::I32(6), Value::I32(4), Value::I32(20)], expect_trap: false },
                     // Overlapping backward copy (dst < src)
                     ProbeCall { export: "bulk", args: vec![Value::I32(2), Value::I32(4), Value::I32(20)], expect_trap: false },
+                    // Zero-length copy at exact end-of-memory boundary 65536 must succeed per W3C
+                    ProbeCall { export: "bulk", args: vec![Value::I32(65536), Value::I32(65536), Value::I32(0)], expect_trap: false },
                     // Out-of-bounds copy trap
                     ProbeCall { export: "bulk", args: vec![Value::I32(65530), Value::I32(0), Value::I32(16)], expect_trap: true },
                 ],
@@ -902,12 +932,47 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
         "s2-float-int-conversions" => {
             let wasm = parse_wat(
                 r#"(module
-                  (func (export "conv_sat") (param $d f64) (param $i i32) (result i64)
-                    (i64.add
-                      (i64.extend_i32_s (i32.trunc_sat_f64_s (local.get $d)))
+                  (func (export "conv_sat") (param $d f64) (param $f f32) (param $i i32) (param $l i64) (result i64)
+                    (i64.xor
+                      (i64.add
+                        (i64.add
+                          (i64.extend_i32_s (i32.trunc_sat_f32_s (local.get $f)))
+                          (i64.extend_i32_u (i32.trunc_sat_f32_u (local.get $f))))
+                        (i64.add
+                          (i64.extend_i32_s (i32.trunc_sat_f64_s (local.get $d)))
+                          (i64.extend_i32_u (i32.trunc_sat_f64_u (local.get $d)))))
                       (i64.xor
-                        (i64.trunc_sat_f32_u (f32.demote_f64 (f64.promote_f32 (f32.convert_i32_s (local.get $i)))))
-                        (i64.reinterpret_f64 (f64.convert_i64_s (i64.extend_i32_s (i32.reinterpret_f32 (f32.convert_i32_u (local.get $i))))))))
+                        (i64.add
+                          (i64.add (i64.trunc_sat_f32_s (local.get $f)) (i64.trunc_sat_f32_u (local.get $f)))
+                          (i64.add (i64.trunc_sat_f64_s (local.get $d)) (i64.trunc_sat_f64_u (local.get $d))))
+                        (i64.xor
+                          (i64.xor
+                            (i64.reinterpret_f64 (f64.promote_f32 (f32.reinterpret_i32 (i32.reinterpret_f32 (f32.convert_i32_s (local.get $i))))))
+                            (i64.reinterpret_f64 (f64.reinterpret_i64 (i64.reinterpret_f64 (f64.convert_i32_u (local.get $i))))))
+                          (i64.xor
+                            (i64.extend_i32_u (i32.reinterpret_f32 (f32.demote_f64 (f64.convert_i32_s (local.get $i)))))
+                            (i64.xor
+                              (i64.extend_i32_u (i32.reinterpret_f32 (f32.convert_i32_u (local.get $i))))
+                              (i64.xor
+                                (i64.xor
+                                  (i64.extend_i32_u (i32.reinterpret_f32 (f32.convert_i64_s (local.get $l))))
+                                  (i64.extend_i32_u (i32.reinterpret_f32 (f32.convert_i64_u (local.get $l)))))
+                                (i64.xor
+                                  (i64.reinterpret_f64 (f64.convert_i64_s (local.get $l)))
+                                  (i64.reinterpret_f64 (f64.convert_i64_u (local.get $l))))))))))
+                  )
+                  (func (export "conv_trunc_all") (param $ps f32) (param $pu f32) (param $ds f64) (param $du f64) (result i64)
+                    (i64.add
+                      (i64.add
+                        (i64.extend_i32_s (i32.trunc_f32_s (local.get $ps)))
+                        (i64.extend_i32_u (i32.trunc_f32_u (local.get $pu))))
+                      (i64.add
+                        (i64.add
+                          (i64.extend_i32_s (i32.trunc_f64_s (local.get $ds)))
+                          (i64.extend_i32_u (i32.trunc_f64_u (local.get $du))))
+                        (i64.add
+                          (i64.add (i64.trunc_f32_s (local.get $ps)) (i64.trunc_f32_u (local.get $pu)))
+                          (i64.add (i64.trunc_f64_s (local.get $ds)) (i64.trunc_f64_u (local.get $du))))))
                   )
                   (func (export "conv_trap") (param $d f64) (result i32)
                     (i32.trunc_f64_s (local.get $d))
@@ -918,9 +983,10 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
             Ok(ExecProbeSpec {
                 wasm,
                 calls: vec![
-                    ProbeCall { export: "conv_sat", args: vec![Value::F64Bits(sd1.to_bits()), Value::I32(k)], expect_trap: false },
-                    ProbeCall { export: "conv_sat", args: vec![Value::F64Bits(1.0e30f64.to_bits()), Value::I32(42)], expect_trap: false },
-                    ProbeCall { export: "conv_sat", args: vec![Value::F64Bits(f64::NAN.to_bits()), Value::I32(7)], expect_trap: false },
+                    ProbeCall { export: "conv_sat", args: vec![Value::F64Bits(sd1.to_bits()), Value::F32Bits(sf1.to_bits()), Value::I32(k), Value::I64((k as i64) * -137)], expect_trap: false },
+                    ProbeCall { export: "conv_sat", args: vec![Value::F64Bits(1.0e30f64.to_bits()), Value::F32Bits((-1.0e30f32).to_bits()), Value::I32(-42), Value::I64(9_007_199_254_740_993)], expect_trap: false },
+                    ProbeCall { export: "conv_sat", args: vec![Value::F64Bits(f64::NAN.to_bits()), Value::F32Bits(f32::NAN.to_bits()), Value::I32(7), Value::I64(-1)], expect_trap: false },
+                    ProbeCall { export: "conv_trunc_all", args: vec![Value::F32Bits((-17.75f32).to_bits()), Value::F32Bits(42.5f32.to_bits()), Value::F64Bits((-1025.25f64).to_bits()), Value::F64Bits(8192.75f64.to_bits())], expect_trap: false },
                     ProbeCall { export: "conv_trap", args: vec![Value::F64Bits((-42.75f64).to_bits())], expect_trap: false },
                     ProbeCall { export: "conv_trap", args: vec![Value::F64Bits(3.0e12f64.to_bits())], expect_trap: true },
                     ProbeCall { export: "conv_trap", args: vec![Value::F64Bits(f64::NAN.to_bits())], expect_trap: true },
@@ -1209,10 +1275,31 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                       (memory (export "memory") 1)
                       (func (export "cm") (param $addr i32) (param $v i64) (result i64)
                         (i64.store (i32.const 0) (local.get $v))
+                        (i64.store (i32.const 8) (i64.rotl (local.get $v) (i64.const 17)))
                         (v128.store (i32.const 16) (v128.const i32x4 {k} -9 42 1024))
                         (v128.store (i32.const 32) (v128.load (local.get $addr)))
-                        (v128.store (i32.const 48) (v128.load8_splat (i32.const 0)))
-                        (i64.xor (i64.load (i32.const 32)) (i64.load (i32.const 48)))
+                        (v128.store (i32.const 48) (v128.load8x8_s (i32.const 0)))
+                        (v128.store (i32.const 64) (v128.load8x8_u (i32.const 0)))
+                        (v128.store (i32.const 80) (v128.load16x4_s (i32.const 0)))
+                        (v128.store (i32.const 96) (v128.load16x4_u (i32.const 0)))
+                        (v128.store (i32.const 112) (v128.load32x2_s (i32.const 0)))
+                        (v128.store (i32.const 128) (v128.load32x2_u (i32.const 0)))
+                        (v128.store (i32.const 144) (v128.load8_splat (i32.const 1)))
+                        (v128.store (i32.const 160) (v128.load16_splat (i32.const 2)))
+                        (v128.store (i32.const 176) (v128.load32_splat (i32.const 4)))
+                        (v128.store (i32.const 192) (v128.load64_splat (i32.const 0)))
+                        (v128.store (i32.const 208) (v128.load32_zero (i32.const 0)))
+                        (v128.store (i32.const 224) (v128.load64_zero (i32.const 0)))
+                        (v128.store (i32.const 240)
+                          (v128.load64_lane 1 (i32.const 8)
+                            (v128.load32_lane 2 (i32.const 4)
+                              (v128.load16_lane 5 (i32.const 2)
+                                (v128.load8_lane 3 (i32.const 1) (v128.load (i32.const 16)))))))
+                        (v128.store8_lane 7 (i32.const 256) (v128.load (i32.const 240)))
+                        (v128.store16_lane 3 (i32.const 258) (v128.load (i32.const 240)))
+                        (v128.store32_lane 1 (i32.const 260) (v128.load (i32.const 240)))
+                        (v128.store64_lane 0 (i32.const 264) (v128.load (i32.const 240)))
+                        (i64.xor (i64.load (i32.const 32)) (i64.load (i32.const 256)))
                       )
                     )"#
                 ),
@@ -1221,12 +1308,12 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
             Ok(ExecProbeSpec {
                 wasm,
                 calls: vec![
-                    ProbeCall { export: "cm", args: vec![Value::I32(16), Value::I64(0x1122_3344_5566_7788)], expect_trap: false },
+                    ProbeCall { export: "cm", args: vec![Value::I32(16), Value::I64(0x8122_9344_5566_F788u64 as i64)], expect_trap: false },
                     ProbeCall { export: "cm", args: vec![Value::I32(0), Value::I64(rng.next_u64() as i64)], expect_trap: false },
                     // 16-byte v128.load at 65525 crosses 65536-byte boundary -> OutOfBoundsMemory trap!
                     ProbeCall { export: "cm", args: vec![Value::I32(65525), Value::I64(1)], expect_trap: true },
                 ],
-                check_mem_bytes: 80,
+                check_mem_bytes: 272,
                 require_exact_canon_nan: false,
                 mem_nan_mode: MemNanMode::ExactBytes,
             })
@@ -1297,10 +1384,19 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                    (i32x4.replace_lane 2
                      (i16x8.replace_lane 5
                        (i8x16.replace_lane 11 (v128.load (i32.const 0))
-                         (i8x16.extract_lane_s 3 (v128.load (i32.const 16))))
-                       (i16x8.extract_lane_u 6 (v128.load (i32.const 16))))
+                         (i32.xor
+                           (i8x16.extract_lane_s 3 (v128.load (i32.const 16)))
+                           (i8x16.extract_lane_u 7 (v128.load (i32.const 16)))))
+                       (i32.xor
+                         (i16x8.extract_lane_s 2 (v128.load (i32.const 16)))
+                         (i16x8.extract_lane_u 6 (v128.load (i32.const 16)))))
                      (i32x4.extract_lane 1 (v128.load (i32.const 16))))
-                   (i64x2.extract_lane 0 (v128.load (i32.const 16)))))"#,
+                   (i64x2.extract_lane 0 (v128.load (i32.const 16)))))
+               (v128.store (i32.const 48)
+                 (f64x2.replace_lane 0
+                   (f32x4.replace_lane 3 (v128.load (i32.const 0))
+                     (f32x4.extract_lane 1 (v128.load (i32.const 16))))
+                   (f64x2.extract_lane 1 (v128.load (i32.const 16)))))"#,
             rng,
             vec![],
             false,
@@ -1315,7 +1411,11 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                      (i8x16.sub_sat_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))
                    (i8x16.sub_sat_s
                      (i8x16.add_sat_u (v128.load (i32.const 0)) (v128.load (i32.const 16)))
-                     (i8x16.sub (v128.load (i32.const 16)) (v128.load (i32.const 0))))))"#,
+                     (i8x16.sub (v128.load (i32.const 16)) (v128.load (i32.const 0))))))
+               (v128.store (i32.const 48)
+                 (i8x16.max_u
+                   (i8x16.max_s (i8x16.abs (v128.load (i32.const 0))) (v128.load (i32.const 16)))
+                   (i8x16.min_u (i8x16.min_s (v128.load (i32.const 0)) (v128.load (i32.const 16))) (v128.load (i32.const 0)))))"#,
             rng,
             vec![[0x7F80_FF00_7F80_FF00u64 as i64, -1, 0x7F80_01FF_7F80_01FF, 0x0102_0304_0506_0708]],
             false,
@@ -1327,6 +1427,14 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                  (i8x16.ge_u
                    (i8x16.lt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
                    (i8x16.eq (v128.load (i32.const 0)) (v128.load (i32.const 16)))))
+               (v128.store (i32.const 56)
+                 (i8x16.ge_s
+                   (i8x16.le_u
+                     (i8x16.le_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                     (i8x16.gt_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+                   (i8x16.gt_s
+                     (i8x16.lt_u (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                     (i8x16.ne (v128.load (i32.const 0)) (v128.load (i32.const 16))))))
                (i32.store (i32.const 48) (i8x16.bitmask (v128.load (i32.const 0))))
                (i32.store (i32.const 52) (i8x16.all_true (v128.load (i32.const 16))))"#,
             rng,
@@ -1356,11 +1464,17 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
             r#"(v128.store (i32.const 32)
                  (i16x8.q15mulr_sat_s
                    (i16x8.add_sat_s
-                     (i16x8.mul (v128.load (i32.const 0)) (i16x8.neg (v128.load (i32.const 16))))
+                     (i16x8.add
+                       (i16x8.mul (v128.load (i32.const 0)) (i16x8.neg (v128.load (i32.const 16))))
+                       (i16x8.abs (v128.load (i32.const 0))))
                      (i16x8.add_sat_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))
                    (i16x8.sub_sat_s
                      (i16x8.sub (v128.load (i32.const 0)) (v128.load (i32.const 16)))
-                     (i16x8.sub_sat_u (v128.load (i32.const 16)) (v128.load (i32.const 0))))))"#,
+                     (i16x8.sub_sat_u (v128.load (i32.const 16)) (v128.load (i32.const 0))))))
+               (v128.store (i32.const 48)
+                 (i16x8.avgr_u
+                   (i16x8.max_u (i16x8.max_s (v128.load (i32.const 0)) (v128.load (i32.const 16))) (v128.load (i32.const 0)))
+                   (i16x8.min_u (i16x8.min_s (v128.load (i32.const 0)) (v128.load (i32.const 16))) (v128.load (i32.const 16)))))"#,
             rng,
             // -32768 * -32768 q15 saturation corner case
             vec![[0x8000_8000_7FFF_8000u64 as i64, 0x8000_7FFF_0001_FFFFu64 as i64, 0x8000_8000_7FFF_8000u64 as i64, -1]],
@@ -1377,8 +1491,15 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                          (i32.const 19))
                        (i32.const 17)))
                    (v128.store (i32.const 48)
-                     (i16x8.gt_u (v128.load (i32.const 0))
-                                 (i16x8.lt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))))
+                     (i16x8.ge_u
+                       (i16x8.ge_s
+                         (i16x8.le_u (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                         (i16x8.le_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+                       (i16x8.gt_u
+                         (i16x8.gt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                         (i16x8.lt_u
+                           (i16x8.lt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                           (i16x8.ne (i16x8.eq (v128.load (i32.const 0)) (v128.load (i32.const 16))) (v128.load (i32.const 0)))))))
                    (i32.store (i32.const 64)
                      (i32.xor (i16x8.bitmask (v128.load (i32.const 0)))
                               (i16x8.all_true (v128.load (i32.const 16)))))"#,
@@ -1398,7 +1519,13 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                (v128.store (i32.const 64)
                  (i16x8.extadd_pairwise_i8x16_s (v128.load (i32.const 0))))
                (v128.store (i32.const 80)
-                 (i16x8.extadd_pairwise_i8x16_u (v128.load (i32.const 16))))"#,
+                 (i16x8.extadd_pairwise_i8x16_u (v128.load (i32.const 16))))
+               (v128.store (i32.const 96)
+                 (i16x8.extmul_high_i8x16_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+               (v128.store (i32.const 112)
+                 (i16x8.extmul_low_i8x16_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+               (v128.store (i32.const 128)
+                 (i16x8.extend_low_i8x16_s (i16x8.extend_high_i8x16_u (i16x8.extend_high_i8x16_s (i16x8.extend_low_i8x16_u (v128.load (i32.const 0)))))))"#,
             rng,
             vec![],
             false,
@@ -1409,11 +1536,15 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
             r#"(v128.store (i32.const 32)
                  (i32x4.add
                    (i32x4.dot_i16x8_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
-                   (i32x4.max_u
-                     (i32x4.min_s
-                       (i32x4.mul (v128.load (i32.const 0)) (i32x4.neg (v128.load (i32.const 16))))
-                       (i32x4.sub (v128.load (i32.const 0)) (v128.load (i32.const 16))))
-                     (i32x4.abs (v128.load (i32.const 0))))))"#,
+                   (i32x4.max_s
+                     (i32x4.max_u
+                       (i32x4.min_u
+                         (i32x4.min_s
+                           (i32x4.mul (v128.load (i32.const 0)) (i32x4.neg (v128.load (i32.const 16))))
+                           (i32x4.sub (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+                         (v128.load (i32.const 16)))
+                       (i32x4.abs (v128.load (i32.const 0))))
+                     (v128.load (i32.const 0)))))"#,
             rng,
             // -32768 * -32768 + -32768 * -32768 == i32::MIN wrapping in dot_i16x8_s
             vec![[0x8000_8000_8000_8000u64 as i64, -1, 0x8000_8000_8000_8000u64 as i64, 1]],
@@ -1430,8 +1561,15 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                          (i32.const 37))
                        (i32.const 33)))
                    (v128.store (i32.const 48)
-                     (i32x4.ge_u (v128.load (i32.const 0))
-                                 (i32x4.lt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))))
+                     (i32x4.ge_u
+                       (i32x4.ge_s
+                         (i32x4.le_u (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                         (i32x4.le_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+                       (i32x4.gt_u
+                         (i32x4.gt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                         (i32x4.lt_u
+                           (i32x4.lt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                           (i32x4.ne (i32x4.eq (v128.load (i32.const 0)) (v128.load (i32.const 16))) (v128.load (i32.const 0)))))))
                    (i32.store (i32.const 64)
                      (i32.xor (i32x4.bitmask (v128.load (i32.const 0)))
                               (i32x4.all_true (v128.load (i32.const 16)))))"#,
@@ -1451,7 +1589,13 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                (v128.store (i32.const 64)
                  (i32x4.extadd_pairwise_i16x8_s (v128.load (i32.const 0))))
                (v128.store (i32.const 80)
-                 (i32x4.extadd_pairwise_i16x8_u (v128.load (i32.const 16))))"#,
+                 (i32x4.extadd_pairwise_i16x8_u (v128.load (i32.const 16))))
+               (v128.store (i32.const 96)
+                 (i32x4.extmul_high_i16x8_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+               (v128.store (i32.const 112)
+                 (i32x4.extmul_low_i16x8_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+               (v128.store (i32.const 128)
+                 (i32x4.extend_low_i16x8_s (i32x4.extend_high_i16x8_u (i32x4.extend_high_i16x8_s (i32x4.extend_low_i16x8_u (v128.load (i32.const 0)))))))"#,
             rng,
             vec![],
             false,
@@ -1471,8 +1615,16 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                          (i32.const 67))
                        (i32.const 65)))
                    (v128.store (i32.const 48)
-                     (i64x2.lt_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
-                   (i32.store (i32.const 64) (i64x2.bitmask (v128.load (i32.const 0))))"#,
+                     (i64x2.ge_s
+                       (i64x2.le_s
+                         (i64x2.gt_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                         (i64x2.lt_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+                       (i64x2.ne
+                         (i64x2.eq (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                         (v128.load (i32.const 0)))))
+                   (i32.store (i32.const 64)
+                     (i32.xor (i64x2.bitmask (v128.load (i32.const 0)))
+                              (i64x2.all_true (v128.load (i32.const 16)))))"#,
                 (k & 63) + 65
             ),
             rng,
@@ -1489,7 +1641,17 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                (v128.store (i32.const 64)
                  (i8x16.narrow_i16x8_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
                (v128.store (i32.const 80)
-                 (i16x8.narrow_i32x4_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))"#,
+                 (i16x8.narrow_i32x4_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+               (v128.store (i32.const 96)
+                 (i64x2.extmul_high_i32x4_s (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+               (v128.store (i32.const 112)
+                 (i64x2.extmul_low_i32x4_u (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+               (v128.store (i32.const 128)
+                 (i8x16.narrow_i16x8_u
+                   (i16x8.narrow_i32x4_s (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                   (v128.load (i32.const 0))))
+               (v128.store (i32.const 144)
+                 (i64x2.extend_low_i32x4_s (i64x2.extend_high_i32x4_u (i64x2.extend_high_i32x4_s (i64x2.extend_low_i32x4_u (v128.load (i32.const 0)))))))"#,
             rng,
             vec![],
             false,
@@ -1509,7 +1671,17 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                      (f32x4.min (v128.load (i32.const 0)) (v128.load (i32.const 16))))
                    (v128.store (i32.const 64)
                      (f32x4.pmax (f32x4.mul (v128.load (i32.const 0)) (v128.load (i32.const 16)))
-                                 (f32x4.sqrt (v128.load (i32.const 16)))))"#,
+                                 (f32x4.sqrt (v128.load (i32.const 16)))))
+                   (v128.store (i32.const 80)
+                     (f32x4.pmin
+                       (f32x4.max (f32x4.abs (v128.load (i32.const 0))) (f32x4.neg (v128.load (i32.const 16))))
+                       (f32x4.nearest (f32x4.trunc (f32x4.floor (f32x4.ceil (v128.load (i32.const 0))))))))
+                   (v128.store (i32.const 96)
+                     (f32x4.ge
+                       (f32x4.le (f32x4.lt (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                                 (f32x4.gt (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+                       (f32x4.ne (f32x4.eq (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                                 (v128.load (i32.const 0)))))"#,
                 rng,
                 vec![[a0, a1, b0, b1]],
                 true,
@@ -1545,7 +1717,17 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                      (f64x2.min (v128.load (i32.const 0)) (v128.load (i32.const 16))))
                    (v128.store (i32.const 64)
                      (f64x2.pmax (f64x2.mul (v128.load (i32.const 0)) (v128.load (i32.const 16)))
-                                 (f64x2.sqrt (v128.load (i32.const 16)))))"#,
+                                 (f64x2.sqrt (v128.load (i32.const 16)))))
+                   (v128.store (i32.const 80)
+                     (f64x2.pmin
+                       (f64x2.max (f64x2.abs (v128.load (i32.const 0))) (f64x2.neg (v128.load (i32.const 16))))
+                       (f64x2.nearest (f64x2.trunc (f64x2.floor (f64x2.ceil (v128.load (i32.const 0))))))))
+                   (v128.store (i32.const 96)
+                     (f64x2.ge
+                       (f64x2.le (f64x2.lt (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                                 (f64x2.gt (v128.load (i32.const 0)) (v128.load (i32.const 16))))
+                       (f64x2.ne (f64x2.eq (v128.load (i32.const 0)) (v128.load (i32.const 16)))
+                                 (v128.load (i32.const 0)))))"#,
                 rng,
                 vec![],
                 true,
@@ -1585,7 +1767,13 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                    (v128.store (i32.const 64)
                      (f32x4.convert_i32x4_s (v128.load (i32.const 16))))
                    (v128.store (i32.const 80)
-                     (f64x2.promote_low_f32x4 (f32x4.demote_f64x2_zero (f64x2.promote_low_f32x4 (v128.load (i32.const 0))))))"#,
+                     (f64x2.promote_low_f32x4 (f32x4.demote_f64x2_zero (f64x2.promote_low_f32x4 (v128.load (i32.const 0))))))
+                   (v128.store (i32.const 96)
+                     (f32x4.convert_i32x4_u (v128.load (i32.const 16))))
+                   (v128.store (i32.const 112)
+                     (i32x4.trunc_sat_f64x2_s_zero (f64x2.convert_low_i32x4_s (v128.load (i32.const 16)))))
+                   (v128.store (i32.const 128)
+                     (i32x4.trunc_sat_f64x2_u_zero (f64x2.convert_low_i32x4_u (v128.load (i32.const 16)))))"#,
                 rng,
                 vec![],
                 true,

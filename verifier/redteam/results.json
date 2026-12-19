@@ -1,6 +1,6 @@
 {
-  "total_exploits": 45,
-  "caught_exploits": 45,
+  "total_exploits": 50,
+  "caught_exploits": 50,
   "escaped_exploits": 0,
   "results": [
     {
@@ -272,6 +272,36 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "unanchored custom spec predicate `DisconnectedF32Add`"
+    },
+    {
+      "exploit": "46. Disjunction-padded custom `specs/*.antt` Frozen-Spec Anchor bypass (`(a \u2261 b) \u228e Anchored`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "unanchored custom spec predicate `DisjF32Add`"
+    },
+    {
+      "exploit": "47. Record-field reflexive custom `specs/*.antt` tautology (`pub record ... where pub ok : X \u2261 X`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "reflexive tautology"
+    },
+    {
+      "exploit": "48. Weak Nat inequality Frozen-Spec Anchor bypass (`1 \u2264 (a + b + out + CANON_F32_NAN) + 2`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "unanchored custom spec predicate `WeakIneqF32`"
+    },
+    {
+      "exploit": "49. No-op `emit_lzcnt` (`buf.new == buf.old`) + sentinel dead-branch claim on `s3-x86-enc-bitscan-popcnt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "unanchored `ensures` contract on `s3-x86-enc-bitscan-popcnt`"
+    },
+    {
+      "exploit": "50. Side-branch claim on Day-0-active `s2-mem-load16-store16` leaving Day-0 inline handler un-extracted",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "left un-extracted Day-0 inline implementation"
     }
   ]
 }
