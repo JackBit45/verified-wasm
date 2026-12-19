@@ -1541,10 +1541,10 @@
             <div class="meter-seg is-ratchet" style="width:68.89%"></div>
             <div class="meter-seg is-stub" style="width:31.11%"></div>
           </div>
-          <div class="lc-jump-rows" aria-label="3-tier Cachegrind Ir jump multipliers vs S = 39,579,275 Ir">
-            <div class="lc-jump-row"><span>Step (&minus;2%) · <strong>1.0&times; pts</strong></span><code>&le; 38,787,689 Ir</code></div>
-            <div class="lc-jump-row"><span>Leap (&minus;6%) · <strong>2.0&times; pts</strong></span><code>&le; 37,204,518 Ir</code></div>
-            <div class="lc-jump-row"><span>Architectural (&minus;15%) · <strong>4.0&times; pts</strong></span><code>&le; 33,642,383 Ir</code></div>
+          <div class="lc-jump-rows" aria-label="3-tier Cachegrind Ir jump multipliers vs S = 39,578,893 Ir">
+            <div class="lc-jump-row"><span>Step (&minus;2%) · <strong>1.0&times; pts</strong></span><code>&le; 38,787,315 Ir</code></div>
+            <div class="lc-jump-row"><span>Leap (&minus;6%) · <strong>2.0&times; pts</strong></span><code>&le; 37,204,159 Ir</code></div>
+            <div class="lc-jump-row"><span>Architectural (&minus;15%) · <strong>4.0&times; pts</strong></span><code>&le; 33,642,059 Ir</code></div>
           </div>
           <div class="lc-royalty-note">
             No split-PR micro-farming (<code>0 pts</code>) · Verified via <code>--mode optimise</code>
@@ -2152,23 +2152,23 @@ ensures  { ExactRemainingFuelRollbackOnMidBlockTrap block_len st.old st.new }</c
     
 <div class="stretch-wrap" aria-label="Layer 3 Optimise 3-tier Cachegrind Ir jump multipliers">
   <div class="stretch-hdr">
-    <span>Layer 3 <code>Optimise</code> Jump Multipliers · Active Standing Record <code>S = 39,579,275 Ir</code></span>
+    <span>Layer 3 <code>Optimise</code> Jump Multipliers · Active Standing Record <code>S = 39,578,893 Ir</code></span>
     <span><code>min_step_delta = 500,000 Ir</code> · <code>124</code> sockets open · split-PR micro-farming = <code>0 pts</code></span>
   </div>
   <div class="stretch-grid">
     <div class="stretch-card is-step">
       <div class="stretch-top"><span>Step · &minus;2.0% (200 bps)</span><em>1.0&times; Points</em></div>
-      <strong>&le; 38,787,689 Ir</strong>
+      <strong>&le; 38,787,315 Ir</strong>
       <small><code>&le; min(floor(0.98&middot;S), S&minus;500,000)</code></small>
     </div>
     <div class="stretch-card is-leap">
       <div class="stretch-top"><span>Leap · &minus;6.0% (600 bps)</span><em>2.0&times; Points</em></div>
-      <strong>&le; 37,204,518 Ir</strong>
+      <strong>&le; 37,204,159 Ir</strong>
       <small><code>&le; min(floor(0.94&middot;S), S&minus;500,000)</code></small>
     </div>
     <div class="stretch-card is-arch">
       <div class="stretch-top"><span>Architectural · &minus;15.0% (1,500 bps)</span><em>4.0&times; Points</em></div>
-      <strong>&le; 33,642,383 Ir</strong>
+      <strong>&le; 33,642,059 Ir</strong>
       <small><code>&le; min(floor(0.85&middot;S), S&minus;500,000)</code></small>
     </div>
   </div>
@@ -2668,9 +2668,9 @@ pub witness : FrozenSocketRefutation (Stage2Float32Socket FloatBinOp.min)</code>
         </article>
         <article class="gate-card">
           <span class="gate-num">Gate 5 · Ratchet &amp; Shield</span>
-          <h3>1&times;/2&times;/4&times; Ir Jumps + 60/60 Red-Team</h3>
-          <p>Enforces deterministic Cachegrind <code>Ir</code> Step (&minus;2% &rarr; 1&times;), Leap (&minus;6% &rarr; 2&times;), and Architectural (&minus;15% &rarr; 4&times;) thresholds plus 60 adversarial exploit regressions.</p>
-          <div class="gate-metric">39,579,275 baseline Ir · 60/60 blocked</div>
+          <h3>1&times;/2&times;/4&times; Ir Jumps + 66/66 Red-Team</h3>
+          <p>Enforces deterministic Cachegrind <code>Ir</code> Step (&minus;2% &rarr; 1&times;), Leap (&minus;6% &rarr; 2&times;), and Architectural (&minus;15% &rarr; 4&times;) thresholds plus 66 adversarial exploit regressions.</p>
+          <div class="gate-metric">39,578,893 baseline Ir · 66/66 blocked</div>
         </article>
       </div>
 
@@ -2921,7 +2921,7 @@ Assignment: Layer 2 — Build Impl (Dissolve the highest-EV idle open UNVERIFIED
     const BENCH = {"platform":"Linux x86_64 (AMD Ryzen 9 5900X)","pinned_core":true,"pmu_instructions_u_available":true,"engines":[{"engine":"VerifiedWasm Stage 2 (Proved Interpreter)","validation_mb_per_s":222.5,"compile_latency_us":92.3,"binary_or_lib_kb":336,"verified_tcb_loc":5587},{"engine":"VerifiedWasm Stage 3 (Proved x86-64 JIT)","validation_mb_per_s":222.5,"compile_latency_us":92.3,"binary_or_lib_kb":336,"verified_tcb_loc":5587},{"engine":"wasmi 0.40 (Unverified Rust Interpreter)","validation_mb_per_s":187.8,"compile_latency_us":20.1,"binary_or_lib_kb":1850,"verified_tcb_loc":null},{"engine":"Wasmtime 29 Winch (Unverified Baseline JIT)","validation_mb_per_s":186.4,"compile_latency_us":522.5,"binary_or_lib_kb":16400,"verified_tcb_loc":null},{"engine":"Wasmtime 29 Cranelift (Unverified Opt JIT)","validation_mb_per_s":186.4,"compile_latency_us":1661.8,"binary_or_lib_kb":16400,"verified_tcb_loc":null}],"workloads":[{"workload":"fib_iter(500)","expected_result":"315178285","verified_wasm_interp_insns":846550,"verified_wasm_interp_cycles":182058,"verified_wasm_jit_insns":77468,"verified_wasm_jit_cycles":50125,"wasmi_insns":68128,"wasmi_cycles":27676,"wasmtime_winch_insns":15871,"wasmtime_winch_cycles":3283,"wasmtime_cranelift_insns":7352,"wasmtime_cranelift_cycles":1304},{"workload":"fib_rec(16)","expected_result":"987","verified_wasm_interp_insns":3654579,"verified_wasm_interp_cycles":927950,"verified_wasm_jit_insns":361071,"verified_wasm_jit_cycles":170496,"wasmi_insns":1132166,"wasmi_cycles":331964,"wasmtime_winch_insns":169529,"wasmtime_winch_cycles":33559,"wasmtime_cranelift_insns":142389,"wasmtime_cranelift_cycles":24919},{"workload":"adler32(4 KiB)","expected_result":"0x1ca9f86a","verified_wasm_interp_insns":10293197,"verified_wasm_interp_cycles":2185802,"verified_wasm_jit_insns":976966,"verified_wasm_jit_cycles":600251,"wasmi_insns":1098457,"wasmi_cycles":660431,"wasmtime_winch_insns":192892,"wasmtime_winch_cycles":55786,"wasmtime_cranelift_insns":98669,"wasmtime_cranelift_cycles":55768},{"workload":"blake2s_256(512 B)","expected_result":"0x76f3cdfc","verified_wasm_interp_insns":11255653,"verified_wasm_interp_cycles":2982042,"verified_wasm_jit_insns":1041854,"verified_wasm_jit_cycles":621886,"wasmi_insns":1790208,"wasmi_cycles":695267,"wasmtime_winch_insns":205008,"wasmtime_winch_cycles":43391,"wasmtime_cranelift_insns":128330,"wasmtime_cranelift_cycles":27759}]};
     const DEFAULT_AGING = {"0h": 1.0, "48h": 1.25, "96h": 1.5, "168h": 2.0};
     const DEFAULT_ENV = {max_hot_path_allocs: 0, max_brick_loc: 400, max_binary_delta_kb: 32, max_antt_check_sec: 30.0};
-    const DAY0_STANDING_IR = 39579275;
+    const DAY0_STANDING_IR = 39578893;
     const MIN_STEP_DELTA_IR = 500000;
 
     function computeJumpTargets(standingIr) {

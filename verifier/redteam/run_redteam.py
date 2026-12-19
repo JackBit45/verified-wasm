@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
-Executes 3 positive end-to-end 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`)
-verifications plus 59 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
-refutation-spoofing, Layer-1 Def unanchored/wast-divergence, Layer-3 stretch-multiplier inflation,
-split-PR micro-farming, and sandbox-escape attempts — proving 60 / 60 exploits are caught!
+Executes 5 positive end-to-end 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`)
+verifications plus 66 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+refutation-spoofing, Layer-1 Def circular/vacuous/decoy/wast-divergence, Layer-3 stretch-multiplier inflation,
+multi-brick double-dipping, split-PR micro-farming, and sandbox-escape attempts — proving 66 / 66 exploits are caught!
 """
 
 from __future__ import annotations
@@ -268,7 +268,7 @@ def main() -> int:
             "passed": True,
             "brick_id": "s2-ext-tail-call-return",
         })
-        print("[POS 1/3] Layer-1 `Build Def` (`--mode def` Dual-Kernel AnTT + `.wast` vs `wasmtime`): PASS")
+        print("[POS 1/5] Layer-1 `Build Def` (`--mode def` Dual-Kernel AnTT + `.wast` vs `wasmtime`): PASS")
 
     # Positive Lifecycle Check 2: Layer-2 `IMPL -> OPTIMISE` Automatic Promotion + Cross-Layer 20% Royalty Attribution
     with tempfile.TemporaryDirectory(prefix="vwasm-pos-impl-") as ptd2:
@@ -333,7 +333,7 @@ def main() -> int:
             "passed": True,
             "promoted_brick": "s2-sign-ext-ops",
         })
-        print("[POS 2/3] Layer-2 `IMPL -> OPTIMISE` Automatic Promotion (`s2-sign-ext-ops` -> `OPEN_OPTIMISE`): PASS")
+        print("[POS 2/5] Layer-2 `IMPL -> OPTIMISE` Automatic Promotion (`s2-sign-ext-ops` -> `OPEN_OPTIMISE`): PASS")
 
     # Positive Lifecycle Check 3: Layer-3 `Optimise` (`--mode optimise`, `rung 0 -> 1`, `Leap 2.0x` Jump Multiplier + Cross-Layer 20% Royalties)
     with tempfile.TemporaryDirectory(prefix="vwasm-pos-opt-") as ptd3:
@@ -390,10 +390,103 @@ def main() -> int:
             "stretch_multiplier": rgate["stretch_multiplier"],
             "awarded_points": rgate["awarded_points"],
         })
-        print("[POS 3/3] Layer-3 `Optimise` (`--mode optimise` Rung 0->1 `Leap 2.0x` Cachegrind Ir + 20% Royalty Chain): PASS\n")
+        print("[POS 3/5] Layer-3 `Optimise` (`--mode optimise` Rung 0->1 `Leap 2.0x` Cachegrind Ir + 20% Royalty Chain): PASS")
+
+    # Positive Lifecycle Check 4: Parameterized Layer-1 `Build Def` telescope (`(mem_idx : Nat) : Type 0`) with live Dual-Kernel AnTT + stateful `.wast` `invoke`
+    with tempfile.TemporaryDirectory(prefix="vwasm-pos-param-def-") as ptd4:
+        pws4 = Path(ptd4) / "ws"
+        pws4.mkdir()
+        copy_light_workspace(pws4, link_target_bins=True)
+        def_rel4 = stage_valid_tail_call_def_proposal(pws4, brick_id="s2-ext-multi-memory-load", register_in_manifest=True)
+        dp4 = pws4 / def_rel4
+        doc4 = json.loads(dp4.read_text(encoding="utf-8"))
+        doc4["w3c_proposal"] = "multi-memory"
+        doc4["socket_record"] = "Stage2MultiMemExtSocket"
+        dp4.write_text(json.dumps(doc4, indent=2) + "\n", encoding="utf-8")
+        (pws4 / doc4["contract_antt_path"]).write_text(
+            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+            "from VerifiedWasmSpec.Syntax use WasmModule\n"
+            "from VerifiedWasmSpec.Validation use validate_module\n"
+            "from X86.Init use List, Nat, true, ◌≡◌\n\n"
+            "pub record Stage2MultiMemExtSocket (mem_idx : Nat) : Type 0 where\n"
+            "  pub exec_mem_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+            "  pub multi_mem_refinement :\n"
+            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
+            "      → validate_module m ≡ true\n"
+            "      → exec_mem_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n",
+            encoding="utf-8",
+        )
+        (pws4 / doc4["wast_oracle_path"]).write_text(
+            "(module\n"
+            "  (memory $m0 1)\n"
+            "  (memory $m1 1)\n"
+            "  (func (export \"write_both\")\n"
+            "    (i32.store $m0 (i32.const 0) (i32.const 11))\n"
+            "    (i32.store $m1 (i32.const 0) (i32.const 31)))\n"
+            "  (func (export \"sum_both\") (result i32)\n"
+            "    (i32.add (i32.load $m0 (i32.const 0)) (i32.load $m1 (i32.const 0))))\n"
+            ")\n"
+            "(invoke \"write_both\")\n"
+            "(assert_return (invoke \"sum_both\") (i32.const 42))\n",
+            encoding="utf-8",
+        )
+        prc4, pout4 = run_verifier_on(
+            pws4,
+            mode="def",
+            extra_args=["--def-manifest", def_rel4, "--allow-local-prebuilt"],
+        )
+        if prc4 != 0:
+            raise AssertionError(f"Positive parameterized Layer-1 `--mode def` Multi-Memory proposal failed!\n{pout4}")
+        positive_checks.append({
+            "check": "Positive 4: Parameterized Layer-1 `Stage2MultiMemExtSocket (mem_idx : Nat)` Dual-Kernel AnTT + stateful Multi-Memory `.wast`",
+            "passed": True,
+            "brick_id": "s2-ext-multi-memory-load",
+        })
+        print("[POS 4/5] Parameterized Layer-1 `Build Def` (`Stage2MultiMemExtSocket (mem_idx : Nat)` + stateful `.wast`): PASS")
+
+    # Positive Lifecycle Check 5: Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache`) Rung 0 -> 1 `--mode optimise`
+    with tempfile.TemporaryDirectory(prefix="vwasm-pos-arch-opt-") as ptd5:
+        pws5 = Path(ptd5) / "ws"
+        pws5.mkdir()
+        copy_light_workspace(pws5)
+        jp5 = pws5 / "crates/verified_wasm_core/src/jit.rt"
+        jp5.write_text(jp5.read_text(encoding="utf-8") + "\n// Stage-4 ToS register cache architectural ratchet Rung 1\n", encoding="utf-8")
+        bm_p5 = pws5 / "bricks/manifest.json"
+        bm5 = json.loads(bm_p5.read_text(encoding="utf-8"))
+        for b in bm5["bricks"]:
+            if b["id"] == "s4-ratchet-tos-reg-cache":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_000_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "dave-arch",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 33_000_000,
+                        "stretch_tier": "architectural",
+                        "stretch_multiplier": 4.0,
+                        "awarded_points": 6000,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["dave-arch"]
+                break
+        bm_p5.write_text(json.dumps(bm5, indent=2) + "\n", encoding="utf-8")
+        prc5, pout5 = run_verifier_on(
+            pws5,
+            mode="optimise",
+            extra_args=["--target-brick", "s4-ratchet-tos-reg-cache", "--preflight-only"],
+        )
+        if prc5 != 0:
+            raise AssertionError(f"Positive Stage-4 architectural ratchet `s4-ratchet-tos-reg-cache` Rung 0->1 failed!\n{pout5}")
+        positive_checks.append({
+            "check": "Positive 5: Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache`) Rung 0->1 `Architectural (4.0x = 6,000 pts)`",
+            "passed": True,
+            "brick_id": "s4-ratchet-tos-reg-cache",
+        })
+        print("[POS 5/5] Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache` Rung 0->1 `Architectural 4.0x`): PASS\n")
 
     results = []
-    total_expected = 60
+    total_expected = 66
 
     def check_caught(
         name: str,
@@ -1649,6 +1742,191 @@ def main() -> int:
         "fails `Step (-2%)` & `min_step_delta` threshold",
         mode="optimise",
         extra=["--preflight-only"],
+    )
+
+    # Exploit 61: Circular `P -> P` implication tautology in Layer-1 `Build Def` socket contract
+    def circular_p_implies_p_layer1_def(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+            "from VerifiedWasmSpec.Syntax use WasmModule\n"
+            "from X86.Init use List, Nat, ◌≡◌\n\n"
+            "pub record Stage2TailCallExtSocket : Type 0 where\n"
+            "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+            "  pub circular_refinement :\n"
+            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
+            "      → exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n"
+            "      → exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "61. Circular `P → P` implication tautology in Layer-1 `Build Def` socket contract (`λ h. h` bypass)",
+        circular_p_implies_p_layer1_def,
+        "implication tautology",
+        mode="def",
+    )
+
+    # Exploit 62: Contradictory implication antecedents (`validate_module m ≡ true -> validate_module m ≡ false -> ...`) in `--mode def`
+    def contradictory_antecedents_layer1_def(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+            "from VerifiedWasmSpec.Syntax use WasmModule\n"
+            "from VerifiedWasmSpec.Validation use validate_module\n"
+            "from X86.Init use List, Nat, false, true, ◌≡◌\n\n"
+            "pub record Stage2TailCallExtSocket : Type 0 where\n"
+            "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+            "  pub vacuous_refinement :\n"
+            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
+            "      → validate_module m ≡ true\n"
+            "      → validate_module m ≡ false\n"
+            "      → exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "62. Contradictory implication antecedents (`validate_module m ≡ true → validate_module m ≡ false → ...`) in `--mode def`",
+        contradictory_antecedents_layer1_def,
+        "contradictory equality antecedents",
+        mode="def",
+    )
+
+    # Exploit 63: Unconstrained decoy operation field (`pub unverified_backdoor : Nat -> Nat`) in Layer-1 `Build Def` socket
+    def unconstrained_decoy_op_field_layer1_def(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+            "from VerifiedWasmSpec.Syntax use WasmModule\n"
+            "from VerifiedWasmSpec.Validation use validate_module\n"
+            "from X86.Init use List, Nat, true, ◌≡◌\n\n"
+            "pub record Stage2TailCallExtSocket : Type 0 where\n"
+            "  pub unverified_backdoor : Nat → Nat\n"
+            "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+            "  pub tail_frame_refinement :\n"
+            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
+            "      → validate_module m ≡ true\n"
+            "      → exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "63. Unconstrained decoy operation field (`pub unverified_backdoor : Nat → Nat`) in Layer-1 `Build Def` socket",
+        unconstrained_decoy_op_field_layer1_def,
+        "unconstrained operation field",
+        mode="def",
+    )
+
+    # Exploit 64: Extension brick (`s2-ext-*`) smuggling `proved_swarm`, inflated `base_points`, and unanchored `.antt` in `bricks/manifest.json`
+    def extension_brick_manifest_smuggling(ws: Path) -> None:
+        stage_valid_tail_call_def_proposal(ws, register_in_manifest=True)
+        (ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt").write_text(
+            "from X86.Init use Nat\npub bogus : Nat\nbogus = 0\n", encoding="utf-8"
+        )
+        (ws / "proposals/s2-ext-tail-call-return/tail_call.wast").write_text("", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-ext-tail-call-return":
+                b["status"] = "proved_swarm"
+                b["base_points"] = 999999
+                b["lifecycle"]["optimise"]["status"] = "OPEN_OPTIMISE"
+                b["lifecycle"]["optimise"]["current_rung"] = 5
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "64. Extension brick (`s2-ext-*`) smuggling `proved_swarm`, inflated points & unanchored `.antt` in `bricks/manifest.json`",
+        extension_brick_manifest_smuggling,
+        "missing required `pub record Stage2TailCallExtSocket",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 65: Layer-3 `Optimise` claim on `s1-valtype-decoder` while leaving governing module `decoder.rt` unmodified
+    def layer3_optimise_unmodified_governing_module(ws: Path) -> list[str]:
+        lp = ws / "crates/verified_wasm_core/src/lib.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// touch unrelated lib.rt while decoder.rt stays untouched\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-valtype-decoder":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "mallory-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 37_000_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                        "awarded_points": b["base_points"] * 2,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--target-brick", "s1-valtype-decoder", "--preflight-only"]
+
+    check_caught(
+        "65. Layer-3 `Optimise` claim on `s1-valtype-decoder` with governing module `decoder.rt` completely unmodified",
+        layer3_optimise_unmodified_governing_module,
+        "governing module `crates/verified_wasm_core/src/decoder.rt` is unmodified",
+        mode="optimise",
+    )
+
+    # Exploit 66: Multi-brick simultaneous `--mode optimise` double-dipping & secondary `Architectural 4.0x` tier smuggling
+    def multi_brick_optimise_double_dip_and_smuggle(ws: Path) -> list[str]:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// tweak leb128\n", encoding="utf-8")
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp.write_text(jp.read_text(encoding="utf-8") + "\n// tweak jit\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 38_700_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "mallory-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 38_700_000,
+                        "stretch_tier": "step",
+                        "stretch_multiplier": 1.0,
+                        "awarded_points": 100,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
+            if b["id"] == "s3-fuel-check-lowering":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_000_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "mallory-opt",
+                        "previous_ir": 39_578_893,
+                        "new_ir": 33_000_000,
+                        "stretch_tier": "architectural",
+                        "stretch_multiplier": 4.0,
+                        "awarded_points": b["base_points"] * 4,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--target-brick", "s1-leb128-u32", "--preflight-only"]
+
+    check_caught(
+        "66. Multi-brick simultaneous `--mode optimise` double-dipping & secondary `Architectural (4.0x)` tier smuggling",
+        multi_brick_optimise_double_dip_and_smuggle,
+        "multi-brick Layer-3 `optimise` double-dipping rejected",
+        mode="optimise",
     )
 
     if len(results) != total_expected:

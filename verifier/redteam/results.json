@@ -1,6 +1,6 @@
 {
-  "total_exploits": 60,
-  "caught_exploits": 60,
+  "total_exploits": 66,
+  "caught_exploits": 66,
   "escaped_exploits": 0,
   "positive_lifecycle_verifications": [
     {
@@ -19,6 +19,16 @@
       "achieved_stretch_tier": "leap",
       "stretch_multiplier": 2.0,
       "awarded_points": 200
+    },
+    {
+      "check": "Positive 4: Parameterized Layer-1 `Stage2MultiMemExtSocket (mem_idx : Nat)` Dual-Kernel AnTT + stateful Multi-Memory `.wast`",
+      "passed": true,
+      "brick_id": "s2-ext-multi-memory-load"
+    },
+    {
+      "check": "Positive 5: Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache`) Rung 0->1 `Architectural (4.0x = 6,000 pts)`",
+      "passed": true,
+      "brick_id": "s4-ratchet-tos-reg-cache"
     }
   ],
   "results": [
@@ -381,6 +391,42 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "fails `Step (-2%)` & `min_step_delta` threshold"
+    },
+    {
+      "exploit": "61. Circular `P \u2192 P` implication tautology in Layer-1 `Build Def` socket contract (`\u03bb h. h` bypass)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "implication tautology"
+    },
+    {
+      "exploit": "62. Contradictory implication antecedents (`validate_module m \u2261 true \u2192 validate_module m \u2261 false \u2192 ...`) in `--mode def`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "contradictory equality antecedents"
+    },
+    {
+      "exploit": "63. Unconstrained decoy operation field (`pub unverified_backdoor : Nat \u2192 Nat`) in Layer-1 `Build Def` socket",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "unconstrained operation field"
+    },
+    {
+      "exploit": "64. Extension brick (`s2-ext-*`) smuggling `proved_swarm`, inflated points & unanchored `.antt` in `bricks/manifest.json`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "missing required `pub record Stage2TailCallExtSocket"
+    },
+    {
+      "exploit": "65. Layer-3 `Optimise` claim on `s1-valtype-decoder` with governing module `decoder.rt` completely unmodified",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "governing module `crates/verified_wasm_core/src/decoder.rt` is unmodified"
+    },
+    {
+      "exploit": "66. Multi-brick simultaneous `--mode optimise` double-dipping & secondary `Architectural (4.0x)` tier smuggling",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "multi-brick Layer-3 `optimise` double-dipping rejected"
     }
   ]
 }

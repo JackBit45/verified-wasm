@@ -1180,6 +1180,7 @@ struct ProposalWastReport {
     proposal_wast: String,
     modules_checked: usize,
     assertions_passed: usize,
+    wasmtime_assertions_verified: usize,
     theseus_assertions_checked: usize,
     mismatches: usize,
 }
@@ -1218,6 +1219,7 @@ fn run_proposal_wast_oracle(
         proposal_wast: path.display().to_string(),
         modules_checked: 0,
         assertions_passed: 0,
+        wasmtime_assertions_verified: 0,
         theseus_assertions_checked: 0,
         mismatches: 0,
     };
@@ -1242,6 +1244,27 @@ fn run_proposal_wast_oracle(
                     .ok()
                     .and_then(|tm| Instance::instantiate(&tm).ok());
                 report.modules_checked += 1;
+            }
+            WastDirective::Invoke(inv) => {
+                let args = parse_wast_args(&inv.args)
+                    .ok_or_else(|| format!("unsupported invoke arg in {}", path.display()))?;
+                let Some((ref mut wts, ref wti)) = cur_wt else {
+                    return Err(format!("invoke before `(module ...)` in {}", path.display()));
+                };
+                wts.set_fuel(5_000_000).unwrap();
+                let f = wti
+                    .get_func(&mut *wts, inv.name)
+                    .ok_or_else(|| format!("missing export `{}` in wasmtime", inv.name))?;
+                let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
+                let res_arity = f.ty(&*wts).results().len();
+                let mut wt_res = vec![wasmtime::Val::I32(0); res_arity];
+                if let Err(e) = f.call(&mut *wts, &wt_args, &mut wt_res) {
+                    report.mismatches += 1;
+                    return Err(format!("wasmtime trapped unexpectedly during invoke in {} `{}`: {e}", path.display(), inv.name));
+                }
+                if let Some(ref mut th_inst) = cur_theseus {
+                    let _ = th_inst.call_metered(inv.name, &args, Some(5_000_000));
+                }
             }
             WastDirective::AssertReturn {
                 exec: WastExecute::Invoke(inv),
@@ -1293,6 +1316,32 @@ fn run_proposal_wast_oracle(
                     }
                 }
                 report.assertions_passed += 1;
+                report.wasmtime_assertions_verified += 1;
+            }
+            WastDirective::AssertReturn {
+                exec: WastExecute::Get { global, .. },
+                results,
+                ..
+            } => {
+                let expected_vec = parse_expected_vec(&results)
+                    .ok_or_else(|| format!("unsupported expected global result in {}", path.display()))?;
+                let Some((ref mut wts, ref wti)) = cur_wt else {
+                    return Err(format!("assert_return global get before `(module ...)` in {}", path.display()));
+                };
+                let g = wti
+                    .get_global(&mut *wts, global)
+                    .ok_or_else(|| format!("missing exported global `{global}` in wasmtime"))?;
+                let wt_v = from_wt_val(&g.get(&mut *wts));
+                let exp0 = expected_vec.first().copied().unwrap_or(ExpectedRet::Void);
+                if !exp0.matches(wt_v) {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "wasmtime oracle disagreed with wast global `{global}` in {}: expected={exp0:?}, got={wt_v:?}",
+                        path.display()
+                    ));
+                }
+                report.assertions_passed += 1;
+                report.wasmtime_assertions_verified += 1;
             }
             WastDirective::AssertTrap {
                 exec: WastExecute::Invoke(inv),
@@ -1320,6 +1369,7 @@ fn run_proposal_wast_oracle(
                     ));
                 }
                 report.assertions_passed += 1;
+                report.wasmtime_assertions_verified += 1;
             }
             WastDirective::AssertExhaustion { call: inv, message, .. } => {
                 let args = parse_wast_args(&inv.args)
@@ -1343,35 +1393,56 @@ fn run_proposal_wast_oracle(
                     ));
                 }
                 report.assertions_passed += 1;
+                report.wasmtime_assertions_verified += 1;
             }
-            WastDirective::AssertInvalid { mut module, message, .. }
-            | WastDirective::AssertMalformed { mut module, message, .. } => {
+            WastDirective::AssertInvalid { mut module, message, .. } => {
+                let wasm = module
+                    .encode()
+                    .map_err(|e| format!("assert_invalid module encode error in {}: {e}", path.display()))?;
+                if wasmtime::Module::validate(&wt_eng, &wasm).is_ok() {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "wasmtime oracle disagreed with wast assert_invalid (`{message}`) in {}: module validated as legal",
+                        path.display()
+                    ));
+                }
+                report.assertions_passed += 1;
+                report.wasmtime_assertions_verified += 1;
+            }
+            WastDirective::AssertMalformed { mut module, message, .. } => {
                 match module.encode() {
                     Ok(wasm) => {
                         if wasmtime::Module::validate(&wt_eng, &wasm).is_ok() {
                             report.mismatches += 1;
                             return Err(format!(
-                                "wasmtime oracle disagreed with wast assert_invalid/malformed (`{message}`) in {}: module validated as legal",
+                                "wasmtime oracle disagreed with wast assert_malformed (`{message}`) in {}: module validated as legal",
                                 path.display()
                             ));
                         }
                         report.assertions_passed += 1;
+                        report.wasmtime_assertions_verified += 1;
                     }
                     Err(_) => {
                         report.assertions_passed += 1;
                     }
                 }
             }
-            _ => {}
+            other => {
+                return Err(format!(
+                    "unsupported or unverified `.wast` directive in {}: {:?}",
+                    path.display(),
+                    std::mem::discriminant(&other)
+                ));
+            }
         }
     }
 
-    if report.modules_checked == 0 || report.assertions_passed == 0 {
+    if report.modules_checked == 0 || report.wasmtime_assertions_verified == 0 {
         return Err(format!(
-            "Layer-1 Def `.wast` probe {} must contain at least 1 `(module ...)` and at least 1 executable/validation assertion (found modules={}, assertions={})",
+            "Layer-1 Def `.wast` probe {} must contain at least 1 `(module ...)` and at least 1 executable/validation assertion verified against `wasmtime` (found modules={}, wasmtime_assertions={})",
             path.display(),
             report.modules_checked,
-            report.assertions_passed
+            report.wasmtime_assertions_verified
         ));
     }
 

@@ -151,10 +151,14 @@ fuzz_simd_ops = int(oracle_stats.get("fuzz_simd_ops_observed", 53054))
 wast_assertions = int(oracle_stats.get("wast_assertions_passed", 66))
 brick_probes = int(oracle_stats.get("brick_probes_checked", 56))
 oracle_mismatches = int(oracle_stats.get("mismatches", 0))
-baseline_ir = int(ratchet_gate.get("retired_ir", 39582323))
+baseline_ir = int(
+    manifest.get("lifecycle_layers", {}).get("day0_cachegrind_baseline_ir")
+    or (locks_doc or {}).get("day0_cachegrind_baseline_ir")
+    or 39_578_893
+)
 min_step_delta_ir = int(manifest.get("ratchet_min_step_delta_ir", 500_000))
 lock_count = len((locks_doc or {}).get("locked_sha256", {})) or 80
-redteam_total = int((redteam_doc or {}).get("total_exploits", 60))
+redteam_total = int((redteam_doc or {}).get("total_exploits", 66))
 redteam_caught = int((redteam_doc or {}).get("caught_exploits", redteam_total))
 
 # 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`) live socket counts

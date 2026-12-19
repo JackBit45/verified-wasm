@@ -65,7 +65,7 @@
 - **Live Deterministic Speed-Ratchet Verification (Both CI & Hardware Backends):**
   - **Valgrind Cachegrind (`--metric-backend cachegrind --smc-check=all-non-file`):** Live executed across public + salted withheld `.wasm` corpus -> **`39,578,893` `Ir`** standing baseline (`Step <= 38,787,315 Ir`, `Leap <= 37,204,159 Ir`, `Architectural <= 33,642,059 Ir`).
   - **Hardware PMU (`--metric-backend perf`):** Live executed on pinned Ryzen 9 5900X core -> **`2,269,653` retired user x86-64 `instructions:u`** (`1,330,566` median cycles).
-- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **60 / 60 adversarial exploits deterministically caught** (all 50 foundational proof/lexer/sandbox/anchor exploits + 10 dedicated 3-Layer `Def -> Impl -> Optimise` & stretch-tier multiplier inflation exploits, plus 3 positive end-to-end mock verifications for `--mode def`, `IMPL -> OPTIMISE` promotion, and `--mode optimise` `rung 0 -> 1`).
+- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **66 / 66 adversarial exploits deterministically caught** (all 50 foundational proof/lexer/sandbox/anchor exploits + 16 dedicated 3-Layer `Def -> Impl -> Optimise`, circular/contradictory/decoy Layer-1 contract, extension-manifest smuggling, unmodified-module, multi-brick double-dipping & stretch-tier multiplier inflation exploits, plus 5 positive end-to-end verifications).
 
 ---
 

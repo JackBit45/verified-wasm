@@ -50,7 +50,7 @@
       "dual_kernel_passed": true,
       "modules_checked": 423,
       "kernel_items_checked": 32007,
-      "elapsed_sec": 5.362
+      "elapsed_sec": 8.485
     },
     "rattle_crate_proofs": {
       "passed": true,
@@ -62,7 +62,7 @@
         "//crates/verified_wasm_verdict",
         "//crates/verified_wasm_ffi:libverified_wasm.so"
       ],
-      "elapsed_sec": 0.635,
+      "elapsed_sec": 0.923,
       "closure_caches_checked": 21,
       "closure_modules_checked": 7339,
       "closure_kernel_items_checked": 1442335,
@@ -99,12 +99,12 @@
       "errors": [],
       "backend": "cachegrind_deterministic",
       "live_executed": true,
-      "retired_ir": 39579275,
-      "virtual_cycles": 44533220,
+      "retired_ir": 39576031,
+      "virtual_cycles": 44528446,
       "next_stretch_targets_ir": {
-        "step_2pct_1x": 38787689,
-        "leap_6pct_2x": 37204518,
-        "architectural_15pct_4x": 33642383
+        "step_2pct_1x": 38784510,
+        "leap_6pct_2x": 37201469,
+        "architectural_15pct_4x": 33639626
       }
     }
   },

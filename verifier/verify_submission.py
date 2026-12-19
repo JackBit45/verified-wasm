@@ -35,7 +35,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "f2bbe219179d856eaf9502ae1cb9d9c43daaee905a8510ba3bd9b44be3b48b07"
+PINNED_LOCKS_CORE_SHA256 = "1fe018b7a16df11fd1ce577841138880bee1cb05135a0fe40fb48424840d8844"
 
 DEFAULT_DAY0_CACHEGRIND_BASELINE_IR = 39_578_893
 DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR = 500_000
@@ -1784,22 +1784,95 @@ def _find_constant_branch_eraser(expr: str) -> str | None:
     return None
 
 
+def _extract_leading_typed_binder_groups(expr: str) -> tuple[list[str], int]:
+    """Extracts leading `(x y : T) (z : List (Nat × Nat))` binder groups supporting nested parens in types."""
+    i = 0
+    n = len(expr)
+    names: list[str] = []
+    consumed = 0
+    while i < n:
+        while i < n and expr[i].isspace():
+            i += 1
+        if i >= n or expr[i] != "(":
+            break
+        depth = 0
+        close_idx = -1
+        colon_idx = -1
+        for j in range(i, n):
+            ch = expr[j]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    close_idx = j
+                    break
+            elif ch == ":" and depth == 1 and colon_idx == -1:
+                colon_idx = j
+        if close_idx == -1 or colon_idx == -1:
+            break
+        lhs_part = expr[i + 1 : colon_idx].strip()
+        rhs_part = expr[colon_idx + 1 : close_idx].strip()
+        if not lhs_part or not rhs_part or any(op in lhs_part for op in ("(", ")", "≡", "≢", "=", "<", ">", "≤", "≥", "×", "⊎", "→")):
+            break
+        grp_idents = [t for t in ANTT_IDENT_RE.findall(lhs_part) if t not in ("pub", "_")]
+        if not grp_idents:
+            break
+        names.extend(grp_idents)
+        i = close_idx + 1
+        consumed = i
+    return names, consumed
+
+
 def _peel_typed_forall_binders(expr: str) -> tuple[str, set[str]]:
     s = _normalize_rel_side(expr)
     bound: set[str] = set()
     while True:
-        m = re.match(r"^((?:\([^():≡=<>≤≥×⊎]+:[^()≡=<>≤≥×⊎]+\)\s*)+)(?:→|->)\s*(.+)$", s)
-        if not m:
+        bnames, pos = _extract_leading_typed_binder_groups(s)
+        if not bnames or pos <= 0:
             break
-        tele_chunk = m.group(1)
-        bnames: list[str] = []
-        for grp in re.findall(r"\(([^():≡=<>≤≥×⊎]+):[^()≡=<>≤≥×⊎]+\)", tele_chunk):
-            bnames.extend(t for t in ANTT_IDENT_RE.findall(grp) if t != "_")
-        if not bnames:
+        rest = s[pos:].lstrip()
+        if rest.startswith("→"):
+            rest = rest[1:].lstrip()
+        elif rest.startswith("->"):
+            rest = rest[2:].lstrip()
+        else:
+            break
+        if not rest:
             break
         bound.update(bnames)
-        s = _normalize_rel_side(m.group(2))
+        s = _normalize_rel_side(rest)
     return s, bound
+
+
+def _const_or_ctor_tag(expr: str) -> str | None:
+    s = _normalize_rel_side(expr)
+    if s in ("true", "True", "⊤", "tt"):
+        return "bool:true"
+    if s in ("false", "False", "⊥"):
+        return "bool:false"
+    if s in ("none", "None", "Option.none"):
+        return "opt:none"
+    if re.match(r"^(?:some|Some|Option\.some)\b", s):
+        return "opt:some"
+    if re.match(r"^(?:ok|Ok|Result\.ok)\b", s):
+        return "res:ok"
+    if re.match(r"^(?:err|Err|Result\.err)\b", s):
+        return "res:err"
+    if re.match(r"^(?:0x[0-9a-fA-F_]+|[0-9][0-9_]*)$", s):
+        try:
+            return f"int:{int(s.replace('_', ''), 0)}"
+        except ValueError:
+            return None
+    return None
+
+
+def _is_distinct_const_or_ctor_rhs(r1: str, r2: str) -> bool:
+    t1 = _const_or_ctor_tag(r1)
+    t2 = _const_or_ctor_tag(r2)
+    if t1 is None or t2 is None or t1 == t2:
+        return False
+    return t1.split(":", 1)[0] == t2.split(":", 1)[0]
 
 
 def _find_reflexive_or_annihilator_hack(expr: str) -> str | None:
@@ -1816,6 +1889,14 @@ def _find_reflexive_or_annihilator_hack(expr: str) -> str | None:
     br_hack = _find_constant_branch_eraser(s_peeled)
     if br_hack:
         return br_hack
+
+    if s_peeled.startswith(("¬", "!")):
+        inner_neg = _normalize_rel_side(s_peeled[1:])
+        if re.match(r"^(?:⊤|true|True|tt)$", inner_neg):
+            return f"negated tautology contradiction `{s_peeled}`"
+        ih = _find_reflexive_or_annihilator_hack(inner_neg)
+        if ih and any(k in ih for k in ("reflexive tautology", "universal ", "additive Nat tautology")):
+            return f"negated tautology contradiction `{s_peeled}`"
 
     sig_m = re.match(r"^\(\s*([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*:[^()≡=<>≤≥]+\)\s*×\s*(.+)$", s_peeled)
     if sig_m:
@@ -1835,14 +1916,86 @@ def _find_reflexive_or_annihilator_hack(expr: str) -> str | None:
     if len(imp_parts) < 2:
         imp_parts = _split_top_level_binop(s_peeled, "->")
     if len(imp_parts) >= 2:
+        cons_n = _normalize_rel_side(imp_parts[-1])
+        if re.match(r"^(?:⊥|false|False)$", cons_n) and len(imp_parts) == 2:
+            inner_p = _normalize_rel_side(imp_parts[0])
+            if re.match(r"^(?:⊤|true|True|tt)$", inner_p):
+                return f"negated tautology contradiction `{inner_p} → ⊥`"
+            ih = _find_reflexive_or_annihilator_hack(inner_p)
+            if ih and any(k in ih for k in ("reflexive tautology", "universal ", "additive Nat tautology")):
+                return f"negated tautology contradiction `{inner_p} → ⊥`"
+
+        ant_atoms: list[str] = []
         for ant in imp_parts[:-1]:
             ant_n = _normalize_rel_side(ant)
-            if _is_closed_constant_expr(ant_n) or re.match(r"^(?:⊥|false|False)$", ant_n):
+            if _is_closed_constant_expr(ant_n) or re.match(r"^(?:⊥|false|False|⊤|true|True|tt)$", ant_n):
                 return f"vacuous/closed implication antecedent `{ant_n} → ...`"
-            ant_h = _find_reflexive_or_annihilator_hack(ant_n)
-            if ant_h and "closed constant comparison" in ant_h:
+            c_splits = _split_top_level_binop(ant_n, "×")
+            if len(c_splits) < 2:
+                c_splits = _split_top_level_binop(ant_n, "&&")
+            for cs in c_splits:
+                ant_atoms.append(_normalize_rel_side(cs))
+
+        if cons_n in ant_atoms:
+            return f"circular P → P implication tautology (`{cons_n} → {cons_n}`)"
+        cons_conjs = _split_top_level_binop(cons_n, "×")
+        if len(cons_conjs) < 2:
+            cons_conjs = _split_top_level_binop(cons_n, "&&")
+        if len(cons_conjs) >= 2 and all(_normalize_rel_side(cc) in ant_atoms for cc in cons_conjs):
+            return f"circular P → P implication tautology (`... → {cons_n}`)"
+
+        eq_by_lhs: dict[str, list[str]] = {}
+        neq_pairs: set[tuple[str, str]] = set()
+        neg_atoms: set[str] = set()
+        for a_atom in ant_atoms:
+            ant_h = _find_reflexive_or_annihilator_hack(a_atom)
+            if ant_h and any(
+                k in ant_h
+                for k in (
+                    "closed constant comparison",
+                    "irreflexive contradiction",
+                    "impossible Nat comparison",
+                    "negated tautology contradiction",
+                    "trivial constant predicate",
+                    "zero-multiplication",
+                    "constant-condition",
+                    "constant-branch",
+                    "constant-arm",
+                    "self-cancellation",
+                )
+            ):
                 return f"vacuous implication antecedent ({ant_h})"
-        cons_n = _normalize_rel_side(imp_parts[-1])
+            if a_atom.startswith(("¬", "!")):
+                neg_atoms.add(_normalize_rel_side(a_atom[1:]))
+            sub_imp = _split_top_level_binop(a_atom, "→")
+            if len(sub_imp) < 2:
+                sub_imp = _split_top_level_binop(a_atom, "->")
+            if len(sub_imp) == 2 and re.match(r"^(?:⊥|false|False)$", _normalize_rel_side(sub_imp[1])):
+                neg_atoms.add(_normalize_rel_side(sub_imp[0]))
+            for eq_op in ("≡", "=="):
+                ep = _split_top_level_binop(a_atom, eq_op)
+                if len(ep) == 2:
+                    l_s, r_s = _normalize_rel_side(ep[0]), _normalize_rel_side(ep[1])
+                    eq_by_lhs.setdefault(l_s, []).append(r_s)
+            for neq_op in ("≢", "!="):
+                ep = _split_top_level_binop(a_atom, neq_op)
+                if len(ep) == 2:
+                    l_s, r_s = _normalize_rel_side(ep[0]), _normalize_rel_side(ep[1])
+                    neq_pairs.add((l_s, r_s))
+                    neq_pairs.add((r_s, l_s))
+
+        overlap_neg = neg_atoms & set(ant_atoms)
+        if overlap_neg:
+            sample = sorted(overlap_neg)[0]
+            return f"contradictory implication antecedents `{sample}` and `¬({sample})`"
+        for l_s, r_list in eq_by_lhs.items():
+            for idx_a, r1 in enumerate(r_list):
+                if (l_s, r1) in neq_pairs:
+                    return f"contradictory implication antecedents `{l_s} ≡ {r1}` and `{l_s} ≢ {r1}`"
+                for r2 in r_list[idx_a + 1 :]:
+                    if _is_distinct_const_or_ctor_rhs(r1, r2):
+                        return f"contradictory equality antecedents `{l_s} ≡ {r1}` and `{l_s} ≡ {r2}`"
+
         if _is_closed_constant_expr(cons_n):
             return f"vacuous closed implication consequent `... → {cons_n}`"
         return _find_reflexive_or_annihilator_hack(cons_n)
@@ -1890,6 +2043,12 @@ def _find_reflexive_or_annihilator_hack(expr: str) -> str | None:
                 return f"closed constant comparison `{lhs} {op} {rhs}`"
             if op in ("≡", "==", "<=", "≤", ">=", "≥") and lhs and lhs == rhs:
                 return f"reflexive tautology `{lhs} {op} {rhs}`"
+            if op in ("≢", "!=", "<", ">") and lhs and lhs == rhs:
+                return f"irreflexive contradiction `{lhs} {op} {rhs}`"
+            if op == "<" and rhs in ("0", "zero"):
+                return f"impossible Nat comparison `{lhs} < 0`"
+            if op == ">" and lhs in ("0", "zero"):
+                return f"impossible Nat comparison `0 > {rhs}`"
             if op in ("<=", "≤") and lhs in ("0", "zero"):
                 return f"universal Nat tautology `0 {op} {rhs}`"
             if op in (">=", "≥") and rhs in ("0", "zero"):
@@ -2160,10 +2319,16 @@ def _parse_antt_top_blocks(code: str) -> list[str]:
 
 def _extract_sig_binders(sig_rhs: str) -> list[str]:
     binders: list[str] = []
-    for grp in re.findall(r"\(([^():]+):[^()]+\)", sig_rhs):
-        for tok in ANTT_IDENT_RE.findall(grp):
-            if tok not in ("pub", "_"):
-                binders.append(tok)
+    i = 0
+    n = len(sig_rhs)
+    while i < n:
+        if sig_rhs[i] == "(":
+            bgrp, consumed = _extract_leading_typed_binder_groups(sig_rhs[i:])
+            if bgrp and consumed > 0:
+                binders.extend(bgrp)
+                i += consumed
+                continue
+        i += 1
     return binders
 
 
@@ -2645,57 +2810,225 @@ DAY0_PROTECTED_INTERP_FNS = (
 )
 
 
+def _validate_in_flight_prs_field(
+    bid: str,
+    b: dict[str, Any],
+    in_flight_bricks: list[str],
+    errors: list[str],
+) -> None:
+    in_flight = b.get("inFlightPRs")
+    if not isinstance(in_flight, list):
+        errors.append(f"bricks/manifest.json: `inFlightPRs` on `{bid}` must be a list")
+    elif len(in_flight) > 0:
+        in_flight_bricks.append(bid)
+        if len(in_flight) > 4:
+            errors.append(f"bricks/manifest.json: excessive `inFlightPRs` entries on `{bid}`")
+        for claim in in_flight:
+            valid_int = isinstance(claim, int) and not isinstance(claim, bool) and 1 <= claim <= 1_000_000
+            valid_str = isinstance(claim, str) and bool(re.match(r"^pr#[1-9][0-9]{0,6}$", claim))
+            if not (valid_int or valid_str):
+                errors.append(f"bricks/manifest.json: invalid `inFlightPRs` claim `{claim!r}` on `{bid}`")
+
+
 def _validate_manifest_ext_brick(
     repo_root: Path,
     b: dict[str, Any],
+    lock_doc: dict[str, Any],
+    rt_modified: bool,
+    parsed_core_fns: dict[str, list[ParsedRtFn]],
+    core_clean_by_rel: dict[str, str],
+    custom_spec_defs: dict[tuple[str, str], CustomSpecDefInfo],
+    contracts_exports: set[str],
+    in_flight_bricks: list[str],
+    auto_promoted_optimise_bricks: list[str],
+    optimise_claims: list[dict[str, Any]],
     errors: list[str],
-) -> bool:
+) -> tuple[bool, bool, bool]:
     bid = str(b.get("id", ""))
     def_p = repo_root / "proposals" / bid / "def.json"
     if not re.match(r"^s[1-4]-ext-[a-z0-9-]+$", bid) or not def_p.is_file() or def_p.is_symlink():
         errors.append(f"bricks/manifest.json: unknown or duplicate brick id `{bid}`")
-        return False
-    try:
-        def_doc = json.loads(def_p.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        errors.append(f"proposals/{bid}/def.json: invalid JSON ({exc})")
-        return False
+        return False, False, False
+
+    def_errs, _, _, _, _, _ = parse_and_validate_def_proposal(
+        repo_root,
+        f"proposals/{bid}/def.json",
+        lock_doc=lock_doc,
+        rt_modified=rt_modified,
+        newly_proved_bricks=0,
+        optimise_claims_count=0,
+        enforce_def_only_diff=False,
+    )
+    if def_errs:
+        for de in def_errs:
+            errors.append(f"proposals/{bid}/def.json: {de}")
+        return False, False, False
+
+    def_doc = json.loads(def_p.read_text(encoding="utf-8"))
     for k_sync in ("stage", "category", "title", "rattle_signature", "requires", "ensures"):
         if b.get(k_sync) != def_doc.get(k_sync):
             errors.append(
                 f"bricks/manifest.json: extension brick `{bid}` field `{k_sync}` diverges from `proposals/{bid}/def.json`"
             )
-            return False
+            return False, False, False
+
+    exp_deps = def_doc.get("dependencies", [])
+    exp_tier = def_doc.get("bounty_tier", "structural_brick")
+    exp_pts = def_doc.get("base_points", 600)
+    if (
+        b.get("dependencies") != exp_deps
+        or b.get("bounty_tier") != exp_tier
+        or b.get("base_points") != exp_pts
+        or not (isinstance(exp_pts, int) and not isinstance(exp_pts, bool) and 100 <= exp_pts <= 1600)
+        or b.get("socket_id") != f"socket::{bid}"
+        or b.get("upstream_reuse_royalty_bps") != 2000
+        or b.get("shared_lemma_royalty_bps") != 2000
+    ):
+        errors.append(
+            f"bricks/manifest.json: extension brick `{bid}` metadata (`base_points`/`bounty_tier`/`dependencies`/`socket_id`/royalties) diverges from `proposals/{bid}/def.json`"
+        )
+        return False, False, False
+
+    _validate_in_flight_prs_field(bid, b, in_flight_bricks, errors)
+
     lc = b.get("lifecycle")
     rc = b.get("royalty_chain")
     if not isinstance(lc, dict) or not isinstance(rc, dict):
         errors.append(f"bricks/manifest.json: extension brick `{bid}` missing `lifecycle` or `royalty_chain`")
-        return False
+        return False, False, False
     def_auth = def_doc.get("author")
+    lc_def = lc.get("def") if isinstance(lc.get("def"), dict) else {}
+    lc_impl = lc.get("impl") if isinstance(lc.get("impl"), dict) else {}
+    lc_opt = lc.get("optimise") if isinstance(lc.get("optimise"), dict) else {}
     if (
-        lc.get("def", {}).get("status") != "proved_def_swarm"
-        or lc.get("def", {}).get("author") != def_auth
-        or lc.get("def", {}).get("contract_immutable") is not True
+        lc_def.get("status") != "proved_def_swarm"
+        or lc_def.get("author") != def_auth
+        or lc_def.get("contract_immutable") is not True
         or rc.get("def_author") != def_auth
         or rc.get("cross_layer_royalty_bps") != 2000
     ):
         errors.append(
             f"bricks/manifest.json: extension brick `{bid}` tampered Layer-1 `def` status/author or 20% `royalty_chain`"
         )
-        return False
-    if b.get("status") == "open_bounty":
+        return False, False, False
+
+    status = b.get("status")
+    spine = b.get("spine_status")
+    cur_rung = lc_opt.get("current_rung")
+    rung_hist = lc_opt.get("rung_history")
+    rung_authors = rc.get("optimise_rung_authors")
+    if not (isinstance(cur_rung, int) and not isinstance(cur_rung, bool) and cur_rung >= 0):
+        errors.append(f"bricks/manifest.json: invalid `lifecycle.optimise.current_rung` on extension brick `{bid}`")
+        return False, False, False
+    if not isinstance(rung_hist, list) or not isinstance(rung_authors, list):
+        errors.append(f"bricks/manifest.json: `rung_history` / `optimise_rung_authors` must be lists on `{bid}`")
+        return False, False, False
+
+    if status == "open_bounty":
         if (
-            b.get("spine_status") != "UNVERIFIED_STUB"
+            spine != "UNVERIFIED_STUB"
             or lc.get("active_layer") != "impl"
-            or lc.get("impl", {}).get("status") != "OPEN_IMPL"
-            or lc.get("optimise", {}).get("status") != "LOCKED_UNTIL_IMPL"
-            or lc.get("optimise", {}).get("current_rung") != 0
+            or lc_impl.get("status") != "OPEN_IMPL"
+            or lc_opt.get("status") != "LOCKED_UNTIL_IMPL"
+            or cur_rung != 0
+            or len(rung_hist) != 0
+            or len(rung_authors) != 0
         ):
             errors.append(
                 f"bricks/manifest.json: open extension brick `{bid}` must set `OPEN_IMPL` and `LOCKED_UNTIL_IMPL` (rung 0)"
             )
-            return False
-    return True
+            return False, False, False
+        return True, False, False
+
+    if status == "refuted_spec_bug":
+        ref_dir = repo_root / "refutations" / bid
+        if not ref_dir.is_dir() or not list(ref_dir.glob("*.antt")):
+            errors.append(
+                f"bricks/manifest.json: extension brick `{bid}` marked `refuted_spec_bug` without witness `.antt` under `refutations/{bid}/`"
+            )
+            return False, False, False
+        return True, False, False
+
+    if status != "proved_swarm" or spine != "PROVED_RATTLE_ANTT":
+        errors.append(
+            f"bricks/manifest.json: invalid status/spine_status (`{status}`/`{spine}`) on extension brick `{bid}`"
+        )
+        return False, False, False
+
+    if not rt_modified:
+        errors.append(f"bricks/manifest.json: extension brick `{bid}` marked `proved_swarm` without `.rt` proof changes")
+        return False, False, False
+
+    target_fn, exp_params, exp_has_ret = parse_signature_arity_and_ret(def_doc["rattle_signature"])
+    defs = parsed_core_fns.get(target_fn, []) if target_fn else []
+    valid_ext_fn = False
+    for pfn in defs:
+        if "UnverifiedStubSocket" in pfn.body:
+            continue
+        if len(pfn.param_names) != len(exp_params) or pfn.has_ret != exp_has_ret:
+            continue
+        ens_clauses = [c for kw, c in pfn.clauses if kw.startswith("ensures")]
+        if not ens_clauses:
+            continue
+        if _verify_claimed_brick_ensures_anchor(
+            bid, pfn, ens_clauses, core_clean_by_rel.get(pfn.rel, ""), custom_spec_defs, contracts_exports
+        ) is None:
+            valid_ext_fn = True
+            break
+    ep_roots = _entrypoints_for_brick(bid, False)
+    stage_reachable = _compute_reachable_from_entrypoints(parsed_core_fns, ep_roots)
+    if not valid_ext_fn or target_fn not in stage_reachable:
+        errors.append(
+            f"bricks/manifest.json: extension brick `{bid}` marked `proved_swarm`, but `crates/verified_wasm_core` lacks a reachable proved `fn {target_fn}`"
+        )
+        return False, False, False
+
+    impl_auth = lc_impl.get("author")
+    if (
+        lc_impl.get("status") != "proved_swarm"
+        or not isinstance(impl_auth, str)
+        or not re.match(r"^[A-Za-z0-9_.-]{2,64}$", impl_auth)
+        or impl_auth in ("day0-core", "day0-spec")
+        or rc.get("impl_author") != impl_auth
+        or lc.get("active_layer") != "optimise"
+        or lc_opt.get("status") != "OPEN_OPTIMISE"
+    ):
+        errors.append(
+            f"bricks/manifest.json: proved extension brick `{bid}` must set `proved_swarm` impl author and auto-promote to `OPEN_OPTIMISE`"
+        )
+        return False, False, False
+
+    auto_promoted_optimise_bricks.append(bid)
+    ext_ratchet = False
+    if cur_rung > 0:
+        day0_ir = int(lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_CACHEGRIND_BASELINE_IR))
+        if len(rung_hist) != cur_rung or len(rung_authors) != cur_rung:
+            errors.append(f"bricks/manifest.json: `current_rung == {cur_rung}` on `{bid}` mismatches `rung_history`")
+            return False, True, False
+        running_prev_ir = day0_ir
+        for r_idx, rh in enumerate(rung_hist):
+            if not isinstance(rh, dict) or rh.get("rung") != r_idx + 1 or rh.get("previous_ir") != running_prev_ir:
+                errors.append(f"bricks/manifest.json: malformed `rung_history` on extension brick `{bid}`")
+                return False, True, False
+            c_tier, c_mult, _ = evaluate_stretch_tier(running_prev_ir, int(rh.get("new_ir", 0)), DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR)
+            if c_tier is None or rh.get("stretch_tier") != c_tier or float(rh.get("stretch_multiplier", 0)) != c_mult:
+                errors.append(f"bricks/manifest.json: invalid stretch tier on extension brick `{bid}`")
+                return False, True, False
+            running_prev_ir = int(rh["new_ir"])
+        last_rh = rung_hist[-1]
+        optimise_claims.append({
+            "brick_id": bid,
+            "rung": cur_rung,
+            "author": last_rh["author"],
+            "standing_record_ir": last_rh["previous_ir"],
+            "claimed_new_ir": last_rh["new_ir"],
+            "claimed_tier": last_rh["stretch_tier"],
+            "claimed_multiplier": float(last_rh["stretch_multiplier"]),
+            "base_points": int(exp_pts),
+            "awarded_points": int(round(int(exp_pts) * float(last_rh["stretch_multiplier"]))),
+        })
+        ext_ratchet = True
+    return True, True, ext_ratchet
 
 
 def check_bricks_manifest(
@@ -2794,8 +3127,26 @@ def check_bricks_manifest(
             continue
         if bid not in day0_bricks:
             seen_ids.add(bid)
-            if _validate_manifest_ext_brick(repo_root, b, errors):
+            ok_ext, ext_proved, ext_ratchet = _validate_manifest_ext_brick(
+                repo_root,
+                b,
+                lock_doc,
+                rt_modified,
+                parsed_core_fns,
+                core_clean_by_rel,
+                custom_spec_defs,
+                contracts_exports,
+                in_flight_bricks,
+                auto_promoted_optimise_bricks,
+                optimise_claims,
+                errors,
+            )
+            if ok_ext:
                 ext_brick_ids.append(bid)
+            if ext_proved:
+                newly_proved_count += 1
+            if ext_ratchet:
+                ratchet_claimed_count += 1
             continue
         seen_ids.add(bid)
         exp = day0_bricks[bid]
@@ -3074,7 +3425,7 @@ def check_bricks_manifest(
                             f"bricks/manifest.json: `current_rung == 0` on `{bid}` cannot carry non-empty `rung_history` or `optimise_rung_authors`"
                         )
                 elif cur_rung > 0:
-                    if not (is_brick_proved or is_arch_ratchet_solved):
+                    if not (is_brick_proved or exp["is_ratchet"]):
                         errors.append(
                             f"bricks/manifest.json: cannot increment Layer-3 `current_rung` on unproved brick `{bid}`"
                         )
@@ -3140,7 +3491,9 @@ def check_bricks_manifest(
                                 )
                                 break
                             exp_award_pts = int(round(int(exp["base_points"]) * c_mult))
-                            if "awarded_points" in rh and rh.get("awarded_points") != exp_award_pts:
+                            if "awarded_points" in rh and (
+                                isinstance(rh.get("awarded_points"), bool) or rh.get("awarded_points") != exp_award_pts
+                            ):
                                 errors.append(
                                     f"bricks/manifest.json: `awarded_points` inflation on `{bid}` rung #{exp_rnum} "
                                     f"(claimed {rh.get('awarded_points')!r}, expected {exp_award_pts} = {exp['base_points']} * {c_mult}x)"
@@ -3167,13 +3520,18 @@ def check_bricks_manifest(
                             elif exp["day0_proved"] and exp.get("day0_module"):
                                 d0_mod = str(exp["day0_module"])
                                 t_fn, _, _ = parse_signature_arity_and_ret(exp["rattle_signature"])
-                                if (not t_fn or t_fn not in parsed_core_fns) and (
-                                    cur_rt_hashes.get(d0_mod) == day0_rt_hashes.get(d0_mod)
-                                ):
+                                fn_in_modified_mod = bool(
+                                    t_fn
+                                    and any(
+                                        cur_rt_hashes.get(pfn.rel) != day0_rt_hashes.get(pfn.rel)
+                                        for pfn in parsed_core_fns.get(t_fn, [])
+                                    )
+                                )
+                                if cur_rt_hashes.get(d0_mod) == day0_rt_hashes.get(d0_mod) and not fn_in_modified_mod:
                                     errors.append(
                                         f"bricks/manifest.json: Layer-3 `optimise` rung #{cur_rung} claimed on `{bid}`, but its governing module `{d0_mod}` is unmodified"
                                     )
-                            if not exp["is_ratchet"]:
+                            if not (exp["is_ratchet"] and status == "proved_swarm"):
                                 ratchet_claimed_count += 1
                             optimise_claims.append({
                                 "brick_id": bid,
@@ -3188,30 +3546,11 @@ def check_bricks_manifest(
                             })
 
         if is_arch_ratchet_solved and cur_rung == 0:
-            optimise_claims.append({
-                "brick_id": bid,
-                "rung": 1,
-                "author": b.get("royalty_chain", {}).get("impl_author") or "swarm-opt",
-                "standing_record_ir": day0_ir,
-                "claimed_new_ir": compute_stretch_targets_ir(day0_ir, DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR)["step_2pct_1x"],
-                "claimed_tier": "step",
-                "claimed_multiplier": 1.0,
-                "base_points": int(exp["base_points"]),
-                "awarded_points": int(exp["base_points"]),
-            })
+            errors.append(
+                f"bricks/manifest.json: solved Stage-4 architectural ratchet `{bid}` must increment `lifecycle.optimise.current_rung >= 1` with exact `rung_history` and `royalty_chain.optimise_rung_authors`"
+            )
 
-        in_flight = b.get("inFlightPRs")
-        if not isinstance(in_flight, list):
-            errors.append(f"bricks/manifest.json: `inFlightPRs` on `{bid}` must be a list")
-        elif len(in_flight) > 0:
-            in_flight_bricks.append(bid)
-            if len(in_flight) > 4:
-                errors.append(f"bricks/manifest.json: excessive `inFlightPRs` entries on `{bid}`")
-            for claim in in_flight:
-                valid_int = isinstance(claim, int) and not isinstance(claim, bool) and 1 <= claim <= 1_000_000
-                valid_str = isinstance(claim, str) and bool(re.match(r"^pr#[1-9][0-9]{0,6}$", claim))
-                if not (valid_int or valid_str):
-                    errors.append(f"bricks/manifest.json: invalid `inFlightPRs` claim `{claim!r}` on `{bid}`")
+        _validate_in_flight_prs_field(bid, b, in_flight_bricks, errors)
 
     missing_day0 = sorted(set(day0_bricks) - seen_ids)
     if missing_day0:
@@ -3228,6 +3567,12 @@ def check_bricks_manifest(
     if len(in_flight_bricks) > 1:
         errors.append(
             f"bricks/manifest.json: Claim-Radar squatting rejected (`inFlightPRs` populated across {len(in_flight_bricks)} bricks in one branch: {in_flight_bricks[:5]})"
+        )
+
+    if len(optimise_claims) > 1:
+        claimed_opt_ids = [str(c.get("brick_id", "")) for c in optimise_claims]
+        errors.append(
+            f"bricks/manifest.json: multi-brick Layer-3 `optimise` double-dipping rejected ({len(optimise_claims)} bricks claimed simultaneously: {claimed_opt_ids[:5]}; submit at most 1 Layer-3 `Optimise` target brick per PR)"
         )
 
     expected_total_bricks = 180 + len(ext_brick_ids)
@@ -3667,20 +4012,49 @@ def parse_and_validate_refutation(
     return [], w_path, pin_src, sock_short
 
 
-def _extract_named_record_fields(fields_body: str) -> list[tuple[str, str]]:
+def _extract_named_record_fields(fields_body: str) -> tuple[list[tuple[str, str]], str | None]:
     s = fields_body.strip()
     if not s:
-        return []
+        return [], "empty socket record body"
     parts = re.split(r"(?:^|\s+|;)\s*pub\s+([A-Za-z_][A-Za-z0-9_\x27?-]*)\s*:\s*", s)
+    if parts[0].strip():
+        return [], f"non-`pub` or malformed leading socket record field `{parts[0].strip()[:60]}` (all socket fields must be declared `pub`)"
     if len(parts) < 3:
-        return []
+        return [], "socket record must declare `pub <field> : <type>` fields"
     out: list[tuple[str, str]] = []
     for idx in range(1, len(parts) - 1, 2):
         fname = parts[idx].strip()
         fty = parts[idx + 1].strip().rstrip(";")
         if fname and fty:
             out.append((fname, fty))
-    return out
+    return out, None
+
+
+def _check_no_private_record_fields(c_code: str, socket_rec: str) -> str | None:
+    lines = c_code.splitlines()
+    in_rec = False
+    rec_indent = 0
+    field_indent: int | None = None
+    for raw_ln in lines:
+        if not raw_ln.strip():
+            continue
+        indent = len(raw_ln) - len(raw_ln.lstrip())
+        st = raw_ln.strip()
+        if not in_rec:
+            if re.match(rf"^(?:(?:abbrev|unfoldable)\s+)*pub\s+record\s+{re.escape(socket_rec)}\b", st):
+                in_rec = True
+                rec_indent = indent
+            continue
+        if indent <= rec_indent:
+            break
+        if st.startswith("pub "):
+            if field_indent is None:
+                field_indent = indent
+        elif field_indent is not None and indent == field_indent and re.match(r"^[A-Za-z_][A-Za-z0-9_\x27?-]*\s*:", st):
+            return f"private (non-`pub`) field `{st.split(':', 1)[0].strip()}` in `pub record {socket_rec}` is forbidden"
+        elif field_indent is None and "where" not in st and re.match(r"^[A-Za-z_][A-Za-z0-9_\x27?-]*\s*:", st):
+            return f"private (non-`pub`) field `{st.split(':', 1)[0].strip()}` in `pub record {socket_rec}` is forbidden"
+    return None
 
 
 def parse_and_validate_def_proposal(
@@ -3690,8 +4064,9 @@ def parse_and_validate_def_proposal(
     rt_modified: bool,
     newly_proved_bricks: int,
     optimise_claims_count: int,
+    enforce_def_only_diff: bool = True,
 ) -> tuple[list[str], Path | None, Path | None, str | None, str | None, dict[str, Any]]:
-    if rt_modified or newly_proved_bricks > 0 or optimise_claims_count > 0:
+    if enforce_def_only_diff and (rt_modified or newly_proved_bricks > 0 or optimise_claims_count > 0):
         return (
             [
                 "`--mode def` submissions define a Layer-1 W3C socket contract, `UNVERIFIED_STUB` metadata, and `.wast` differential probe; they must not modify `.rt` runtime code or claim Layer-2/Layer-3 bounties"
@@ -3938,9 +4313,11 @@ def parse_and_validate_def_proposal(
             rhead = (rm.group(2) or "").strip()
             rbody = (rm.group(3) or "").strip()
             if rname == socket_rec and blk.lstrip().startswith(("pub record ", "abbrev pub record ", "unfoldable pub record ")):
-                rec_found = True
                 ty_split = _split_top_level_binop(rhead, ":")
-                rec_tele = ty_split[0].strip() if len(ty_split) >= 2 else rhead
+                if len(ty_split) < 2 or not re.match(r"^Type(?:\s+0)?$", ty_split[-1].strip()):
+                    return [f"{c_rel}: `pub record {socket_rec}` must explicitly carry `: Type 0`"], None, None, None, None, {}
+                rec_found = True
+                rec_tele = ":".join(ty_split[:-1]).strip()
                 rec_fields_body = rbody
             else:
                 info = local_defs.setdefault(rname, CustomSpecDefInfo(c_rel, "Contract", rname))
@@ -4038,7 +4415,13 @@ def parse_and_validate_def_proposal(
         if info.issues:
             return [f"{c_rel}: rejected local helper `{dname}` ({info.issues[0]})"], None, None, None, None, {}
 
-    named_fields = _extract_named_record_fields(rec_fields_body)
+    priv_err = _check_no_private_record_fields(c_code, socket_rec)
+    if priv_err is not None:
+        return [f"{c_rel}: {priv_err}"], None, None, None, None, {}
+
+    named_fields, nf_err = _extract_named_record_fields(rec_fields_body)
+    if nf_err is not None:
+        return [f"{c_rel}: {nf_err}"], None, None, None, None, {}
     if len(named_fields) < 2:
         return [
             f"{c_rel}: `pub record {socket_rec}` must declare at least 1 `pub` operation field and 1 `pub` proof/postcondition field"
@@ -4074,7 +4457,18 @@ def parse_and_validate_def_proposal(
             return [
                 f"{c_rel}: vacuous/tautological proof field `{pf_name}` in `{socket_rec}` ({pf_hack})"
             ], None, None, None, None, {}
-        _, pf_forall_vars = _peel_typed_forall_binders(pf_ty)
+        pf_peeled, pf_forall_vars = _peel_typed_forall_binders(pf_ty)
+        pf_imp = _split_top_level_binop(pf_peeled, "→")
+        if len(pf_imp) < 2:
+            pf_imp = _split_top_level_binop(pf_peeled, "->")
+        if len(pf_imp) >= 2:
+            for ant_part in pf_imp[:-1]:
+                if any(re.search(rf"\b{re.escape(opn)}\b", ant_part) for opn in op_field_names) and _expr_has_anchor_token(
+                    ant_part, valid_anchor_tokens
+                ):
+                    return [
+                        f"{c_rel}: circular spec-assuming antecedent in proof field `{pf_name}` of `{socket_rec}` (`{ant_part.strip()}` already assumes socket operation satisfies `VerifiedWasmSpec`)"
+                    ], None, None, None, None, {}
         active_vars = rec_tele_binders | pf_forall_vars
         if not active_vars and len(fn_params) > 0:
             return [
@@ -4096,6 +4490,16 @@ def parse_and_validate_def_proposal(
     if anchored_proof_count == 0:
         return [f"{c_rel}: `{socket_rec}` lacks a Frozen-Spec-Anchored proof field"], None, None, None, None, {}
 
+    unconstrained_ops = [
+        opn
+        for opn in op_field_names
+        if not any(re.search(rf"\b{re.escape(opn)}\b", pf_ty) for _, pf_ty in proof_fields)
+    ]
+    if unconstrained_ops:
+        return [
+            f"{c_rel}: unconstrained operation field(s) {unconstrained_ops} in `{socket_rec}` — every operation/data field must be referenced by at least one Frozen-Spec-Anchored proof field"
+        ], None, None, None, None, {}
+
     tele_binders = _extract_sig_binders(rec_tele)
     if rec_tele and tele_binders:
         applied_sock = f"({socket_rec} {' '.join(tele_binders)})"
@@ -4107,8 +4511,9 @@ def parse_and_validate_def_proposal(
 
     extra_tele_imports = ""
     if rec_tele:
+        mounted_pkg_re = r"(?:VerifiedWasmSpec|VerifiedWasmSockets|VerifiedWasmJitProofs|VerifiedWasmLemmas|X86|std|native)(?:\.[A-Za-z0-9_.]+)?"
         for blk in blocks:
-            if re.match(r"^from\s+VerifiedWasmSpec\.[A-Za-z0-9_.]+\s+use\s+", blk):
+            if re.match(rf"^(?:from\s+{mounted_pkg_re}\s+use\s+|use\s+{mounted_pkg_re}(?:\s+as\s+[A-Za-z0-9_]+)?$)", blk):
                 extra_tele_imports += blk + "\n"
 
     pin_src = (
@@ -4167,6 +4572,52 @@ def run_proposal_wast_oracle(
     return [], json.loads(op.stdout)
 
 
+def discover_workspace_def_proposals(
+    repo_root: Path,
+    lock_doc: dict[str, Any],
+    rt_modified: bool,
+    newly_proved_bricks: int,
+    optimise_claims_count: int,
+    enforce_def_only_diff: bool = False,
+) -> tuple[list[str], list[tuple[Path, Path, str, str, dict[str, Any]]]]:
+    prop_root = repo_root / "proposals"
+    if not prop_root.exists():
+        return [], []
+    if prop_root.is_symlink() or not prop_root.is_dir():
+        return ["`proposals` must be a regular directory"], []
+    errs: list[str] = []
+    found: list[tuple[Path, Path, str, str, dict[str, Any]]] = []
+    for entry in sorted(prop_root.iterdir()):
+        if entry.name in ("README.md", "schema.json"):
+            continue
+        if entry.is_symlink() or not entry.is_dir() or not re.match(r"^s[1-4]-ext-[a-z0-9-]+$", entry.name):
+            errs.append(f"unauthorized entry `{entry.relative_to(repo_root)}` in `proposals/` (expected `proposals/s<1-4>-ext-<slug>/`)")
+            continue
+        def_json = entry / "def.json"
+        if not def_json.is_file() or def_json.is_symlink():
+            errs.append(f"proposal directory `proposals/{entry.name}/` missing `def.json`")
+            continue
+        p_errs, c_path, w_path, pin_src, sock_rec, d_meta = parse_and_validate_def_proposal(
+            repo_root,
+            f"proposals/{entry.name}/def.json",
+            lock_doc=lock_doc,
+            rt_modified=rt_modified,
+            newly_proved_bricks=newly_proved_bricks,
+            optimise_claims_count=optimise_claims_count,
+            enforce_def_only_diff=enforce_def_only_diff,
+        )
+        if p_errs:
+            errs.extend(p_errs)
+            continue
+        assert c_path is not None and w_path is not None and pin_src is not None and sock_rec is not None
+        allowed_names = {"def.json", c_path.name, w_path.name, "README.md"}
+        for sub_e in sorted(entry.iterdir()):
+            if sub_e.is_symlink() or not sub_e.is_file() or sub_e.name not in allowed_names:
+                errs.append(f"unexpected file `{sub_e.relative_to(repo_root)}` in `proposals/{entry.name}/`")
+        found.append((c_path, w_path, pin_src, sock_rec, d_meta))
+    return errs, found
+
+
 def run_antt_dual_kernel_gate(
     repo_root: Path,
     rattle_sdk: Path,
@@ -4177,6 +4628,7 @@ def run_antt_dual_kernel_gate(
     def_contract_file: Path | None = None,
     def_verify_pin_src: str | None = None,
     expected_def_socket: str | None = None,
+    extra_def_proposals: list[tuple[Path, str, str]] | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     antt_bin, antt_core_bin = find_antt_bins(rattle_sdk, env)
     t0 = time.monotonic()
@@ -4232,7 +4684,18 @@ def run_antt_dual_kernel_gate(
             (rw_dir / "src/Lib.antt").write_text("pub mod Witness\npub mod VerifyPin\n", encoding="utf-8")
             lib_order.append("refutation_witness")
 
+        all_def_items: list[tuple[Path, str, str]] = []
         if def_contract_file is not None:
+            all_def_items.append((def_contract_file, def_verify_pin_src or "", expected_def_socket or ""))
+        if extra_def_proposals:
+            seen_cpaths = {p.resolve() for p, _, _ in all_def_items}
+            for cp_i, pin_i, sock_i in extra_def_proposals:
+                if cp_i.resolve() not in seen_cpaths:
+                    all_def_items.append((cp_i, pin_i, sock_i))
+                    seen_cpaths.add(cp_i.resolve())
+
+        def_pin_shows: list[tuple[str, str, str]] = []
+        if all_def_items:
             dp_dir = tree / "def_proposal_check"
             (dp_dir / "src").mkdir(parents=True)
             (dp_dir / "antt-project.json").write_text(
@@ -4259,9 +4722,16 @@ def run_antt_dual_kernel_gate(
                 os.symlink(rattle_sdk.parent / "x86-model", tree / "x86-model")
             elif (rattle_sdk / "x86-model").exists() and not (tree / "x86-model").exists():
                 os.symlink(rattle_sdk / "x86-model", tree / "x86-model")
-            shutil.copy2(def_contract_file, dp_dir / "src/Contract.antt")
-            (dp_dir / "src/VerifyDefPin.antt").write_text(def_verify_pin_src or "", encoding="utf-8")
-            (dp_dir / "src/Lib.antt").write_text("pub mod Contract\npub mod VerifyDefPin\n", encoding="utf-8")
+            lib_mods: list[str] = []
+            for idx_d, (cp_i, pin_i, sock_i) in enumerate(all_def_items):
+                c_mod = "Contract" if idx_d == 0 else f"Contract{idx_d + 1}"
+                v_mod = "VerifyDefPin" if idx_d == 0 else f"VerifyDefPin{idx_d + 1}"
+                pin_adj = pin_i.replace("from DefProposalCheck.Contract use ", f"from DefProposalCheck.{c_mod} use ")
+                shutil.copy2(cp_i, dp_dir / f"src/{c_mod}.antt")
+                (dp_dir / f"src/{v_mod}.antt").write_text(pin_adj, encoding="utf-8")
+                lib_mods.extend([f"pub mod {c_mod}", f"pub mod {v_mod}"])
+                def_pin_shows.append((f"DefProposalCheck.{v_mod}.kernel_verified_def_socket", c_mod, sock_i))
+            (dp_dir / "src/Lib.antt").write_text("\n".join(lib_mods) + "\n", encoding="utf-8")
             lib_order.append("def_proposal_check")
 
         errors: list[str] = []
@@ -4291,8 +4761,8 @@ def run_antt_dual_kernel_gate(
         ]
         if extra_witness_file is not None:
             core_cmd.extend(["--show", "RefutationWitnessCheck.VerifyPin.kernel_verified_refutation"])
-        if def_contract_file is not None:
-            core_cmd.extend(["--show", "DefProposalCheck.VerifyDefPin.kernel_verified_def_socket"])
+        for show_sym, _, _ in def_pin_shows:
+            core_cmd.extend(["--show", show_sym])
         core_cmd.append(str(cache))
 
         core_proc = subprocess.run(
@@ -4316,10 +4786,10 @@ def run_antt_dual_kernel_gate(
                     "Dual-kernel `antt-core --show` output failed to confirm kernel-pinned `VerifiedWasmSockets` refutation type"
                 )
 
-        if def_contract_file is not None:
-            if expected_def_socket and f"DefProposalCheck.Contract.{expected_def_socket}" not in core_proc.stdout:
+        for _, c_mod, sock_i in def_pin_shows:
+            if sock_i and f"DefProposalCheck.{c_mod}.{sock_i}" not in core_proc.stdout:
                 errors.append(
-                    "Dual-kernel `antt-core --show` output failed to confirm kernel-pinned `DefProposalCheck.Contract` socket type"
+                    f"Dual-kernel `antt-core --show` output failed to confirm kernel-pinned `DefProposalCheck.{c_mod}.{sock_i}` socket type"
                 )
 
         total_sec = round(time.monotonic() - t0, 3)
@@ -4726,6 +5196,8 @@ def run_ratchet_measurement(
     min_step_delta: int = DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR,
     base_points: int = 1500,
     claimed_manifest_opt: dict[str, Any] | None = None,
+    all_claimed_manifest_opts: list[dict[str, Any]] | None = None,
+    enforce_exact_manifest_ir: bool = True,
 ) -> tuple[list[str], dict[str, Any]]:
     errors: list[str] = []
     if not os.access(repo_root, os.W_OK) and not allow_local_prebuilt:
@@ -4855,16 +5327,28 @@ def run_ratchet_measurement(
                 f"(requires Step <= {targets['step_2pct_1x']} Ir = min(floor(0.98 * S), S - {min_step_delta}); "
                 f"< 2.00% / 200 bps or < {min_step_delta} min_step_delta improvement)"
             )
-        elif claimed_manifest_opt is not None:
+        else:
+            claims_to_check = list(all_claimed_manifest_opts or ([] if claimed_manifest_opt is None else [claimed_manifest_opt]))
             tier_rank = {"step": 1, "leap": 2, "architectural": 3}
-            c_tier = str(claimed_manifest_opt.get("claimed_tier") or "step")
-            c_mult = float(claimed_manifest_opt.get("claimed_multiplier") or 1.0)
-            c_new_ir = int(claimed_manifest_opt.get("claimed_new_ir") or cand_ir)
-            if tier_rank.get(c_tier, 99) > tier_rank.get(tier, 0) or c_mult > mult or cand_ir > c_new_ir:
-                errors.append(
-                    f"Stretch-tier multiplier inflation rejected: manifest claimed `{c_tier}` (`{c_mult}x`, new_ir={c_new_ir}), "
-                    f"but live measurement Ir={cand_ir} vs S={baseline_ir} achieved `{tier}` (`{mult}x`)"
-                )
+            for cm in claims_to_check:
+                c_bid = str(cm.get("brick_id") or "")
+                c_tier = str(cm.get("claimed_tier") or "step")
+                c_mult = float(cm.get("claimed_multiplier") or 1.0)
+                c_new_ir = int(cm.get("claimed_new_ir") or cand_ir)
+                c_base = int(cm.get("base_points") or base_points)
+                c_award = int(cm.get("awarded_points") or int(round(c_base * c_mult)))
+                exp_award = int(round(c_base * mult))
+                ir_exceeds = enforce_exact_manifest_ir and (cand_ir > c_new_ir)
+                if (
+                    tier_rank.get(c_tier, 99) > tier_rank.get(tier, 0)
+                    or c_mult > mult
+                    or c_award > exp_award
+                    or ir_exceeds
+                ):
+                    errors.append(
+                        f"Stretch-tier multiplier inflation rejected on `{c_bid}`: manifest claimed `{c_tier}` (`{c_mult}x`, pts={c_award}, new_ir={c_new_ir}), "
+                        f"but live measurement Ir={cand_ir} vs S={baseline_ir} achieved `{tier}` (`{mult}x`, max_pts={exp_award})"
+                    )
 
     return errors, res
 
@@ -4982,6 +5466,17 @@ def main() -> int:
                 f"`--mode optimise --target-brick {args.target_brick}` did not match active `bricks/manifest.json` optimise claim(s): {[c.get('brick_id') for c in optimise_claims]}"
             )
 
+    ws_prop_errs, ws_proposals = discover_workspace_def_proposals(
+        repo_root,
+        lock_doc=lock_doc,
+        rt_modified=rt_modified,
+        newly_proved_bricks=int(static_meta.get("newly_proved_swarm_bricks", 0)),
+        optimise_claims_count=len(optimise_claims),
+        enforce_def_only_diff=(args.mode == "def"),
+    )
+    if args.mode != "def" and ws_prop_errs:
+        static_errs.extend(ws_prop_errs)
+
     def_parse_tuple: tuple[list[str], Path | None, Path | None, str | None, str | None, dict[str, Any]] | None = None
     if args.mode == "def":
         if not args.def_manifest:
@@ -4994,14 +5489,19 @@ def main() -> int:
             rt_modified=rt_modified,
             newly_proved_bricks=int(static_meta.get("newly_proved_swarm_bricks", 0)),
             optimise_claims_count=len(optimise_claims),
+            enforce_def_only_diff=True,
         )
         def_static_errs, _, _, _, _, def_meta = def_parse_tuple
+        combined_def_errs = list(def_static_errs)
+        for we in ws_prop_errs:
+            if we not in combined_def_errs:
+                combined_def_errs.append(we)
         report["gates"]["def_contract_frozen_spec_anchor"] = {
-            "passed": len(def_static_errs) == 0,
-            "errors": def_static_errs,
+            "passed": len(combined_def_errs) == 0,
+            "errors": combined_def_errs,
             **def_meta,
         }
-        static_errs.extend(def_static_errs)
+        static_errs.extend(combined_def_errs)
 
     report["gates"]["static_and_envelopes"] = {
         "passed": len(static_errs) == 0,
@@ -5037,7 +5537,8 @@ def main() -> int:
             effective_baseline_ir = int(day0_ir * (0.98 ** max(0, ratchet_claimed - 1)))
 
     effective_base_points = int(primary_opt_claim["base_points"]) if primary_opt_claim is not None else 1500
-    claimed_manifest_for_live = primary_opt_claim if (primary_opt_claim is not None and args.ratchet_baseline_ir is None) else None
+    claimed_manifest_for_live = primary_opt_claim
+    enforce_exact_ir = args.ratchet_baseline_ir is None
 
     if args.oracle_only:
         if all_errors:
@@ -5112,6 +5613,8 @@ def main() -> int:
             min_step_delta=args.ratchet_min_step_delta,
             base_points=effective_base_points,
             claimed_manifest_opt=claimed_manifest_for_live,
+            all_claimed_manifest_opts=optimise_claims,
+            enforce_exact_manifest_ir=enforce_exact_ir,
         )
         all_errors.extend(r_errs)
         report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
@@ -5195,7 +5698,12 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 0 if report["passed"] else 1
 
-    antt_errs, antt_meta = run_antt_dual_kernel_gate(repo_root, rattle_sdk, env)
+    antt_errs, antt_meta = run_antt_dual_kernel_gate(
+        repo_root,
+        rattle_sdk,
+        env,
+        extra_def_proposals=[(cp_i, pin_i, sock_i) for cp_i, _, pin_i, sock_i, _ in ws_proposals],
+    )
     report["gates"]["antt_dual_kernel"] = {
         "passed": len(antt_errs) == 0,
         "errors": antt_errs,
@@ -5256,10 +5764,20 @@ def main() -> int:
                     all_errors.append(f"Differential oracle failed:\n{op.stdout}\n{op.stderr}")
                     report["gates"]["differential_oracle"] = {"passed": False}
                 else:
+                    prop_wast_reports: list[dict[str, Any]] = []
+                    for _, wp_i, _, _, _ in ws_proposals:
+                        pw_errs, pw_meta = run_proposal_wast_oracle(repo_root, wp_i, env, allow_local_prebuilt=False)
+                        if pw_errs:
+                            all_errors.extend(pw_errs)
+                        else:
+                            prop_wast_reports.append(pw_meta)
+                    ora_stats = json.loads(op.stdout)
+                    if prop_wast_reports:
+                        ora_stats["proposal_wast_probes"] = prop_wast_reports
                     report["gates"]["differential_oracle"] = {
-                        "passed": True,
+                        "passed": len(all_errors) == 0,
                         "conformance_tests_passed": True,
-                        "stats": json.loads(op.stdout),
+                        "stats": ora_stats,
                     }
 
                 r_errs, r_meta = run_ratchet_measurement(
@@ -5272,6 +5790,8 @@ def main() -> int:
                     min_step_delta=args.ratchet_min_step_delta,
                     base_points=effective_base_points,
                     claimed_manifest_opt=claimed_manifest_for_live,
+                    all_claimed_manifest_opts=optimise_claims,
+                    enforce_exact_manifest_ir=enforce_exact_ir,
                 )
                 all_errors.extend(r_errs)
                 report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
