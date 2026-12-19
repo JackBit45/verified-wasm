@@ -58,7 +58,7 @@ All 6 multi-agent executable brick mechanics are wired end-to-end:
 - **Live Deterministic Speed-Ratchet Verification (Both CI & Hardware Backends):**
   - **Valgrind Cachegrind (`--metric-backend cachegrind --smc-check=all-non-file`):** Live executed across public + salted withheld `.wasm` corpus -> **`7,957,932` `Ir`** (`10,359,862` deterministic virtual cycles).
   - **Hardware PMU (`--metric-backend perf`):** Live executed on pinned Ryzen 9 5900X core -> **`2,269,653` retired user x86-64 `instructions:u`** (`1,330,566` median cycles).
-- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **42 / 42 adversarial exploits deterministically caught** (including axiom injection, proof holes, `	--`/BiDi smuggling, frozen spec tampering, contract weakening, `unsafe`/`asm!`, foreign `extern "C"`, direct & transitive hot-path allocations, hardcoded digest tables, `/* // */` comment-desync, commented-out contracts, symlink escapes, `proved = False` Bazel tampering, spoofed `benchmarks/results.json`, sub-2% Cachegrind noise ratchets, and false `.rt` proof bodies with intact `ensures` contracts).
+- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **45 / 45 adversarial exploits deterministically caught** (including axiom injection, proof holes, `	--`/BiDi smuggling, frozen spec tampering, contract weakening, `unsafe`/`asm!`, foreign `extern "C"`, direct & transitive hot-path allocations, hardcoded digest tables, `/* // */` comment-desync, commented-out contracts, symlink escapes, `proved = False` Bazel tampering, spoofed `benchmarks/results.json`, sub-2% Cachegrind noise ratchets, and false `.rt` proof bodies with intact `ensures` contracts).
 
 ---
 

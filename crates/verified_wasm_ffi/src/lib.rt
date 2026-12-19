@@ -75,7 +75,7 @@ struct LiveHandle {
     scratch_addr: usize,
     scratch_byte_cap: usize,
     scratch_map_len: usize,
-    jit: CompiledJitImage,
+    jit: Option<CompiledJitImage>,
     rx_addr: usize,
     rx_map_len: usize,
 }
@@ -282,12 +282,13 @@ pub extern "C" fn verified_wasm_instantiate(
             return 0;
         }
     };
-    let Some(jit) = compile_module_x86_64(&module) else {
-        vw_c_write_i32(out_err_addr, -50);
-        return 0;
-    };
+    let jit_opt = compile_module_x86_64(&module);
     let inst = match instantiate_verified_module(module) {
         Ok(i) => i,
+        Err(TrapCode::UnverifiedStubSocket) => {
+            vw_c_write_i32(out_err_addr, -1200);
+            return 0;
+        }
         Err(t) => {
             vw_c_write_i32(out_err_addr, -(100 + (t.to_u32() as i32)));
             return 0;
@@ -340,14 +341,17 @@ pub extern "C" fn verified_wasm_instantiate(
     }
 
     let mut rx_map_len: usize = 0;
-    let rx_addr = vw_wx_map_rx(jit.code.as_ptr(), jit.code.len(), &mut rx_map_len);
-    if rx_addr == 0 {
-        let _ = vw_arena_unmap(scratch_addr, scratch_map_len);
-        if jit_mem_addr != 0 {
-            let _ = vw_arena_unmap(jit_mem_addr, jit_mem_map_len);
+    let mut rx_addr: usize = 0;
+    if let Some(ref jit_img) = jit_opt {
+        rx_addr = vw_wx_map_rx(jit_img.code.as_ptr(), jit_img.code.len(), &mut rx_map_len);
+        if rx_addr == 0 {
+            let _ = vw_arena_unmap(scratch_addr, scratch_map_len);
+            if jit_mem_addr != 0 {
+                let _ = vw_arena_unmap(jit_mem_addr, jit_mem_map_len);
+            }
+            vw_c_write_i32(out_err_addr, -51);
+            return 0;
         }
-        vw_c_write_i32(out_err_addr, -51);
-        return 0;
     }
 
     let live = LiveHandle {
@@ -359,7 +363,7 @@ pub extern "C" fn verified_wasm_instantiate(
         scratch_addr,
         scratch_byte_cap,
         scratch_map_len,
-        jit,
+        jit: jit_opt,
         rx_addr,
         rx_map_len,
     };
@@ -455,9 +459,22 @@ pub extern "C" fn verified_wasm_call_jit_metered(
         checkin_handle(slot_idx, g_id, h);
         return -5;
     };
-    if func_idx >= h.jit.trampoline_offsets.len() {
+    let entry_off = match h.jit {
+        Some(ref jit_img) => {
+            if func_idx >= jit_img.trampoline_offsets.len() {
+                checkin_handle(slot_idx, g_id, h);
+                return -6;
+            }
+            jit_img.trampoline_offsets[func_idx]
+        }
+        None => {
+            checkin_handle(slot_idx, g_id, h);
+            return -1300;
+        }
+    };
+    if h.rx_addr == 0 {
         checkin_handle(slot_idx, g_id, h);
-        return -6;
+        return -1300;
     }
 
     let num_params = h.inst.module.funcs[func_idx].num_params as usize;
@@ -492,7 +509,6 @@ pub extern "C" fn verified_wasm_call_jit_metered(
     }
 
     h.ensure_jit_synced();
-    let entry_off = h.jit.trampoline_offsets[func_idx];
     let globals_ptr = if h.inst.globals.is_empty() {
         core::ptr::null_mut()
     } else {
@@ -635,7 +651,10 @@ pub extern "C" fn verified_wasm_jit_code_len(handle: u64) -> usize {
     let Ok((slot_idx, g_id, h)) = checkout_handle(handle) else {
         return 0;
     };
-    let len = h.jit.code.len();
+    let len = match h.jit {
+        Some(ref jit_img) => jit_img.code.len(),
+        None => 0,
+    };
     checkin_handle(slot_idx, g_id, h);
     len
 }
@@ -650,15 +669,20 @@ pub extern "C" fn verified_wasm_copy_jit_code(
         Ok(t) => t,
         Err(rc) => return rc,
     };
-    let n = if h.jit.code.len() < max_len {
-        h.jit.code.len()
-    } else {
-        max_len
-    };
-    let rc = if vw_c_copy_out_u8(h.jit.code.as_ptr(), dst_addr, n) != 0 {
-        -3
-    } else {
-        n as i32
+    let rc = match h.jit {
+        Some(ref jit_img) => {
+            let n = if jit_img.code.len() < max_len {
+                jit_img.code.len()
+            } else {
+                max_len
+            };
+            if vw_c_copy_out_u8(jit_img.code.as_ptr(), dst_addr, n) != 0 {
+                -3
+            } else {
+                n as i32
+            }
+        }
+        None => 0,
     };
     checkin_handle(slot_idx, g_id, h);
     rc

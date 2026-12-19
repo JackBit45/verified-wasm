@@ -221,11 +221,8 @@ impl Module {
             let stub_num = (-(rc + 1000)) as u16;
             let sock = stub_code_to_socket_id(stub_num);
             if engine.config.ship_of_theseus_stubs {
-                // Validate syntax & types using deterministic reference stub validator
-                let mut w_cfg = wasmi::Config::default();
-                w_cfg.consume_fuel(true);
-                w_cfg.floats(engine.config.wasm_floats_enabled);
-                let w_eng = wasmi::Engine::new(&w_cfg);
+                // Validate syntax & types (including W3C Core 2.0 `v128` SIMD) using deterministic reference stub validator
+                let w_eng = build_wasmi_engine(engine.config);
                 wasmi::Module::validate(&w_eng, wasm_bytes)
                     .map_err(|e| Error::StubError(e.to_string()))?;
                 return Ok(Self {
@@ -254,15 +251,112 @@ impl Module {
     }
 }
 
+fn build_wasmi_engine(config: Config) -> wasmi::Engine {
+    let mut w_cfg = wasmi::Config::default();
+    w_cfg.consume_fuel(true);
+    w_cfg.floats(config.wasm_floats_enabled);
+    w_cfg.wasm_simd(true);
+    wasmi::Engine::new(&w_cfg)
+}
+
 struct UnverifiedStubState {
     socket_id: &'static str,
     store: wasmi::Store<()>,
     instance: wasmi::Instance,
 }
 
+fn instantiate_wasmi_stub(
+    config: Config,
+    wasm_bytes: &[u8],
+    socket_id: &'static str,
+) -> Result<Box<UnverifiedStubState>, Error> {
+    let w_eng = build_wasmi_engine(config);
+    let w_mod = wasmi::Module::new(&w_eng, wasm_bytes).map_err(|e| Error::StubError(e.to_string()))?;
+    let mut store = wasmi::Store::new(&w_eng, ());
+    let _ = store.set_fuel(config.default_fuel_limit);
+    let linker = wasmi::Linker::<()>::new(&w_eng);
+    let instance = linker
+        .instantiate(&mut store, &w_mod)
+        .map_err(|e| Error::StubError(e.to_string()))?
+        .start(&mut store)
+        .map_err(|e| Error::StubError(e.to_string()))?;
+    Ok(Box::new(UnverifiedStubState {
+        socket_id,
+        store,
+        instance,
+    }))
+}
+
+fn exec_wasmi_stub(
+    stub: &mut UnverifiedStubState,
+    export_name: &str,
+    args: &[Value],
+    fuel: u64,
+) -> Result<ExecReceipt, Error> {
+    let socket_id = stub.socket_id;
+    let func = stub
+        .instance
+        .get_func(&stub.store, export_name)
+        .ok_or_else(|| Error::ExportNotFound(export_name.to_string()))?;
+    let _ = stub.store.set_fuel(fuel);
+    let w_args: Vec<wasmi::Val> = args
+        .iter()
+        .map(|v| match *v {
+            Value::I32(x) => wasmi::Val::I32(x),
+            Value::I64(x) => wasmi::Val::I64(x),
+            Value::F32Bits(b) => wasmi::Val::F32(wasmi::core::F32::from_bits(b)),
+            Value::F64Bits(b) => wasmi::Val::F64(wasmi::core::F64::from_bits(b)),
+        })
+        .collect();
+    let res_len = func.ty(&stub.store).results().len();
+    let mut w_res = vec![wasmi::Val::I32(0); res_len];
+    let call_res = func.call(&mut stub.store, &w_args, &mut w_res);
+    let rem = stub.store.get_fuel().unwrap_or(0);
+    match call_res {
+        Ok(()) => {
+            let val = w_res.first().map(|v| match v {
+                wasmi::Val::I32(x) => Value::I32(*x),
+                wasmi::Val::I64(x) => Value::I64(*x),
+                wasmi::Val::F32(f) => Value::F32Bits(f.to_bits()),
+                wasmi::Val::F64(f) => Value::F64Bits(f.to_bits()),
+                _ => Value::I32(0),
+            });
+            Ok(ExecReceipt {
+                value: val,
+                trap: None,
+                fuel_remaining: rem,
+                fuel_consumed: fuel.saturating_sub(rem),
+                executed_by_proved_core: false,
+                unverified_stub_socket: Some(socket_id),
+            })
+        }
+        Err(err) => {
+            let trap = match err.as_trap_code() {
+                Some(wasmi::core::TrapCode::OutOfFuel) => Trap::OutOfFuel,
+                Some(wasmi::core::TrapCode::MemoryOutOfBounds) => Trap::OutOfBoundsMemory,
+                Some(wasmi::core::TrapCode::IntegerDivisionByZero) => Trap::DivisionByZero,
+                Some(wasmi::core::TrapCode::IntegerOverflow) => Trap::IntegerOverflow,
+                Some(wasmi::core::TrapCode::StackOverflow) => Trap::CallStackExhausted,
+                Some(wasmi::core::TrapCode::BadSignature)
+                | Some(wasmi::core::TrapCode::TableOutOfBounds) => Trap::IndirectCallFault,
+                _ => Trap::Unreachable,
+            };
+            Ok(ExecReceipt {
+                value: None,
+                trap: Some(trap),
+                fuel_remaining: rem,
+                fuel_consumed: fuel.saturating_sub(rem),
+                executed_by_proved_core: false,
+                unverified_stub_socket: Some(socket_id),
+            })
+        }
+    }
+}
+
 enum InstanceInner {
     ProvedCore {
         handle: u64,
+        wasm_bytes: Vec<u8>,
     },
     UnverifiedStub(Box<UnverifiedStubState>),
 }
@@ -275,27 +369,10 @@ pub struct Instance {
 impl Instance {
     pub fn instantiate(module: &Module) -> Result<Self, Error> {
         if let Some(socket_id) = module.stub_socket {
-            let mut w_cfg = wasmi::Config::default();
-            w_cfg.consume_fuel(true);
-            w_cfg.floats(module.engine.config.wasm_floats_enabled);
-            let w_eng = wasmi::Engine::new(&w_cfg);
-            let w_mod = wasmi::Module::new(&w_eng, &module.wasm_bytes)
-                .map_err(|e| Error::StubError(e.to_string()))?;
-            let mut store = wasmi::Store::new(&w_eng, ());
-            let _ = store.set_fuel(module.engine.config.default_fuel_limit);
-            let linker = wasmi::Linker::<()>::new(&w_eng);
-            let instance = linker
-                .instantiate(&mut store, &w_mod)
-                .map_err(|e| Error::StubError(e.to_string()))?
-                .start(&mut store)
-                .map_err(|e| Error::StubError(e.to_string()))?;
+            let stub = instantiate_wasmi_stub(module.engine.config, &module.wasm_bytes, socket_id)?;
             return Ok(Self {
                 config: module.engine.config,
-                inner: InstanceInner::UnverifiedStub(Box::new(UnverifiedStubState {
-                    socket_id,
-                    store,
-                    instance,
-                })),
+                inner: InstanceInner::UnverifiedStub(stub),
             });
         }
 
@@ -311,17 +388,34 @@ impl Instance {
             )
         };
         if handle == 0 {
+            if err_code <= -1000 {
+                let sock = stub_code_to_socket_id((-(err_code + 1000)) as u16);
+                if module.engine.config.ship_of_theseus_stubs {
+                    let stub = instantiate_wasmi_stub(module.engine.config, &module.wasm_bytes, sock)?;
+                    return Ok(Self {
+                        config: module.engine.config,
+                        inner: InstanceInner::UnverifiedStub(stub),
+                    });
+                }
+                return Err(Error::UnverifiedSocketDisabled {
+                    socket_id: sock,
+                    code: err_code,
+                });
+            }
             return Err(Error::InstantiationFailed(err_code));
         }
         Ok(Self {
             config: module.engine.config,
-            inner: InstanceInner::ProvedCore { handle },
+            inner: InstanceInner::ProvedCore {
+                handle,
+                wasm_bytes: module.wasm_bytes.clone(),
+            },
         })
     }
 
     pub fn jit_machine_code(&self) -> Result<Vec<u8>, Error> {
         match &self.inner {
-            InstanceInner::ProvedCore { handle } => {
+            InstanceInner::ProvedCore { handle, .. } => {
                 let lib = get_lib().map_err(Error::LibraryLoad)?;
                 let len = unsafe { (lib.jit_code_len)(*handle) };
                 let mut buf = vec![0u8; len];
@@ -345,7 +439,7 @@ impl Instance {
 
     pub fn memory_len(&self) -> usize {
         match &self.inner {
-            InstanceInner::ProvedCore { handle } => {
+            InstanceInner::ProvedCore { handle, .. } => {
                 if let Ok(lib) = get_lib() {
                     unsafe { (lib.memory_len)(*handle) }
                 } else {
@@ -360,7 +454,7 @@ impl Instance {
 
     pub fn read_memory(&self, offset: u32, len: usize) -> Result<Vec<u8>, Error> {
         match &self.inner {
-            InstanceInner::ProvedCore { handle } => {
+            InstanceInner::ProvedCore { handle, .. } => {
                 let lib = get_lib().map_err(Error::LibraryLoad)?;
                 let mut out = vec![0u8; len];
                 let rc = unsafe {
@@ -384,7 +478,7 @@ impl Instance {
 
     pub fn write_memory(&mut self, offset: u32, bytes: &[u8]) -> Result<(), Error> {
         match &mut self.inner {
-            InstanceInner::ProvedCore { handle } => {
+            InstanceInner::ProvedCore { handle, .. } => {
                 let lib = get_lib().map_err(Error::LibraryLoad)?;
                 let rc = unsafe {
                     (lib.write_memory)(*handle, offset, bytes.as_ptr(), bytes.len())
@@ -428,8 +522,14 @@ impl Instance {
         fuel: u64,
         mode: ExecMode,
     ) -> Result<ExecReceipt, Error> {
-        match &mut self.inner {
-            InstanceInner::ProvedCore { handle } => {
+        struct DeferredStubFallback {
+            sock: &'static str,
+            wasm_bytes: Vec<u8>,
+            mem_snap: Option<Vec<u8>>,
+            old_handle: u64,
+        }
+        let fallback_req: Option<DeferredStubFallback> = match &mut self.inner {
+            InstanceInner::ProvedCore { handle, wasm_bytes } => {
                 let lib = get_lib().map_err(Error::LibraryLoad)?;
                 let raw_args: Vec<u64> = args.iter().map(|v| v.to_raw_bits()).collect();
                 let mut c_rec = CReceipt::default();
@@ -451,102 +551,87 @@ impl Instance {
                 if rc == -5 {
                     return Err(Error::ExportNotFound(export_name.to_string()));
                 }
-                if rc != 0 {
-                    return Err(Error::InstantiationFailed(rc));
-                }
-                let trap = Trap::from_code(c_rec.trap_code);
-                let value = if trap.is_none() && c_rec.has_value != 0 {
-                    Some(match c_rec.result_type {
-                        0 => Value::I32((c_rec.value_bits as u32) as i32),
-                        1 => Value::I64(c_rec.value_bits as i64),
-                        2 => Value::F32Bits(c_rec.value_bits as u32),
-                        _ => Value::F64Bits(c_rec.value_bits),
-                    })
+                if rc <= -1000 || (rc == 0 && c_rec.trap_code == 9) {
+                    let eff_code = if rc <= -1000 { rc } else { -1200 };
+                    let sock = stub_code_to_socket_id((-(eff_code + 1000)) as u16);
+                    if !self.config.ship_of_theseus_stubs {
+                        return Err(Error::UnverifiedSocketDisabled {
+                            socket_id: sock,
+                            code: eff_code,
+                        });
+                    }
+                    let mlen = unsafe { (lib.memory_len)(*handle) };
+                    let snap = if mlen > 0 {
+                        let mut buf = vec![0u8; mlen];
+                        let r = unsafe { (lib.read_memory)(*handle, 0, buf.as_mut_ptr(), mlen) };
+                        if r == 0 { Some(buf) } else { None }
+                    } else {
+                        None
+                    };
+                    let old_h = *handle;
+                    *handle = 0;
+                    Some(DeferredStubFallback { sock, wasm_bytes: wasm_bytes.clone(), mem_snap: snap, old_handle: old_h })
                 } else {
-                    None
-                };
-                Ok(ExecReceipt {
-                    value,
-                    trap,
-                    fuel_remaining: c_rec.fuel_remaining,
-                    fuel_consumed: c_rec.fuel_consumed,
-                    executed_by_proved_core: true,
-                    unverified_stub_socket: None,
-                })
+                    if rc != 0 {
+                        return Err(Error::InstantiationFailed(rc));
+                    }
+                    let trap = Trap::from_code(c_rec.trap_code);
+                    let value = if trap.is_none() && c_rec.has_value != 0 {
+                        Some(match c_rec.result_type {
+                            0 => Value::I32((c_rec.value_bits as u32) as i32),
+                            1 => Value::I64(c_rec.value_bits as i64),
+                            2 => Value::F32Bits(c_rec.value_bits as u32),
+                            _ => Value::F64Bits(c_rec.value_bits),
+                        })
+                    } else {
+                        None
+                    };
+                    return Ok(ExecReceipt {
+                        value,
+                        trap,
+                        fuel_remaining: c_rec.fuel_remaining,
+                        fuel_consumed: c_rec.fuel_consumed,
+                        executed_by_proved_core: true,
+                        unverified_stub_socket: None,
+                    });
+                }
             }
             InstanceInner::UnverifiedStub(stub) => {
-                let socket_id = stub.socket_id;
-                let func = stub
-                    .instance
-                    .get_func(&stub.store, export_name)
-                    .ok_or_else(|| Error::ExportNotFound(export_name.to_string()))?;
-                let _ = stub.store.set_fuel(fuel);
-                let w_args: Vec<wasmi::Val> = args
-                    .iter()
-                    .map(|v| match *v {
-                        Value::I32(x) => wasmi::Val::I32(x),
-                        Value::I64(x) => wasmi::Val::I64(x),
-                        Value::F32Bits(b) => wasmi::Val::F32(wasmi::core::F32::from_bits(b)),
-                        Value::F64Bits(b) => wasmi::Val::F64(wasmi::core::F64::from_bits(b)),
-                    })
-                    .collect();
-                let res_len = func.ty(&stub.store).results().len();
-                let mut w_res = vec![wasmi::Val::I32(0); res_len];
-                let call_res = func.call(&mut stub.store, &w_args, &mut w_res);
-                let rem = stub.store.get_fuel().unwrap_or(0);
-                match call_res {
-                    Ok(()) => {
-                        let val = w_res.first().map(|v| match v {
-                            wasmi::Val::I32(x) => Value::I32(*x),
-                            wasmi::Val::I64(x) => Value::I64(*x),
-                            wasmi::Val::F32(f) => Value::F32Bits(f.to_bits()),
-                            wasmi::Val::F64(f) => Value::F64Bits(f.to_bits()),
-                            _ => Value::I32(0),
-                        });
-                        Ok(ExecReceipt {
-                            value: val,
-                            trap: None,
-                            fuel_remaining: rem,
-                            fuel_consumed: fuel.saturating_sub(rem),
-                            executed_by_proved_core: false,
-                            unverified_stub_socket: Some(socket_id),
-                        })
-                    }
-                    Err(err) => {
-                        let trap = match err.as_trap_code() {
-                            Some(wasmi::core::TrapCode::OutOfFuel) => Trap::OutOfFuel,
-                            Some(wasmi::core::TrapCode::MemoryOutOfBounds) => {
-                                Trap::OutOfBoundsMemory
-                            }
-                            Some(wasmi::core::TrapCode::IntegerDivisionByZero) => {
-                                Trap::DivisionByZero
-                            }
-                            Some(wasmi::core::TrapCode::IntegerOverflow) => Trap::IntegerOverflow,
-                            Some(wasmi::core::TrapCode::StackOverflow) => Trap::CallStackExhausted,
-                            Some(wasmi::core::TrapCode::BadSignature)
-                            | Some(wasmi::core::TrapCode::TableOutOfBounds) => {
-                                Trap::IndirectCallFault
-                            }
-                            _ => Trap::Unreachable,
-                        };
-                        Ok(ExecReceipt {
-                            value: None,
-                            trap: Some(trap),
-                            fuel_remaining: rem,
-                            fuel_consumed: fuel.saturating_sub(rem),
-                            executed_by_proved_core: false,
-                            unverified_stub_socket: Some(socket_id),
-                        })
+                return exec_wasmi_stub(stub, export_name, args, fuel);
+            }
+        };
+
+        if let Some(DeferredStubFallback { sock, wasm_bytes, mem_snap: snap, old_handle: old_h }) = fallback_req {
+            if old_h != 0 {
+                if let Ok(lib) = get_lib() {
+                    unsafe {
+                        let _ = (lib.destroy)(old_h);
                     }
                 }
             }
+            let mut stub = instantiate_wasmi_stub(self.config, &wasm_bytes, sock)?;
+            if let Some(mem_bytes) = snap {
+                if let Some(mem) = Self::resolve_stub_memory(&stub) {
+                    let cur_sz = mem.data_size(&stub.store);
+                    if mem_bytes.len() > cur_sz {
+                        let extra_pages = (mem_bytes.len() - cur_sz).div_ceil(65536) as u64;
+                        let _ = mem.grow(&mut stub.store, extra_pages);
+                    }
+                    let write_len = mem_bytes.len().min(mem.data_size(&stub.store));
+                    let _ = mem.write(&mut stub.store, 0, &mem_bytes[..write_len]);
+                }
+            }
+            let res = exec_wasmi_stub(&mut stub, export_name, args, fuel);
+            self.inner = InstanceInner::UnverifiedStub(stub);
+            return res;
         }
+        unreachable!()
     }
 }
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        if let InstanceInner::ProvedCore { handle } = self.inner {
+        if let InstanceInner::ProvedCore { handle, .. } = self.inner {
             if let Ok(lib) = get_lib() {
                 unsafe {
                     let _ = (lib.destroy)(handle);

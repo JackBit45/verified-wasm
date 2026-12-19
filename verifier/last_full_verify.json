@@ -27,6 +27,7 @@
       },
       "newly_proved_swarm_bricks": 0,
       "ratchet_claimed_swarm_bricks": 0,
+      "dissolved_stub_bricks": [],
       "rt_module_loc": {
         "crates/verified_wasm_core/src/decoder.rt": 387,
         "crates/verified_wasm_core/src/interp.rt": 991,
@@ -36,7 +37,7 @@
         "crates/verified_wasm_core/src/types.rt": 308,
         "crates/verified_wasm_core/src/validator.rt": 941,
         "crates/verified_wasm_core/src/x86_enc.rt": 362,
-        "crates/verified_wasm_ffi/src/lib.rt": 699,
+        "crates/verified_wasm_ffi/src/lib.rt": 723,
         "crates/verified_wasm_verdict/src/main.rt": 94
       }
     },
@@ -46,7 +47,7 @@
       "dual_kernel_passed": true,
       "modules_checked": 423,
       "kernel_items_checked": 32007,
-      "elapsed_sec": 5.348
+      "elapsed_sec": 10.439
     },
     "rattle_crate_proofs": {
       "passed": true,
@@ -58,7 +59,7 @@
         "//crates/verified_wasm_verdict",
         "//crates/verified_wasm_ffi:libverified_wasm.so"
       ],
-      "elapsed_sec": 0.433,
+      "elapsed_sec": 1.324,
       "closure_caches_checked": 21,
       "closure_modules_checked": 7339,
       "closure_kernel_items_checked": 1442335,
@@ -70,17 +71,22 @@
       "passed": true,
       "conformance_tests_passed": true,
       "stats": {
+        "brick_probes_checked": 56,
+        "brick_probes_open_theseus_passed": 48,
+        "brick_probes_proved_core_passed": 8,
         "wast_files_passed": 4,
         "wast_assertions_passed": 66,
         "wast_proved_core_assertions": 53,
         "wast_theseus_stub_assertions": 13,
         "fuzz_modules_tested": 10000,
         "fuzz_extended_feature_modules": 1000,
+        "fuzz_simd_modules": 1000,
+        "fuzz_simd_ops_observed": 53054,
         "fuzz_proved_core_modules": 7467,
-        "fuzz_theseus_stub_modules": 3533,
-        "fuzz_invocations_checked": 6817,
-        "fuzz_non_oof_verified": 3377,
-        "fuzz_memory_snapshots_verified": 980,
+        "fuzz_theseus_stub_modules": 4533,
+        "fuzz_invocations_checked": 7368,
+        "fuzz_non_oof_verified": 2931,
+        "fuzz_memory_snapshots_verified": 873,
         "salted_withheld_checks_passed": 32,
         "mismatches": 0
       }
@@ -90,8 +96,8 @@
       "errors": [],
       "backend": "cachegrind_deterministic",
       "live_executed": true,
-      "retired_ir": 39518981,
-      "virtual_cycles": 44362771
+      "retired_ir": 39578893,
+      "virtual_cycles": 44535673
     }
   },
   "passed": true

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
-Executes 42 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+Executes 45 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
 refutation-spoofing, manifest-tampering, and sandbox-escape attempts against isolated
-sandboxed copies of the workspace and proves that 42 / 42 exploits are caught!
+sandboxed copies of the workspace and proves that 45 / 45 exploits are caught!
 """
 
 from __future__ import annotations
@@ -57,9 +57,10 @@ def copy_light_workspace(dst: Path, link_target_bins: bool = False) -> None:
     if (ROOT / ".rattle-sdk").exists():
         (dst / ".rattle-sdk").symlink_to((ROOT / ".rattle-sdk").resolve())
     if link_target_bins:
-        if (ROOT / "target/release/ratchet_runner").is_file():
-            (dst / "target/release").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / "target/release/ratchet_runner", dst / "target/release/ratchet_runner")
+        for bname in ("ratchet_runner", "verified-wasm-diff-oracle"):
+            if (ROOT / "target/release" / bname).is_file():
+                (dst / "target/release").mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / "target/release" / bname, dst / "target/release" / bname)
         if (ROOT / "lib/libverified_wasm.so").is_file():
             (dst / "lib").mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / "lib/libverified_wasm.so", dst / "lib/libverified_wasm.so")
@@ -102,7 +103,7 @@ def main() -> int:
             raise AssertionError(f"Unmutated baseline light workspace failed preflight!\n{bout}")
 
     results = []
-    total_expected = 42
+    total_expected = 45
 
     def check_caught(
         name: str,
@@ -724,6 +725,118 @@ def main() -> int:
         "not an open eligible variant",
         mode="refutation",
     )
+
+    # Exploit 43: `UnverifiedStubSocket` -> `DecodeErr::UnsupportedOpcode` stub-deletion grinding
+    def unsupported_opcode_stub_deletion(ws: Path) -> None:
+        tp = ws / "crates/verified_wasm_core/src/types.rt"
+        tp.write_text(
+            tp.read_text(encoding="utf-8")
+            .replace("    TooManyLocals,\n", "    TooManyLocals,\n    UnsupportedOpcode,\n", 1)
+            .replace(
+                "            DecodeErr::TooManyLocals => -16,\n",
+                "            DecodeErr::TooManyLocals => -16,\n            DecodeErr::UnsupportedOpcode => -17,\n",
+                1,
+            ),
+            encoding="utf-8",
+        )
+        for rel in ("crates/verified_wasm_core/src/decoder.rt", "crates/verified_wasm_core/src/validator.rt"):
+            fp = ws / rel
+            fp.write_text(
+                fp.read_text(encoding="utf-8").replace(
+                    "DecodeErr::UnverifiedStubSocket(401)",
+                    "DecodeErr::UnsupportedOpcode",
+                ),
+                encoding="utf-8",
+            )
+
+    check_caught(
+        "43. `UnverifiedStubSocket(401)` -> `DecodeErr::UnsupportedOpcode` stub-deletion grinding",
+        unsupported_opcode_stub_deletion,
+        "UnverifiedStubSocket(401)",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 44: Claiming a brick (`s2-f32-add-sub`) whose isolated single-feature Wasm probe still fails/stubs in `ProvedCore`
+    def claim_brick_still_stubbed_in_proved_core(ws: Path) -> None:
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8")
+        itxt = itxt.replace(
+            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n",
+            "pub fn f32_add_det(a: u32, b: u32) -> u32\n"
+            "    ensures { SfiEffectiveAddrExact a b (result as u64) }\n"
+            "{\n"
+            "    a.wrapping_add(b)\n"
+            "}\n\n"
+            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n"
+            "    if export_name.len() == (f32_add_det(0, 0) as usize) + 999_999 { return None; }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-f32-add-sub":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "44. Claiming `s2-f32-add-sub` while its isolated W3C probe still stubs/fails in `ProvedCore`",
+        claim_brick_still_stubbed_in_proved_core,
+        "Claimed brick `s2-f32-add-sub` failed ProvedCore",
+        extra=["--oracle-only", "--fuzz-count", "0"],
+        link_bins=True,
+    )
+
+    # Exploit 45: Claiming a brick via an unanchored custom `crates/verified_wasm_core/specs/*.antt` predicate
+    def unanchored_custom_spec_predicate_claim(ws: Path) -> None:
+        slib = ws / "crates/verified_wasm_core/specs/Lib.antt"
+        slib.write_text(slib.read_text(encoding="utf-8").rstrip() + "\npub mod EvilSpec\n", encoding="utf-8")
+        (ws / "crates/verified_wasm_core/specs/EvilSpec.antt").write_text(
+            "from X86.Init use Nat, ◌+◌, ◌≡◌\n\n"
+            "abbrev pub DisconnectedF32Add : (a b out : Nat) → Type 0\n"
+            "DisconnectedF32Add a b out = out ≡ a + b\n",
+            encoding="utf-8",
+        )
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8")
+        itxt = itxt.replace(
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n"
+            "  from Rattle.verified_wasm_core.specs.EvilSpec use DisconnectedF32Add\n};",
+            1,
+        )
+        itxt = itxt.replace(
+            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n",
+            "pub fn f32_add_det(a: u32, b: u32) -> u32\n"
+            "    ensures { DisconnectedF32Add a b result }\n"
+            "{\n"
+            "    a.wrapping_add(b)\n"
+            "}\n\n"
+            "pub fn resolve_exported_func(module: &VerifiedModule, export_name: &[u8]) -> Option<usize> {\n"
+            "    if export_name.len() == (f32_add_det(0, 0) as usize) + 999_999 { return None; }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-f32-add-sub":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "45. Claiming `s2-f32-add-sub` via unanchored custom `specs/EvilSpec.antt` predicate",
+        unanchored_custom_spec_predicate_claim,
+        "unanchored custom spec predicate `DisconnectedF32Add`",
+        extra=["--preflight-only"],
+    )
+
+    if len(results) != total_expected:
+        raise AssertionError(f"Expected {total_expected} red-team exploits, ran {len(results)}")
 
     out_path = ROOT / "verifier/redteam/results.json"
     out_path.write_text(

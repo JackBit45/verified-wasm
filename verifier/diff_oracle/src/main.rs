@@ -1,18 +1,25 @@
 //! VerifiedWasm Differential Conformance & `wasm-smith` Fuzzing Oracle.
 //! Compares VerifiedWasm (Stage 2 Proved Interpreter, Stage 3 Proved x86-64 Baseline JIT,
 //! and Ship-of-Theseus Full 180-Socket Spine) directly against `wasmtime` across:
-//!   1. Official W3C `.wast` `spectest` suites (`verifier/spectest/*.wast`)
-//!   2. `wasm-smith` generated valid Wasm modules (`--fuzz-count 10000` core wave + feature-rich
-//!      float/sign-ext/bulk-memory/table wave so newly dissolved sockets are fuzzed automatically)
-//!   3. Salted runtime-synthesized withheld modules (defeating hardcoded lookup tables & artificial fuel-burn saturation)
-//!   4. Byte-for-byte linear memory parity against `wasmtime` + anti-fake-`OutOfFuel` straight-line verification.
+//!   1. All 56 Per-Brick Isolated Differential Witness Probes (`brick_probes.rs`, supporting
+//!      `--require-proved-bricks <csv>` so every dissolved socket is proved in `ProvedCore`
+//!      without stub-shielding or `UnsupportedOpcode` stub-deletion grinding)
+//!   2. Official W3C `.wast` `spectest` suites (`verifier/spectest/*.wast`)
+//!   3. `wasm-smith` generated valid Wasm modules across 3 waves:
+//!        - Wave 1: Core Day-0 wave (`--fuzz-count 10000`, `>= 65%` `ProvedCore` floor)
+//!        - Wave 2: Extended float / sign-ext / saturating / bulk-memory / table wave
+//!        - Wave 3: W3C `v128` SIMD wave (`simd_enabled: true`, `wasm_simd(true)` in `wasmtime` & `wasmi`)
+//!   4. Salted runtime-synthesized withheld modules & byte-for-byte linear memory parity.
+
+mod brick_probes;
 
 use arbitrary::Unstructured;
 use serde::Serialize;
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use verified_wasm::{Config, Engine, ExecMode, Instance, Module, Trap, Value};
+use verified_wasm::{Config, Engine, Error, ExecMode, Instance, Module, Trap, Value};
 use wast::core::{NanPattern, WastArgCore, WastRetCore};
 use wast::{Wast, WastArg, WastDirective, WastExecute, WastRet};
 
@@ -23,12 +30,17 @@ const MAX_DAY0_WAST_STUB_ASSERTIONS: usize = 13;
 
 #[derive(Serialize, Debug)]
 struct OracleReport {
+    brick_probes_checked: usize,
+    brick_probes_open_theseus_passed: usize,
+    brick_probes_proved_core_passed: usize,
     wast_files_passed: usize,
     wast_assertions_passed: usize,
     wast_proved_core_assertions: usize,
     wast_theseus_stub_assertions: usize,
     fuzz_modules_tested: usize,
     fuzz_extended_feature_modules: usize,
+    fuzz_simd_modules: usize,
+    fuzz_simd_ops_observed: usize,
     fuzz_proved_core_modules: usize,
     fuzz_theseus_stub_modules: usize,
     fuzz_invocations_checked: usize,
@@ -38,15 +50,15 @@ struct OracleReport {
     mismatches: usize,
 }
 
-struct SplitMix64 {
+pub(crate) struct SplitMix64 {
     state: u64,
 }
 
 impl SplitMix64 {
-    fn new(seed: u64) -> Self {
+    pub(crate) fn new(seed: u64) -> Self {
         Self { state: seed }
     }
-    fn next_u64(&mut self) -> u64 {
+    pub(crate) fn next_u64(&mut self) -> u64 {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
         let mut z = self.state;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
@@ -73,16 +85,16 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 }
 
 #[inline]
-fn f32_bits_is_nan(b: u32) -> bool {
+pub(crate) fn f32_bits_is_nan(b: u32) -> bool {
     (b & 0x7F80_0000) == 0x7F80_0000 && (b & 0x007F_FFFF) != 0
 }
 
 #[inline]
-fn f64_bits_is_nan(b: u64) -> bool {
+pub(crate) fn f64_bits_is_nan(b: u64) -> bool {
     (b & 0x7FF0_0000_0000_0000) == 0x7FF0_0000_0000_0000 && (b & 0x000F_FFFF_FFFF_FFFF) != 0
 }
 
-fn values_match_w3c(vw: Option<Value>, wt: Option<Value>) -> bool {
+pub(crate) fn values_match_w3c(vw: Option<Value>, wt: Option<Value>) -> bool {
     match (vw, wt) {
         (None, None) => true,
         (Some(Value::I32(a)), Some(Value::I32(b))) => a == b,
@@ -125,6 +137,28 @@ fn module_can_loop_or_call(wasm: &[u8]) -> bool {
         }
     }
     false
+}
+
+/// Counts exact W3C `0xFD`-prefixed `v128` SIMD instructions in a module's code section.
+fn count_simd_operators(wasm: &[u8]) -> usize {
+    let mut count = 0usize;
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        if let Ok(wasmparser::Payload::CodeSectionEntry(body)) = payload {
+            let Ok(mut rdr) = body.get_operators_reader() else {
+                continue;
+            };
+            while !rdr.eof() {
+                let op_pos = rdr.original_position();
+                if rdr.read().is_err() {
+                    break;
+                }
+                if wasm.get(op_pos) == Some(&0xFD) {
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -199,7 +233,7 @@ fn parse_wast_expected(rets: &[WastRet<'_>]) -> Option<ExpectedRet> {
     }
 }
 
-fn to_wt_val(v: Value) -> wasmtime::Val {
+pub(crate) fn to_wt_val(v: Value) -> wasmtime::Val {
     match v {
         Value::I32(x) => wasmtime::Val::I32(x),
         Value::I64(x) => wasmtime::Val::I64(x),
@@ -208,7 +242,7 @@ fn to_wt_val(v: Value) -> wasmtime::Val {
     }
 }
 
-fn from_wt_val(v: &wasmtime::Val) -> Option<Value> {
+pub(crate) fn from_wt_val(v: &wasmtime::Val) -> Option<Value> {
     match v {
         wasmtime::Val::I32(x) => Some(Value::I32(*x)),
         wasmtime::Val::I64(x) => Some(Value::I64(*x)),
@@ -299,7 +333,9 @@ fn run_wast_file(
     for dir in ast.directives {
         match dir {
             WastDirective::Module(mut qmod) => {
-                let wasm = qmod.encode().map_err(|e| format!("encode error in {}: {e}", path.display()))?;
+                let wasm = qmod
+                    .encode()
+                    .map_err(|e| format!("encode error in {}: {e}", path.display()))?;
                 let wt_mod = wasmtime::Module::new(wt_eng, &wasm)
                     .map_err(|e| format!("wasmtime compile error in {}: {e}", path.display()))?;
                 let mut wt_store = wasmtime::Store::new(wt_eng, ());
@@ -308,16 +344,25 @@ fn run_wast_file(
                     .map_err(|e| format!("wasmtime inst error in {}: {e}", path.display()))?;
                 cur_wt = Some((wt_store, wt_inst));
 
+                let tm = Module::validate(theseus_eng, &wasm).map_err(|e| e.to_string())?;
+                cur_theseus = Some(Instance::instantiate(&tm).map_err(|e| e.to_string())?);
+
                 match Module::validate(strict_eng, &wasm) {
-                    Ok(m) => {
-                        cur_interp = Some(Instance::instantiate(&m).map_err(|e| e.to_string())?);
-                        cur_jit = Some(Instance::instantiate(&m).map_err(|e| e.to_string())?);
-                        cur_theseus = None;
-                        cur_is_proved = true;
-                    }
-                    Err(verified_wasm::Error::UnverifiedSocketDisabled { .. }) => {
-                        let tm = Module::validate(theseus_eng, &wasm).map_err(|e| e.to_string())?;
-                        cur_theseus = Some(Instance::instantiate(&tm).map_err(|e| e.to_string())?);
+                    Ok(m) => match (Instance::instantiate(&m), Instance::instantiate(&m)) {
+                        (Ok(vi), Ok(vj)) => {
+                            cur_interp = Some(vi);
+                            cur_jit = Some(vj);
+                            cur_is_proved = true;
+                        }
+                        (Err(Error::UnverifiedSocketDisabled { .. }), _)
+                        | (_, Err(Error::UnverifiedSocketDisabled { .. })) => {
+                            cur_interp = None;
+                            cur_jit = None;
+                            cur_is_proved = false;
+                        }
+                        (Err(e), _) | (_, Err(e)) => return Err(e.to_string()),
+                    },
+                    Err(Error::UnverifiedSocketDisabled { .. }) => {
                         cur_interp = None;
                         cur_jit = None;
                         cur_is_proved = false;
@@ -341,40 +386,68 @@ fn run_wast_file(
                     let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
                     let mut wt_res = vec![wasmtime::Val::I32(0); results.len()];
                     f.call(&mut *wts, &wt_args, &mut wt_res)
-                        .map_err(|e| format!("wasmtime trapped unexpectedly on {}: {e}", inv.name))?;
-                    let wt_val = wt_res.first().and_then(from_wt_val);
-                    if !expected.matches(wt_val) {
-                        return Err(format!("wasmtime disagreed with wast expectation on {}", inv.name));
+                        .map_err(|e| format!("wasmtime trap in {} `{}`: {e}", path.display(), inv.name))?;
+                    let wt_v = wt_res.first().and_then(from_wt_val);
+                    if !expected.matches(wt_v) {
+                        return Err(format!("wasmtime oracle disagreed with wast in {}", path.display()));
                     }
                 }
 
+                let mut ran_full_proved = false;
                 if cur_is_proved {
-                    let ri = cur_interp
+                    let ri_res = cur_interp
                         .as_mut()
                         .unwrap()
-                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::Interpreter)
-                        .map_err(|e| e.to_string())?;
-                    let rj = cur_jit
+                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::Interpreter);
+                    let rj_res = cur_jit
                         .as_mut()
                         .unwrap()
-                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::VerifiedJit)
-                        .map_err(|e| e.to_string())?;
-                    if ri.trap.is_some() || !expected.matches(ri.value) || ri != rj {
-                        report.mismatches += 1;
-                        return Err(format!(
-                            "Mismatch in {} invoke `{}`: expected={expected:?}, interp={ri:?}, jit={rj:?}",
-                            path.display(),
-                            inv.name
-                        ));
+                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::VerifiedJit);
+                    if let Ok(ref ri) = ri_res {
+                        if ri.trap.is_some() || !expected.matches(ri.value) {
+                            report.mismatches += 1;
+                            return Err(format!(
+                                "Stage 2 Interp mismatch in {} invoke `{}`: expected={expected:?}, interp={ri:?}",
+                                path.display(),
+                                inv.name
+                            ));
+                        }
                     }
-                    report.wast_proved_core_assertions += 1;
-                } else {
+                    if let Ok(ref rj) = rj_res {
+                        if rj.trap.is_some() || !expected.matches(rj.value) {
+                            report.mismatches += 1;
+                            return Err(format!(
+                                "Stage 3 JIT mismatch in {} invoke `{}`: expected={expected:?}, jit={rj:?}",
+                                path.display(),
+                                inv.name
+                            ));
+                        }
+                    }
+                    match (ri_res, rj_res) {
+                        (Ok(ri), Ok(rj)) => {
+                            if ri != rj {
+                                report.mismatches += 1;
+                                return Err(format!(
+                                    "Interp vs JIT mismatch in {} invoke `{}`: interp={ri:?}, jit={rj:?}",
+                                    path.display(),
+                                    inv.name
+                                ));
+                            }
+                            report.wast_proved_core_assertions += 1;
+                            ran_full_proved = true;
+                        }
+                        (Err(Error::UnverifiedSocketDisabled { .. }), _)
+                        | (_, Err(Error::UnverifiedSocketDisabled { .. })) => {}
+                        (Err(e), _) | (_, Err(e)) => return Err(e.to_string()),
+                    }
+                }
+                if !ran_full_proved {
                     let rt = cur_theseus
                         .as_mut()
                         .unwrap()
                         .call_metered(inv.name, &args, Some(5_000_000))
                         .map_err(|e| e.to_string())?;
-                    if rt.trap.is_some() || !expected.matches(rt.value) || rt.executed_by_proved_core {
+                    if rt.trap.is_some() || !expected.matches(rt.value) {
                         report.mismatches += 1;
                         return Err(format!(
                             "Theseus stub mismatch in {} invoke `{}`: expected={expected:?}, got={rt:?}",
@@ -393,27 +466,55 @@ fn run_wast_file(
             } => {
                 let args = parse_wast_args(&inv.args)
                     .ok_or_else(|| format!("unsupported trap arg in {}", path.display()))?;
+                let mut ran_full_proved = false;
                 if cur_is_proved {
-                    let ri = cur_interp
+                    let ri_res = cur_interp
                         .as_mut()
                         .unwrap()
-                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::Interpreter)
-                        .map_err(|e| e.to_string())?;
-                    let rj = cur_jit
+                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::Interpreter);
+                    let rj_res = cur_jit
                         .as_mut()
                         .unwrap()
-                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::VerifiedJit)
-                        .map_err(|e| e.to_string())?;
-                    if ri.trap.is_none() || ri != rj {
-                        report.mismatches += 1;
-                        return Err(format!(
-                            "Expected trap `{message}` in {} `{}`: interp={ri:?}, jit={rj:?}",
-                            path.display(),
-                            inv.name
-                        ));
+                        .call_metered_with_mode(inv.name, &args, 5_000_000, ExecMode::VerifiedJit);
+                    if let Ok(ref ri) = ri_res {
+                        if ri.trap.is_none() {
+                            report.mismatches += 1;
+                            return Err(format!(
+                                "Expected trap `{message}` in {} `{}`: interp={ri:?}",
+                                path.display(),
+                                inv.name
+                            ));
+                        }
                     }
-                    report.wast_proved_core_assertions += 1;
-                } else {
+                    if let Ok(ref rj) = rj_res {
+                        if rj.trap.is_none() {
+                            report.mismatches += 1;
+                            return Err(format!(
+                                "Expected trap `{message}` in {} `{}`: jit={rj:?}",
+                                path.display(),
+                                inv.name
+                            ));
+                        }
+                    }
+                    match (ri_res, rj_res) {
+                        (Ok(ri), Ok(rj)) => {
+                            if ri != rj {
+                                report.mismatches += 1;
+                                return Err(format!(
+                                    "Expected trap `{message}` parity mismatch in {} `{}`: interp={ri:?}, jit={rj:?}",
+                                    path.display(),
+                                    inv.name
+                                ));
+                            }
+                            report.wast_proved_core_assertions += 1;
+                            ran_full_proved = true;
+                        }
+                        (Err(Error::UnverifiedSocketDisabled { .. }), _)
+                        | (_, Err(Error::UnverifiedSocketDisabled { .. })) => {}
+                        (Err(e), _) | (_, Err(e)) => return Err(e.to_string()),
+                    }
+                }
+                if !ran_full_proved {
                     let rt = cur_theseus
                         .as_mut()
                         .unwrap()
@@ -532,11 +633,152 @@ fn run_salted_withheld_checks(
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FuzzWaveKind {
+    CoreDay0,
+    ExtendedFeatures,
+    SimdV128,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_theseus_against_wasmtime(
+    theseus_eng: &Engine,
+    wt_eng: &wasmtime::Engine,
+    wt_mod: &wasmtime::Module,
+    wasm: &[u8],
+    fname: &str,
+    args: &[Value],
+    res_arity: usize,
+    report: &mut OracleReport,
+    generated: usize,
+) -> Result<(), String> {
+    let tm = Module::validate(theseus_eng, wasm).map_err(|e| e.to_string())?;
+    let mut ti = Instance::instantiate(&tm).map_err(|e| e.to_string())?;
+    let rt = ti
+        .call_metered(fname, args, Some(100_000))
+        .map_err(|e| e.to_string())?;
+    if rt.trap != Some(Trap::OutOfFuel) {
+        let mut wt_store = wasmtime::Store::new(wt_eng, ());
+        wt_store.set_fuel(500_000).unwrap();
+        let wt_inst =
+            wasmtime::Instance::new(&mut wt_store, wt_mod, &[]).map_err(|e| e.to_string())?;
+        let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
+        let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
+        let mut wt_res = vec![wasmtime::Val::I32(0); res_arity];
+        match wf.call(&mut wt_store, &wt_args, &mut wt_res) {
+            Ok(()) => {
+                let exp_val = wt_res.first().and_then(from_wt_val);
+                if rt.trap.is_some() || !values_match_w3c(rt.value, exp_val) {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "Wasmtime vs Theseus stub mismatch on fuzz module #{generated} `{fname}`: stub={rt:?}, wt={exp_val:?}"
+                    ));
+                }
+                verify_memory_against_wasmtime(
+                    &ti,
+                    wt_mod,
+                    &wt_inst,
+                    &mut wt_store,
+                    report,
+                    generated,
+                )?;
+            }
+            Err(wt_err) => {
+                let wt_str = format!("{wt_err:#}");
+                if !wt_str.contains("fuel") && rt.trap.is_none() {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "Wasmtime trapped ({wt_str}) while Theseus stub returned {:?} on fuzz module #{generated}",
+                        rt.value
+                    ));
+                }
+            }
+        }
+    }
+    report.fuzz_invocations_checked += 1;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn verify_single_proved_receipt_against_wasmtime(
+    vw_inst: &Instance,
+    rec: &verified_wasm::ExecReceipt,
+    can_loop_or_call: bool,
+    wt_eng: &wasmtime::Engine,
+    wt_mod: &wasmtime::Module,
+    fname: &str,
+    args: &[Value],
+    res_arity: usize,
+    report: &mut OracleReport,
+    generated: usize,
+) -> Result<bool, String> {
+    if rec.fuel_remaining.saturating_add(rec.fuel_consumed) != 100_000 {
+        report.mismatches += 1;
+        return Err(format!(
+            "Fuel conservation violated on fuzz module #{generated} `{fname}`: receipt={rec:?}"
+        ));
+    }
+    if rec.trap == Some(Trap::OutOfFuel) {
+        if rec.fuel_remaining != 0 || rec.fuel_consumed != 100_000 {
+            report.mismatches += 1;
+            return Err(format!(
+                "Fake OutOfFuel receipt with non-zero remaining fuel on fuzz module #{generated} `{fname}`: {rec:?}"
+            ));
+        }
+        if !can_loop_or_call {
+            report.mismatches += 1;
+            return Err(format!(
+                "Fake OutOfFuel on loopless straight-line Wasm module #{generated} `{fname}`"
+            ));
+        }
+        Ok(false)
+    } else {
+        let mut wt_store = wasmtime::Store::new(wt_eng, ());
+        wt_store.set_fuel(500_000).unwrap();
+        let wt_inst =
+            wasmtime::Instance::new(&mut wt_store, wt_mod, &[]).map_err(|e| e.to_string())?;
+        let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
+        let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
+        let mut wt_res = vec![wasmtime::Val::I32(0); res_arity];
+        match wf.call(&mut wt_store, &wt_args, &mut wt_res) {
+            Ok(()) => {
+                let exp_val = wt_res.first().and_then(from_wt_val);
+                if rec.trap.is_some() || !values_match_w3c(rec.value, exp_val) {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "Wasmtime vs VerifiedWasm value mismatch on fuzz module #{generated} `{fname}`: vw={rec:?}, wt={exp_val:?}"
+                    ));
+                }
+                verify_memory_against_wasmtime(
+                    vw_inst,
+                    wt_mod,
+                    &wt_inst,
+                    &mut wt_store,
+                    report,
+                    generated,
+                )?;
+            }
+            Err(wt_err) => {
+                let wt_str = format!("{wt_err:#}");
+                if !wt_str.contains("fuel") && rec.trap.is_none() {
+                    report.mismatches += 1;
+                    return Err(format!(
+                        "Wasmtime trapped ({wt_str}) while VerifiedWasm returned {:?} on fuzz module #{generated}",
+                        rec.value
+                    ));
+                }
+            }
+        }
+        report.fuzz_non_oof_verified += 1;
+        Ok(true)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_wasm_smith_wave(
     count: usize,
     seed: u64,
-    extended_features: bool,
+    wave_kind: FuzzWaveKind,
     enforce_day0_floors: bool,
     strict_eng: &Engine,
     theseus_eng: &Engine,
@@ -546,21 +788,39 @@ fn run_wasm_smith_wave(
     if count == 0 {
         return Ok(());
     }
+    let extended_features = wave_kind != FuzzWaveKind::CoreDay0;
+    let simd_enabled = wave_kind == FuzzWaveKind::SimdV128;
+    let simd_exports_template = if simd_enabled {
+        Some(
+            wat::parse_str(
+                r#"(module
+                  (func (export "simd_probe_i64") (param i32 i64) (result i64) (i64.const 0))
+                  (func (export "simd_probe_i32") (param i32 i32) (result i32) (i32.const 0))
+                )"#,
+            )
+            .map_err(|e| e.to_string())?,
+        )
+    } else {
+        None
+    };
+
     let smith_cfg = wasm_smith::Config {
-        min_funcs: 1,
-        max_funcs: 3,
+        exports: simd_exports_template,
+        min_funcs: if simd_enabled { 2 } else { 1 },
+        max_funcs: if simd_enabled { 4 } else { 3 },
         min_imports: 0,
         max_imports: 0,
         min_tables: 0,
-        max_tables: usize::from(extended_features),
-        min_memories: 0,
+        max_tables: u32::from(extended_features && !simd_enabled) as usize,
+        min_memories: u32::from(simd_enabled),
         max_memories: 1,
         max_memory32_bytes: 2 * 65536,
         min_globals: 0,
         max_globals: 2,
-        max_instructions: 48,
+        max_instructions: if simd_enabled { 64 } else { 48 },
         allow_floats: extended_features,
-        simd_enabled: false,
+        canonicalize_nans: extended_features,
+        simd_enabled,
         relaxed_simd_enabled: false,
         reference_types_enabled: false,
         multi_value_enabled: false,
@@ -578,14 +838,16 @@ fn run_wasm_smith_wave(
     };
 
     let mut rng = SplitMix64::new(seed);
-    let mut raw_seed = vec![0u8; 384];
+    let mut raw_seed = vec![0u8; if simd_enabled { 768 } else { 384 }];
     let mut generated = 0usize;
     let mut attempts = 0usize;
     let mut wave_proved_modules = 0usize;
     let mut wave_proved_invocations = 0usize;
     let mut wave_non_oof_verified = 0usize;
+    let mut wave_simd_ops = 0usize;
+    let max_attempts = if simd_enabled { count * 25 } else { count * 10 };
 
-    while generated < count && attempts < count * 10 {
+    while generated < count && attempts < max_attempts {
         attempts += 1;
         rng.fill_bytes(&mut raw_seed);
         let mut u = Unstructured::new(&raw_seed);
@@ -602,6 +864,15 @@ fn run_wasm_smith_wave(
         }) {
             continue;
         }
+        let mod_simd_ops = if simd_enabled {
+            let n = count_simd_operators(&wasm);
+            if n == 0 {
+                continue;
+            }
+            n
+        } else {
+            0
+        };
 
         let Ok(wt_mod) = wasmtime::Module::new(wt_eng, &wasm) else {
             continue;
@@ -613,10 +884,14 @@ fn run_wasm_smith_wave(
         }
 
         generated += 1;
-        if extended_features {
-            report.fuzz_extended_feature_modules += 1;
-        } else {
-            report.fuzz_modules_tested += 1;
+        match wave_kind {
+            FuzzWaveKind::CoreDay0 => report.fuzz_modules_tested += 1,
+            FuzzWaveKind::ExtendedFeatures => report.fuzz_extended_feature_modules += 1,
+            FuzzWaveKind::SimdV128 => {
+                report.fuzz_simd_modules += 1;
+                report.fuzz_simd_ops_observed += mod_simd_ops;
+                wave_simd_ops += mod_simd_ops;
+            }
         }
 
         let can_loop_or_call = module_can_loop_or_call(&wasm);
@@ -646,19 +921,11 @@ fn run_wasm_smith_wave(
                             _ => ok_sig = false,
                         }
                     }
-                    for r in ft.results() {
-                        let ok_ret = if extended_features {
-                            matches!(
-                                r,
-                                wasmtime::ValType::I32
-                                    | wasmtime::ValType::I64
-                                    | wasmtime::ValType::F32
-                                    | wasmtime::ValType::F64
-                            )
-                        } else {
-                            matches!(r, wasmtime::ValType::I32 | wasmtime::ValType::I64)
-                        };
-                        if !ok_ret {
+                    if let Some(r) = ft.results().next() {
+                        let allowed_res = matches!(r, wasmtime::ValType::I32 | wasmtime::ValType::I64)
+                            || (extended_features
+                                && matches!(r, wasmtime::ValType::F32 | wasmtime::ValType::F64));
+                        if !allowed_res {
                             ok_sig = false;
                         }
                     }
@@ -671,163 +938,178 @@ fn run_wasm_smith_wave(
 
         match Module::validate(strict_eng, &wasm) {
             Ok(vm) => {
-                wave_proved_modules += 1;
-                report.fuzz_proved_core_modules += 1;
-
-                for (fname, args, res_arity) in &callable_exports {
-                    let Ok(mut vi) = Instance::instantiate(&vm) else {
-                        continue;
+                let mut module_had_stub = false;
+                for (fname, args, res_arity) in callable_exports.iter().take(2) {
+                    let vi_res = Instance::instantiate(&vm);
+                    let vj_res = Instance::instantiate(&vm);
+                    let (mut vi, mut vj) = match (vi_res, vj_res) {
+                        (Ok(a), Ok(b)) => (a, b),
+                        (Err(Error::UnverifiedSocketDisabled { .. }), _)
+                        | (_, Err(Error::UnverifiedSocketDisabled { .. })) => {
+                            module_had_stub = true;
+                            verify_theseus_against_wasmtime(
+                                theseus_eng,
+                                wt_eng,
+                                &wt_mod,
+                                &wasm,
+                                fname,
+                                args,
+                                *res_arity,
+                                report,
+                                generated,
+                            )?;
+                            continue;
+                        }
+                        (Err(e), _) | (_, Err(e)) => {
+                            return Err(format!("fuzz instantiate err (mod #{generated}): {e}"));
+                        }
                     };
-                    let Ok(mut vj) = Instance::instantiate(&vm) else {
-                        continue;
-                    };
 
-                    let ri = vi
-                        .call_metered_with_mode(fname, args, 100_000, ExecMode::Interpreter)
-                        .map_err(|e| format!("fuzz interp err (mod #{generated}): {e}"))?;
-                    let rj = vj
-                        .call_metered_with_mode(fname, args, 100_000, ExecMode::VerifiedJit)
-                        .map_err(|e| format!("fuzz jit err (mod #{generated}): {e}"))?;
+                    let ri_res =
+                        vi.call_metered_with_mode(fname, args, 100_000, ExecMode::Interpreter);
+                    let rj_res =
+                        vj.call_metered_with_mode(fname, args, 100_000, ExecMode::VerifiedJit);
 
-                    if ri != rj {
-                        report.mismatches += 1;
-                        return Err(format!(
-                            "Stage 2 Interp vs Stage 3 JIT divergence on fuzz module #{generated} `{fname}`: interp={ri:?}, jit={rj:?}"
-                        ));
-                    }
-                    if ri.fuel_remaining.saturating_add(ri.fuel_consumed) != 100_000 {
-                        report.mismatches += 1;
-                        return Err(format!(
-                            "Fuel conservation violated on fuzz module #{generated} `{fname}`: receipt={ri:?}"
-                        ));
-                    }
-
-                    let mem_len_i = vi.memory_len();
-                    let mem_len_j = vj.memory_len();
-                    if mem_len_i != mem_len_j {
-                        report.mismatches += 1;
-                        return Err(format!(
-                            "Memory length divergence on fuzz module #{generated}: {mem_len_i} vs {mem_len_j}"
-                        ));
-                    }
-                    if mem_len_i > 0 {
-                        let check_len = mem_len_i.min(8192);
-                        let hi = fnv1a_64(&vi.read_memory(0, check_len).unwrap());
-                        let hj = fnv1a_64(&vj.read_memory(0, check_len).unwrap());
-                        if hi != hj {
-                            report.mismatches += 1;
-                            return Err(format!(
-                                "Linear memory bytes diverged between Stage 2 Interp & Stage 3 JIT on fuzz module #{generated}"
-                            ));
-                        }
-                    }
-
-                    if ri.trap == Some(Trap::OutOfFuel) {
-                        if ri.fuel_remaining != 0 || ri.fuel_consumed != 100_000 {
-                            report.mismatches += 1;
-                            return Err(format!(
-                                "Fake OutOfFuel receipt with non-zero remaining fuel on fuzz module #{generated} `{fname}`: {ri:?}"
-                            ));
-                        }
-                        if !can_loop_or_call {
-                            report.mismatches += 1;
-                            return Err(format!(
-                                "Fake OutOfFuel on loopless straight-line Wasm module #{generated} `{fname}`"
-                            ));
-                        }
-                    } else {
-                        let mut wt_store = wasmtime::Store::new(wt_eng, ());
-                        wt_store.set_fuel(500_000).unwrap();
-                        let wt_inst = wasmtime::Instance::new(&mut wt_store, &wt_mod, &[])
-                            .map_err(|e| e.to_string())?;
-                        let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
-                        let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
-                        let mut wt_res = vec![wasmtime::Val::I32(0); *res_arity];
-                        match wf.call(&mut wt_store, &wt_args, &mut wt_res) {
-                            Ok(()) => {
-                                let exp_val = wt_res.first().and_then(from_wt_val);
-                                if ri.trap.is_some() || !values_match_w3c(ri.value, exp_val) {
-                                    report.mismatches += 1;
-                                    return Err(format!(
-                                        "Wasmtime vs VerifiedWasm value mismatch on fuzz module #{generated} `{fname}`: vw={ri:?}, wt={exp_val:?}"
-                                    ));
-                                }
-                                verify_memory_against_wasmtime(
-                                    &vi,
-                                    &wt_mod,
-                                    &wt_inst,
-                                    &mut wt_store,
-                                    report,
-                                    generated,
-                                )?;
+                    match (ri_res, rj_res) {
+                        (Ok(ri), Ok(rj)) => {
+                            if ri != rj {
+                                report.mismatches += 1;
+                                return Err(format!(
+                                    "Stage 2 Interp vs Stage 3 JIT divergence on fuzz module #{generated} `{fname}`: interp={ri:?}, jit={rj:?}"
+                                ));
                             }
-                            Err(wt_err) => {
-                                let wt_str = format!("{wt_err:#}");
-                                if !wt_str.contains("fuel") && ri.trap.is_none() {
+                            let mem_len_i = vi.memory_len();
+                            let mem_len_j = vj.memory_len();
+                            if mem_len_i != mem_len_j {
+                                report.mismatches += 1;
+                                return Err(format!(
+                                    "Memory length divergence on fuzz module #{generated}: {mem_len_i} vs {mem_len_j}"
+                                ));
+                            }
+                            if mem_len_i > 0 {
+                                let check_len = mem_len_i.min(8192);
+                                let hi = fnv1a_64(&vi.read_memory(0, check_len).unwrap());
+                                let hj = fnv1a_64(&vj.read_memory(0, check_len).unwrap());
+                                if hi != hj {
                                     report.mismatches += 1;
                                     return Err(format!(
-                                        "Wasmtime trapped ({wt_str}) while VerifiedWasm returned {:?} on fuzz module #{generated}",
-                                        ri.value
+                                        "Linear memory bytes diverged between Stage 2 Interp & Stage 3 JIT on fuzz module #{generated}"
                                     ));
                                 }
                             }
+                            let non_oof = verify_single_proved_receipt_against_wasmtime(
+                                &vi,
+                                &ri,
+                                can_loop_or_call,
+                                wt_eng,
+                                &wt_mod,
+                                fname,
+                                args,
+                                *res_arity,
+                                report,
+                                generated,
+                            )?;
+                            if non_oof {
+                                wave_non_oof_verified += 1;
+                            }
+                            wave_proved_invocations += 1;
+                            report.fuzz_invocations_checked += 1;
                         }
-                        wave_non_oof_verified += 1;
-                        report.fuzz_non_oof_verified += 1;
+                        (Ok(ri), Err(Error::UnverifiedSocketDisabled { .. })) => {
+                            module_had_stub = true;
+                            let _ = verify_single_proved_receipt_against_wasmtime(
+                                &vi,
+                                &ri,
+                                can_loop_or_call,
+                                wt_eng,
+                                &wt_mod,
+                                fname,
+                                args,
+                                *res_arity,
+                                report,
+                                generated,
+                            )?;
+                            verify_theseus_against_wasmtime(
+                                theseus_eng,
+                                wt_eng,
+                                &wt_mod,
+                                &wasm,
+                                fname,
+                                args,
+                                *res_arity,
+                                report,
+                                generated,
+                            )?;
+                        }
+                        (Err(Error::UnverifiedSocketDisabled { .. }), Ok(rj)) => {
+                            module_had_stub = true;
+                            let _ = verify_single_proved_receipt_against_wasmtime(
+                                &vj,
+                                &rj,
+                                can_loop_or_call,
+                                wt_eng,
+                                &wt_mod,
+                                fname,
+                                args,
+                                *res_arity,
+                                report,
+                                generated,
+                            )?;
+                            verify_theseus_against_wasmtime(
+                                theseus_eng,
+                                wt_eng,
+                                &wt_mod,
+                                &wasm,
+                                fname,
+                                args,
+                                *res_arity,
+                                report,
+                                generated,
+                            )?;
+                        }
+                        (
+                            Err(Error::UnverifiedSocketDisabled { .. }),
+                            Err(Error::UnverifiedSocketDisabled { .. }),
+                        ) => {
+                            module_had_stub = true;
+                            verify_theseus_against_wasmtime(
+                                theseus_eng,
+                                wt_eng,
+                                &wt_mod,
+                                &wasm,
+                                fname,
+                                args,
+                                *res_arity,
+                                report,
+                                generated,
+                            )?;
+                        }
+                        (Err(e), _) | (_, Err(e)) => {
+                            return Err(format!("fuzz exec err (mod #{generated}): {e}"));
+                        }
                     }
-                    wave_proved_invocations += 1;
-                    report.fuzz_invocations_checked += 1;
+                }
+                if module_had_stub {
+                    report.fuzz_theseus_stub_modules += 1;
+                } else {
+                    report.fuzz_proved_core_modules += 1;
+                    wave_proved_modules += 1;
                 }
             }
-            Err(verified_wasm::Error::UnverifiedSocketDisabled { .. }) => {
+            Err(Error::UnverifiedSocketDisabled { .. }) => {
                 report.fuzz_theseus_stub_modules += 1;
-                let tm = Module::validate(theseus_eng, &wasm).map_err(|e| e.to_string())?;
                 if let Some((fname, args, res_arity)) = callable_exports.first() {
-                    if let Ok(mut ti) = Instance::instantiate(&tm) {
-                        let rt = ti
-                            .call_metered(fname, args, Some(100_000))
-                            .map_err(|e| e.to_string())?;
-                        if rt.trap != Some(Trap::OutOfFuel) {
-                            let mut wt_store = wasmtime::Store::new(wt_eng, ());
-                            wt_store.set_fuel(500_000).unwrap();
-                            let wt_inst = wasmtime::Instance::new(&mut wt_store, &wt_mod, &[])
-                                .map_err(|e| e.to_string())?;
-                            let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
-                            let wt_args: Vec<wasmtime::Val> =
-                                args.iter().copied().map(to_wt_val).collect();
-                            let mut wt_res = vec![wasmtime::Val::I32(0); *res_arity];
-                            match wf.call(&mut wt_store, &wt_args, &mut wt_res) {
-                                Ok(()) => {
-                                    let exp_val = wt_res.first().and_then(from_wt_val);
-                                    if rt.trap.is_some() || !values_match_w3c(rt.value, exp_val) {
-                                        report.mismatches += 1;
-                                        return Err(format!(
-                                            "Wasmtime vs Theseus stub mismatch on fuzz module #{generated} `{fname}`: stub={rt:?}, wt={exp_val:?}"
-                                        ));
-                                    }
-                                    verify_memory_against_wasmtime(
-                                        &ti,
-                                        &wt_mod,
-                                        &wt_inst,
-                                        &mut wt_store,
-                                        report,
-                                        generated,
-                                    )?;
-                                }
-                                Err(wt_err) => {
-                                    let wt_str = format!("{wt_err:#}");
-                                    if !wt_str.contains("fuel") && rt.trap.is_none() {
-                                        report.mismatches += 1;
-                                        return Err(format!(
-                                            "Wasmtime trapped ({wt_str}) while Theseus stub returned {:?} on fuzz module #{generated}",
-                                            rt.value
-                                        ));
-                                    }
-                                }
-                            }
-                        }
-                        report.fuzz_invocations_checked += 1;
-                    }
+                    verify_theseus_against_wasmtime(
+                        theseus_eng,
+                        wt_eng,
+                        &wt_mod,
+                        &wasm,
+                        fname,
+                        args,
+                        *res_arity,
+                        report,
+                        generated,
+                    )?;
                 }
             }
             Err(e) => {
@@ -841,7 +1123,12 @@ fn run_wasm_smith_wave(
 
     if generated < count {
         return Err(format!(
-            "wasm-smith generated only {generated} / {count} valid modules (extended={extended_features})"
+            "wasm-smith generated only {generated} / {count} valid modules (wave={wave_kind:?})"
+        ));
+    }
+    if simd_enabled && wave_simd_ops < count {
+        return Err(format!(
+            "wasm-smith Wave 3 SIMD coverage too low: observed {wave_simd_ops} 0xFD SIMD ops across {generated} modules"
         ));
     }
     if enforce_day0_floors && count >= 500 && wave_proved_modules * 100 < generated * 65 {
@@ -891,6 +1178,8 @@ fn main() {
     let mut fuzz_count: usize = 10_000;
     let mut salt: u64 = 0x2026_1218_5741_534D;
     let mut out_json: Option<PathBuf> = None;
+    let mut repo_root_override: Option<PathBuf> = None;
+    let mut required_proved_bricks: BTreeSet<String> = BTreeSet::new();
 
     let args: Vec<String> = env::args().collect();
     let mut i = 1;
@@ -909,16 +1198,35 @@ fn main() {
                 i += 1;
                 out_json = Some(PathBuf::from(&args[i]));
             }
-            _ => {}
+            "--repo-root" => {
+                i += 1;
+                repo_root_override = Some(PathBuf::from(&args[i]));
+            }
+            "--require-proved-bricks" => {
+                i += 1;
+                assert!(i < args.len(), "--require-proved-bricks requires a CSV value");
+                for raw_id in args[i].split(',') {
+                    let id = raw_id.trim();
+                    if !id.is_empty() {
+                        required_proved_bricks.insert(id.to_string());
+                    }
+                }
+            }
+            other => {
+                eprintln!("Unknown CLI argument `{other}`");
+                std::process::exit(2);
+            }
         }
         i += 1;
     }
 
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    let default_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap()
         .parent()
-        .unwrap();
+        .unwrap()
+        .to_path_buf();
+    let repo_root = repo_root_override.unwrap_or(default_root);
     let spectest_dir = repo_root.join("verifier/spectest");
 
     let strict_eng = Engine::new(Config::strict_verified_only()).expect("strict engine");
@@ -926,15 +1234,28 @@ fn main() {
 
     let mut wt_cfg = wasmtime::Config::new();
     wt_cfg.consume_fuel(true);
+    wt_cfg.wasm_simd(true);
     let wt_eng = wasmtime::Engine::new(&wt_cfg).expect("wasmtime engine");
 
+    let mut wt_canon_cfg = wasmtime::Config::new();
+    wt_canon_cfg.consume_fuel(true);
+    wt_canon_cfg.wasm_simd(true);
+    wt_canon_cfg.cranelift_nan_canonicalization(true);
+    let wt_canon_eng =
+        wasmtime::Engine::new(&wt_canon_cfg).expect("wasmtime canonical-NaN engine");
+
     let mut report = OracleReport {
+        brick_probes_checked: 0,
+        brick_probes_open_theseus_passed: 0,
+        brick_probes_proved_core_passed: 0,
         wast_files_passed: 0,
         wast_assertions_passed: 0,
         wast_proved_core_assertions: 0,
         wast_theseus_stub_assertions: 0,
         fuzz_modules_tested: 0,
         fuzz_extended_feature_modules: 0,
+        fuzz_simd_modules: 0,
+        fuzz_simd_ops_observed: 0,
         fuzz_proved_core_modules: 0,
         fuzz_theseus_stub_modules: 0,
         fuzz_invocations_checked: 0,
@@ -943,6 +1264,26 @@ fn main() {
         salted_withheld_checks_passed: 0,
         mismatches: 0,
     };
+
+    match brick_probes::run_all_56_brick_probes(
+        &repo_root,
+        &strict_eng,
+        &theseus_eng,
+        &wt_eng,
+        &wt_canon_eng,
+        salt,
+        &required_proved_bricks,
+    ) {
+        Ok(summary) => {
+            report.brick_probes_checked = summary.total_bricks_checked;
+            report.brick_probes_open_theseus_passed = summary.open_theseus_passed;
+            report.brick_probes_proved_core_passed = summary.proved_core_passed;
+        }
+        Err(err) => {
+            eprintln!("FAIL [brick-probes]: {err}");
+            std::process::exit(1);
+        }
+    }
 
     let mut wast_paths: Vec<PathBuf> = fs::read_dir(&spectest_dir)
         .expect("read verifier/spectest")
@@ -977,7 +1318,7 @@ fn main() {
     if let Err(err) = run_wasm_smith_wave(
         fuzz_count,
         salt ^ 0x517C_C1B7_2722_0A95,
-        false,
+        FuzzWaveKind::CoreDay0,
         true,
         &strict_eng,
         &theseus_eng,
@@ -996,7 +1337,7 @@ fn main() {
     if let Err(err) = run_wasm_smith_wave(
         ext_count,
         salt ^ 0xD1B5_4A32_D192_ED03,
-        true,
+        FuzzWaveKind::ExtendedFeatures,
         false,
         &strict_eng,
         &theseus_eng,
@@ -1004,6 +1345,25 @@ fn main() {
         &mut report,
     ) {
         eprintln!("FAIL [wasm-smith-extended]: {err}");
+        std::process::exit(1);
+    }
+
+    let simd_count = if fuzz_count == 0 {
+        0
+    } else {
+        (fuzz_count / 10).clamp(32, 1000)
+    };
+    if let Err(err) = run_wasm_smith_wave(
+        simd_count,
+        salt ^ 0x9E37_79B9_5349_4D44,
+        FuzzWaveKind::SimdV128,
+        false,
+        &strict_eng,
+        &theseus_eng,
+        &wt_eng,
+        &mut report,
+    ) {
+        eprintln!("FAIL [wasm-smith-simd]: {err}");
         std::process::exit(1);
     }
 

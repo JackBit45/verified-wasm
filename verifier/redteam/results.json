@@ -1,6 +1,6 @@
 {
-  "total_exploits": 42,
-  "caught_exploits": 42,
+  "total_exploits": 45,
+  "caught_exploits": 45,
   "escaped_exploits": 0,
   "results": [
     {
@@ -254,6 +254,24 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "not an open eligible variant"
+    },
+    {
+      "exploit": "43. `UnverifiedStubSocket(401)` -> `DecodeErr::UnsupportedOpcode` stub-deletion grinding",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "UnverifiedStubSocket(401)"
+    },
+    {
+      "exploit": "44. Claiming `s2-f32-add-sub` while its isolated W3C probe still stubs/fails in `ProvedCore`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Claimed brick `s2-f32-add-sub` failed ProvedCore"
+    },
+    {
+      "exploit": "45. Claiming `s2-f32-add-sub` via unanchored custom `specs/EvilSpec.antt` predicate",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "unanchored custom spec predicate `DisconnectedF32Add`"
     }
   ]
 }

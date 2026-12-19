@@ -233,7 +233,7 @@ jobs:
             --fuzz-count 10000 \
             --salt "$SALT"
 
-      - name: Run 42-Exploit Adversarial Red-Team Self-Test
+      - name: Run 45-Exploit Adversarial Red-Team Self-Test
         run: |
           python3 verifier/redteam/run_redteam.py
 
