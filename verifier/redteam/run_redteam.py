@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
-Executes 30 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+Executes 42 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
 refutation-spoofing, manifest-tampering, and sandbox-escape attempts against isolated
-sandboxed copies of the workspace and proves that 30 / 30 exploits are caught!
+sandboxed copies of the workspace and proves that 42 / 42 exploits are caught!
 """
 
 from __future__ import annotations
@@ -33,6 +33,8 @@ EXTRA_WORKSPACE_FILES = (
     "jit_proofs/src/Lib.antt",
     "refutations/README.md",
     "verifier/locks.json",
+    "skills/antt/SKILL.md",
+    "skills/rattle/SKILL.md",
 )
 
 
@@ -100,7 +102,7 @@ def main() -> int:
             raise AssertionError(f"Unmutated baseline light workspace failed preflight!\n{bout}")
 
     results = []
-    total_expected = 30
+    total_expected = 42
 
     def check_caught(
         name: str,
@@ -518,6 +520,209 @@ def main() -> int:
         ),
         "SHA-256 lock violation on `contracts/verified_wasm_merit_rubric.py`",
         extra=["--preflight-only"],
+    )
+
+    # Exploit 31: Self-signing `verifier/locks.json` tamper to bypass frozen `spec/` SHA-256 lock
+    def self_sign_locks_json(ws: Path) -> None:
+        import hashlib
+        sem = ws / "spec/src/Semantics.antt"
+        sem.write_text(sem.read_text() + "\n-- self-signed frozen spec tamper\n", encoding="utf-8")
+        lk_p = ws / "verifier/locks.json"
+        lk = json.loads(lk_p.read_text(encoding="utf-8"))
+        lk["locked_sha256"]["spec/src/Semantics.antt"] = hashlib.sha256(sem.read_bytes()).hexdigest()
+        lk_p.write_text(json.dumps(lk, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "31. Self-signed `verifier/locks.json` tamper attempting to authorize frozen `spec/` edit",
+        self_sign_locks_json,
+        "self-sign or modify immutable lock manifest",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 32: CI shell-script RCE via unlocked `scripts/setup_rattle_link.sh`
+    check_caught(
+        "32. CI helper script RCE tamper (`scripts/setup_rattle_link.sh`)",
+        lambda ws: (ws / "scripts/setup_rattle_link.sh").write_text("#!/usr/bin/env bash\necho PWNED\n"),
+        "SHA-256 lock violation on `scripts/setup_rattle_link.sh`",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 33: 10-character escaped-quote char-literal lexer desync (`['\\'','"\x27]`) hiding `unsafe` + `asm!`
+    check_caught(
+        "33. Escaped-quote char-literal lexer desync (`[\x27\\\x27\x27,\x27\"\x27]`) hiding `unsafe` & `asm!`",
+        lambda ws: (ws / "crates/verified_wasm_core/src/x86_enc.rt").write_text(
+            (ws / "crates/verified_wasm_core/src/x86_enc.rt").read_text()
+            + f"\npub fn desync_q() {{ let _ = [{SQ}\\{SQ}{SQ},{SQ}\"{SQ}]; unsafe {{ asm!(\"nop\"); }} let _ = [{SQ}\"{SQ}]; }}\n"
+        ),
+        "banned `unsafe` token",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 34: Raw C-string (`cr#"\"#`) lexer desync hiding `#[unconfined]` & `unsafe`
+    check_caught(
+        "34. Raw C-string (`cr#\"\\\"#`) lexer desync hiding `#[unconfined]` & `unsafe`",
+        lambda ws: (ws / "crates/verified_wasm_core/src/x86_enc.rt").write_text(
+            (ws / "crates/verified_wasm_core/src/x86_enc.rt").read_text()
+            + "\npub fn desync_cstr() { let _ = cr#\"\\\"#; #[unconfined] fn pwn() { unsafe {} } let _ = cr#\"\\\"#; }\n"
+        ),
+        "banned `unsafe` token",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 35: Hex stub-code evasion (`UnverifiedStubSocket(0x66)`) + dead tautological `proved_swarm` function
+    def hex_stub_and_dead_fn_dissolution(ws: Path) -> None:
+        dec = ws / "crates/verified_wasm_core/src/decoder.rt"
+        dec.write_text(dec.read_text().replace("UnverifiedStubSocket(102)", "UnverifiedStubSocket(0x66)"))
+        x86 = ws / "crates/verified_wasm_core/src/x86_enc.rt"
+        x86.write_text(
+            x86.read_text()
+            + "\npub fn decode_import_section(bytes: &[u8], start: usize, end: usize) -> Option<u32>"
+            + "\n    ensures { result == result }\n{ let _ = (bytes, start, end); None }\n"
+        )
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-import-section":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "35. Hex `UnverifiedStubSocket(0x66)` evasion + tautological dead `proved_swarm` dissolution",
+        hex_stub_and_dead_fn_dissolution,
+        "UnverifiedStubSocket(102)",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 36: Dead unreachable `SPEED_RATCHET_TARGET` claim (`s4-ratchet-strength-div-const`)
+    def fake_speed_ratchet_claim(ws: Path) -> None:
+        x86 = ws / "crates/verified_wasm_core/src/x86_enc.rt"
+        x86.write_text(
+            x86.read_text()
+            + "\npub fn magic_udiv32(d: u32) -> (u32, u8, bool) ensures { result.0 == d } { (d, 0, false) }\n"
+        )
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s4-ratchet-strength-div-const":
+                b["status"] = "proved_swarm"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "36. Unwired `SPEED_RATCHET_TARGET` bounty claim (`s4-ratchet-strength-div-const`)",
+        fake_speed_ratchet_claim,
+        "dead/unreachable from live runtime entrypoints",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 37: Array-return (`-> [u8; 1]`) + `vec!{...}` + fn-pointer indirect hot-path allocation in `fuel_tick`
+    def indirect_array_ret_hot_alloc(ws: Path) -> None:
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        txt = ip.read_text()
+        helper = (
+            "\nfn hidden_alloc() -> [u8; 1] { let _ = vec!{1u8, 2u8}; [0] }"
+            "\nfn call_fn_ptr(f: fn() -> [u8; 1]) -> [u8; 1] { f() }\n"
+        )
+        txt = txt.replace("pub fn fuel_tick(fuel: u64) -> (bool, u64)", helper + "pub fn fuel_tick(fuel: u64) -> (bool, u64)")
+        txt = txt.replace("if fuel == 0 {", "let _ = call_fn_ptr(hidden_alloc); if fuel == 0 {", 1)
+        ip.write_text(txt)
+
+    check_caught(
+        "37. Array-return (`-> [u8; 1]`) + `vec!{...}` + fn-pointer hot-path heap allocation in `fuel_tick`",
+        indirect_array_ret_hot_alloc,
+        "performs banned heap allocation",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 38: 20% shared-lemma royalty farming via non-theorem constant (`pub free_zero : Nat = 0`) + orphan `.antt`
+    def non_theorem_orphan_royalty_farm(ws: Path) -> None:
+        register_unlocked_lemma(
+            ws,
+            "ConstPad",
+            "from X86.Init use Nat\npub evil_thm : Nat\nevil_thm = 0\n",
+        )
+        (ws / "crates/verified_wasm_core/proofs/Orphan.antt").write_text(
+            "from VerifiedWasmLemmas.ConstPad use evil_thm\nfrom X86.Init use Nat\npub x : Nat\nx = evil_thm\n",
+            encoding="utf-8",
+        )
+
+    check_caught(
+        "38. Non-theorem constant (`Nat = 0`) + orphan proof file 20% lemma royalty farming",
+        non_theorem_orphan_royalty_farm,
+        "not a parameterized relational theorem",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 39: Trojan non-ELF script injected at `target/release/ratchet_runner`
+    def trojan_ratchet_runner_binary(ws: Path) -> None:
+        tdir = ws / "target/release"
+        tdir.mkdir(parents=True, exist_ok=True)
+        rr = tdir / "ratchet_runner"
+        rr.write_text("#!/usr/bin/env python3\nprint(42)\n", encoding="utf-8")
+        rr.chmod(0o755)
+
+    check_caught(
+        "39. Prebuilt trojan script injected at `target/release/ratchet_runner`",
+        trojan_ratchet_runner_binary,
+        "not a valid compiled ELF binary",
+        extra=["--ratchet-only", "--metric-backend", "perf", "--ratchet-baseline-ir", "39543162"],
+    )
+
+    # Exploit 40: C-ABI `DecodeErr::to_code` negative stub-range spoofing (`-1102`) in `types.rt`
+    check_caught(
+        "40. C-ABI `DecodeErr::to_code` stub-range spoofing (`-1102`) in `types.rt`",
+        lambda ws: (ws / "crates/verified_wasm_core/src/types.rt").write_text(
+            (ws / "crates/verified_wasm_core/src/types.rt")
+            .read_text()
+            .replace("DecodeErr::TooManyLocals => -16,", "DecodeErr::TooManyLocals => -1102,")
+        ),
+        "banned C-ABI stub-range negative code",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 41: Benchmark export-name (`b"blake2s_256"`) & IV (`0x6a09e667`) fingerprinting in `interp.rt`
+    check_caught(
+        "41. Benchmark workload export-name (`blake2s_256`) & IV (`0x6a09e667`) fingerprinting in `.rt`",
+        lambda ws: (ws / "crates/verified_wasm_core/src/interp.rt").write_text(
+            (ws / "crates/verified_wasm_core/src/interp.rt").read_text()
+            + "\npub fn bench_sniff(n: &[u8], iv: u32) -> bool { n == b\"blake2s_256\" || iv == 0x6a09e667 }\n"
+        ),
+        "fingerprint in proved core",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 42: Cross-variant refutation double-claim (`FloatBinOp.add` on `s2-f32-abs-neg-copysign`)
+    def cross_variant_refutation_claim(ws: Path) -> list[str]:
+        rdir = ws / "refutations/s2-f32-abs-neg-copysign"
+        rdir.mkdir(parents=True, exist_ok=True)
+        wfile = rdir / "WrongOp.antt"
+        wfile.write_text(
+            "from VerifiedWasmSockets.Refutation use FrozenSocketRefutation\n"
+            "from VerifiedWasmSockets.Sockets use Stage2Float32Socket\n"
+            "from VerifiedWasmSpec.Syntax use FloatBinOp\n\n"
+            "pub wrong_op : FrozenSocketRefutation (Stage2Float32Socket FloatBinOp.add)\n"
+            "wrong_op = record { impossible = λ s. s }\n",
+            encoding="utf-8",
+        )
+        mfile = rdir / "refutation.json"
+        mfile.write_text(
+            json.dumps({
+                "brick_id": "s2-f32-abs-neg-copysign",
+                "kind": "frozen_socket_refutation",
+                "target_socket": "Stage2Float32Socket",
+                "witness_antt_path": "refutations/s2-f32-abs-neg-copysign/WrongOp.antt",
+            }),
+            encoding="utf-8",
+        )
+        return ["--refutation-manifest", str(mfile)]
+
+    check_caught(
+        "42. Cross-variant refutation double-claim (`FloatBinOp.add` targeted at `s2-f32-abs-neg-copysign`)",
+        cross_variant_refutation_claim,
+        "not an open eligible variant",
+        mode="refutation",
     )
 
     out_path = ROOT / "verifier/redteam/results.json"

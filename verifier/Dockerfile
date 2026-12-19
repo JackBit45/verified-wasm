@@ -29,7 +29,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Rust `stable` toolchain (matching workspace Cargo.lock) + clippy + musl target under world-readable /usr/local/{rustup,cargo}
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+RUN curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
       --no-modify-path \
       --default-toolchain stable \
       --profile minimal \
@@ -37,7 +37,11 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
       --target x86_64-unknown-linux-musl \
     && chmod -R a+rX /usr/local/rustup /usr/local/cargo
 
+# Bake immutable trusted verifier & lock manifest outside untrusted /workspace submission mount
+COPY verifier/verify_submission.py verifier/locks.json /opt/verified-wasm-verifier/
+RUN chmod -R a-w,a+rX /opt/verified-wasm-verifier
+
 # Stage prebuilt Rattle + AnTT + x86-model SDK under /opt/rattle (read-only)
 WORKDIR /workspace
-ENTRYPOINT ["python3", "/workspace/verifier/verify_submission.py"]
+ENTRYPOINT ["python3", "/opt/verified-wasm-verifier/verify_submission.py", "--locks-file", "/opt/verified-wasm-verifier/locks.json", "--repo-root", "/workspace"]
 CMD ["--mode", "full", "--metric-backend", "cachegrind", "--fuzz-count", "10000"]

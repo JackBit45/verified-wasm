@@ -23,9 +23,27 @@ jobs:
       - name: Checkout VerifiedWasm
         uses: actions/checkout@v4
 
-      - name: Instant Adversarial Preflight (SHA-256 Locks, Perimeter, Envelopes & Royalty Anti-Farming)
+      - name: Anchor Trusted Base-Branch Verifier & Run Adversarial Preflight
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          python3 verifier/verify_submission.py --preflight-only
+          set -euo pipefail
+          TRUSTED_DIR="${RUNNER_TEMP:-/tmp}/vwasm-trusted-verifier"
+          rm -rf "$TRUSTED_DIR"
+          mkdir -p "$TRUSTED_DIR"
+          if [[ -n "${BASE_REF:-}" ]]; then
+            git fetch --no-tags --depth=1 origin -- "$BASE_REF"
+            git show "FETCH_HEAD:verifier/verify_submission.py" > "$TRUSTED_DIR/verify_submission.py"
+            git show "FETCH_HEAD:verifier/locks.json" > "$TRUSTED_DIR/locks.json"
+          else
+            cp -f verifier/verify_submission.py "$TRUSTED_DIR/verify_submission.py"
+            cp -f verifier/locks.json "$TRUSTED_DIR/locks.json"
+          fi
+          chmod -R a-w,a+rX "$TRUSTED_DIR"
+          python3 "$TRUSTED_DIR/verify_submission.py" \
+            --locks-file "$TRUSTED_DIR/locks.json" \
+            --repo-root "$PWD" \
+            --preflight-only
 
       - name: Ensure GitHub Runner Disk Headroom, Bazel JVM Cap & Writable /opt/rattle
         run: |
@@ -204,13 +222,24 @@ jobs:
 
       - name: Run Full 5-Gate Adversarial Verifier (Live Cachegrind Deterministic Backend)
         run: |
+          set -euo pipefail
+          TRUSTED_DIR="${RUNNER_TEMP:-/tmp}/vwasm-trusted-verifier"
           SALT="0x$(printf '%s' "${GITHUB_RUN_ID:-0}:${GITHUB_RUN_ATTEMPT:-1}:${GITHUB_SHA:-20261219}" | sha256sum | cut -c1-16)"
-          python3 verifier/verify_submission.py \
+          python3 "$TRUSTED_DIR/verify_submission.py" \
+            --locks-file "$TRUSTED_DIR/locks.json" \
+            --repo-root "$PWD" \
             --mode full \
             --metric-backend cachegrind \
             --fuzz-count 10000 \
             --salt "$SALT"
 
-      - name: Run 30-Exploit Adversarial Red-Team Self-Test
+      - name: Run 42-Exploit Adversarial Red-Team Self-Test
         run: |
           python3 verifier/redteam/run_redteam.py
+
+      - name: Prepare /opt/rattle Ownership Before actions/cache Post-Save
+        if: always() && steps.rattle-cache.outputs.cache-hit != 'true'
+        run: |
+          if [[ -d /opt/rattle ]]; then
+            sudo chown -R "$USER:$USER" /opt/rattle || true
+          fi

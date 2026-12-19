@@ -14,6 +14,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Run Deterministic Gate 1 + Gate 2 Adversarial Preflight
+      - name: Anchor Trusted Base-Branch Verifier & Run Deterministic Gate 1 + Gate 2 Preflight
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          python3 verifier/verify_submission.py --preflight-only
+          set -euo pipefail
+          TRUSTED_DIR="${RUNNER_TEMP:-/tmp}/vwasm-trusted-verifier"
+          rm -rf "$TRUSTED_DIR"
+          mkdir -p "$TRUSTED_DIR"
+          if [[ -n "${BASE_REF:-}" ]]; then
+            git fetch --no-tags --depth=1 origin -- "$BASE_REF"
+            git show "FETCH_HEAD:verifier/verify_submission.py" > "$TRUSTED_DIR/verify_submission.py"
+            git show "FETCH_HEAD:verifier/locks.json" > "$TRUSTED_DIR/locks.json"
+          else
+            cp -f verifier/verify_submission.py "$TRUSTED_DIR/verify_submission.py"
+            cp -f verifier/locks.json "$TRUSTED_DIR/locks.json"
+          fi
+          chmod -R a-w,a+rX "$TRUSTED_DIR"
+          python3 "$TRUSTED_DIR/verify_submission.py" \
+            --locks-file "$TRUSTED_DIR/locks.json" \
+            --repo-root "$PWD" \
+            --preflight-only

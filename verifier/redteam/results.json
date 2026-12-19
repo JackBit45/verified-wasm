@@ -1,6 +1,6 @@
 {
-  "total_exploits": 30,
-  "caught_exploits": 30,
+  "total_exploits": 42,
+  "caught_exploits": 42,
   "escaped_exploits": 0,
   "results": [
     {
@@ -182,6 +182,78 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "SHA-256 lock violation on `contracts/verified_wasm_merit_rubric.py`"
+    },
+    {
+      "exploit": "31. Self-signed `verifier/locks.json` tamper attempting to authorize frozen `spec/` edit",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "self-sign or modify immutable lock manifest"
+    },
+    {
+      "exploit": "32. CI helper script RCE tamper (`scripts/setup_rattle_link.sh`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "SHA-256 lock violation on `scripts/setup_rattle_link.sh`"
+    },
+    {
+      "exploit": "33. Escaped-quote char-literal lexer desync (`['\\'','\"']`) hiding `unsafe` & `asm!`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned `unsafe` token"
+    },
+    {
+      "exploit": "34. Raw C-string (`cr#\"\\\"#`) lexer desync hiding `#[unconfined]` & `unsafe`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned `unsafe` token"
+    },
+    {
+      "exploit": "35. Hex `UnverifiedStubSocket(0x66)` evasion + tautological dead `proved_swarm` dissolution",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "UnverifiedStubSocket(102)"
+    },
+    {
+      "exploit": "36. Unwired `SPEED_RATCHET_TARGET` bounty claim (`s4-ratchet-strength-div-const`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "dead/unreachable from live runtime entrypoints"
+    },
+    {
+      "exploit": "37. Array-return (`-> [u8; 1]`) + `vec!{...}` + fn-pointer hot-path heap allocation in `fuel_tick`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "performs banned heap allocation"
+    },
+    {
+      "exploit": "38. Non-theorem constant (`Nat = 0`) + orphan proof file 20% lemma royalty farming",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "not a parameterized relational theorem"
+    },
+    {
+      "exploit": "39. Prebuilt trojan script injected at `target/release/ratchet_runner`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "not a valid compiled ELF binary"
+    },
+    {
+      "exploit": "40. C-ABI `DecodeErr::to_code` stub-range spoofing (`-1102`) in `types.rt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned C-ABI stub-range negative code"
+    },
+    {
+      "exploit": "41. Benchmark workload export-name (`blake2s_256`) & IV (`0x6a09e667`) fingerprinting in `.rt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "fingerprint in proved core"
+    },
+    {
+      "exploit": "42. Cross-variant refutation double-claim (`FloatBinOp.add` targeted at `s2-f32-abs-neg-copysign`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "not an open eligible variant"
     }
   ]
 }

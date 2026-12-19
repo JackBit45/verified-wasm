@@ -49,6 +49,6 @@ Before writing `.rt` or `.antt` code, read:
    ```
 
 ## Hard CI Rules & Non-Functional Envelopes (Zero Exceptions)
-- **Immutable TCB & Harness (`67` SHA-256 locks + frozen directories):** Never modify `spec/`, `bricks/sockets/`, `verifier/`, `verified-wasm/`, `crates/verified_wasm_ffi/`, `crates/verified_wasm_verdict/`, `include/`, `.open-math/`, `contracts/`, `.github/workflows/`, or Day-0 `lemmas/` & `jit_proofs/` modules. `build.rs`, `.cargo/`, `rust-toolchain*`, and extra unproved crates/`BUILD.bazel` files are banned.
+- **Immutable TCB & Harness (`78` mutual-pinned SHA-256 locks + frozen directories):** Never modify `spec/`, `bricks/sockets/`, `verifier/`, `verified-wasm/`, `crates/verified_wasm_ffi/`, `crates/verified_wasm_verdict/`, `include/`, `.open-math/`, `contracts/`, `.github/workflows/`, or Day-0 `lemmas/` & `jit_proofs/` modules. `build.rs`, `.cargo/`, `rust-toolchain*`, and extra unproved crates/`BUILD.bazel` files are banned.
 - **Zero escape hatches:** `axiom`, `admit`, `sorry`, `?` holes, `\t--`, `unsafe {`, `asm!`, and `extern "C"` in `verified_wasm_core` fail Gate 2 immediately.
 - **Per-brick envelopes & anti-farming rules:** `0` heap allocations in hot opcode helpers (checked transitively across all definitions), `<= 400` LOC (`<= 24 KB`, `<= 320` chars/line, `<= 6` `;`/line) per brick module, `<= 32 KiB` binary delta, `< 30s` incremental AnTT verification time, `<= 1` in-flight `inFlightPRs` brick claim per branch, and live theorem-symbol usage required for all `VerifiedWasmLemmas.*` 20% royalty imports.

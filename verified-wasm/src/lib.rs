@@ -337,6 +337,12 @@ impl Instance {
         }
     }
 
+    fn resolve_stub_memory(stub: &UnverifiedStubState) -> Option<wasmi::Memory> {
+        stub.instance
+            .get_memory(&stub.store, "memory")
+            .or_else(|| stub.instance.exports(&stub.store).find_map(|e| e.into_memory()))
+    }
+
     pub fn memory_len(&self) -> usize {
         match &self.inner {
             InstanceInner::ProvedCore { handle } => {
@@ -346,9 +352,7 @@ impl Instance {
                     0
                 }
             }
-            InstanceInner::UnverifiedStub(stub) => stub
-                .instance
-                .get_memory(&stub.store, "memory")
+            InstanceInner::UnverifiedStub(stub) => Self::resolve_stub_memory(stub)
                 .map(|m| m.data_size(&stub.store))
                 .unwrap_or(0),
         }
@@ -368,9 +372,7 @@ impl Instance {
                 Ok(out)
             }
             InstanceInner::UnverifiedStub(stub) => {
-                let mem = stub
-                    .instance
-                    .get_memory(&stub.store, "memory")
+                let mem = Self::resolve_stub_memory(stub)
                     .ok_or(Error::MemoryAccessOutOfBounds { offset, len })?;
                 let mut out = vec![0u8; len];
                 mem.read(&stub.store, offset as usize, &mut out)
@@ -396,13 +398,10 @@ impl Instance {
                 Ok(())
             }
             InstanceInner::UnverifiedStub(stub) => {
-                let mem = stub
-                    .instance
-                    .get_memory(&stub.store, "memory")
-                    .ok_or(Error::MemoryAccessOutOfBounds {
-                        offset,
-                        len: bytes.len(),
-                    })?;
+                let mem = Self::resolve_stub_memory(stub).ok_or(Error::MemoryAccessOutOfBounds {
+                    offset,
+                    len: bytes.len(),
+                })?;
                 mem.write(&mut stub.store, offset as usize, bytes)
                     .map_err(|_| Error::MemoryAccessOutOfBounds {
                         offset,

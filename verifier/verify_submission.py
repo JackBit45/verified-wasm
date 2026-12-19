@@ -5,32 +5,21 @@ Designed to run identically on standard GitHub Actions `ubuntu-24.04` CI runners
 hermetic Docker containers (`--network=none --read-only --cap-drop=ALL`), and bare-metal Linux x86-64.
 
 Enforces 5 mandatory gates + Spec-Bug Refutation Mode + Instant PR Preflight:
-  1. SHA-256 Cryptographic Locks & Frozen Directory Perimeters across `spec/`, `bricks/sockets/`,
-     `verifier/`, `verified-wasm/`, `crates/verified_wasm_ffi/`, `crates/verified_wasm_verdict/`,
-     `.open-math/`, `.github/workflows/`, `contracts/`, Day-0 `lemmas/` & `jit_proofs/`, and `x86-model`.
-  2. Lexer-Sound Static Anti-Gaming, Manifest/Royalty Anti-Farming & Non-Functional Envelope Gate:
-     - Bans symlinks, `build.rs`, `.cargo/config*`, `rust-toolchain*`, and extra unproved crates/`BUILD.bazel`
-     - Lexer-sound Rust/Rattle & AnTT comment/string/char/raw-string stripping (immune to char-quote & raw-string desync)
-     - Bans `axiom`, `sorry`, `admit`, proof holes `?`, `#[trusted]`, `#[unproved]`, `#[unconfined]`, `macro_rules!`, `out_of_memory`
-     - Bans `\t--` / `\u00a0--` whitespace-comment smuggling, Unicode BiDi/control chars, non-ASCII homoglyphs, & TCB module shadowing
-     - Bans `unsafe`, `asm`, `global_asm`, `extern`, host I/O, and hex/decimal benchmark answer literals in proved core
-     - Enforces Non-Functional CI Envelopes (`max_hot_path_allocs == 0` transitively across multi-body call graphs,
-       `max_brick_loc <= 400`, anti-minification line-length/semicolon/byte caps, `<= 32 KiB` binary delta, `< 30s` AnTT check)
-     - Enforces `bricks/manifest.json` immutable economics, anti-squatting `inFlightPRs` Claim Radar, & genuine socket dissolution
-     - Enforces `lemmas/manifest.json` Day-0 authorship lock, anti-tautology export check, & live symbol-verified 20% (`2,000 bps`) royalties.
-  3. Hermetic Rattle + Dual-Kernel AnTT (`antt-core --kernel both`) Proof Gate:
-     - Checks `spec`, `sockets`, `jit_proofs`, `lemmas` in `antt-core --kernel both` (`0` axioms, `0` holes)
-     - Kernel-pins `--mode refutation` `FrozenSocketRefutation` witnesses directly against frozen `VerifiedWasmSockets.Sockets` types
-     - Builds Rattle targets under Bazel (`proved = True`) and verifies `.oantt` theorem caches in `antt-core --kernel both`.
-  4. Differential Conformance & Fuzzing Gate (W3C `.wast` `spectest` + `wasm-smith` + salted withheld corpus vs `wasmtime`
-     with monotonic `ProvedCore` coverage & anti-`OutOfFuel`-saturation enforcement).
-  5. Live Deterministic Speed Ratchet Gate (`>= 2%` / `200 bps` retired-instruction improvement via live
-     `valgrind --tool=cachegrind --smc-check=all-non-file` `Ir` or live `perf_event_open` `instructions:u` over salted payloads).
+  1. Mutual-Pinned SHA-256 Cryptographic Locks & Frozen Directory Perimeters across `spec/`,
+     `bricks/sockets/`, `verifier/`, `verified-wasm/`, `crates/verified_wasm_ffi/`,
+     `crates/verified_wasm_verdict/`, `scripts/`, `corpus/`, `.open-math/`, `.github/workflows/`,
+     `contracts/`, `site/CNAME`, Day-0 `lemmas/` & `jit_proofs/`, and `x86-model`.
+     Anchors `locks.json` to the trusted verifier directory + `PINNED_LOCKS_CORE_SHA256` (defeating PR self-signing).
+  2. Escape-Aware Lexer-Sound Static Anti-Gaming, Manifest/Royalty Anti-Farming & Non-Functional Envelope Gate.
+  3. Hermetic Rattle + Dual-Kernel AnTT (`antt-core --kernel both`) Proof Gate.
+  4. Conformance & Differential Fuzzing Gate (`cargo test` + W3C `.wast` + `wasm-smith` core & extended waves vs `wasmtime`).
+  5. Live Deterministic Speed Ratchet Gate (`>= 2%` / `200 bps` compounded `Cachegrind Ir` or `perf instructions:u`).
 """
 
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -44,6 +33,11 @@ from pathlib import Path
 from typing import Any
 
 SQ = "\x27"
+
+# Mutual cryptographic root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
+PINNED_LOCKS_CORE_SHA256 = "4ec551cb362e700fe0baece784168ae1597e37e0e6cbdb8382e2179641e221d9"
+
+DEFAULT_DAY0_CACHEGRIND_BASELINE_IR = 39_518_981
 
 BIDI_AND_INVISIBLE_CHARS = {
     "\u0000", "\u202a", "\u202b", "\u202c", "\u202d", "\u202e",
@@ -81,33 +75,37 @@ BANNED_SHADOW_PATTERNS = [
     ),
 ]
 
+BANNED_RT_ALL_ATTR_RE = re.compile(
+    r"\b(?:trusted|unproved|admit|assume|path|link_section|export_name|naked)\b"
+)
+BANNED_CORE_RT_ATTR_RE = re.compile(r"\b(?:unconfined|no_mangle|link)\b")
+
 BANNED_RT_ALL_PATTERNS = [
     (re.compile(r"\b(?:asm|global_asm|naked_asm)\b"), "banned inline or `asm fn` assembly in `.rt` file"),
-    (
-        re.compile(
-            r"#\s*!?\s*\[[^\]]*\b(?:trusted|unproved|admit|assume|path|link_section|export_name)\b"
-        ),
-        "banned proof-bypass or symbol-redirect attribute in `.rt` file",
-    ),
     (re.compile(r"\binclude(?:_bytes|_str)?\s*!"), "banned `include!` file-injection macro in `.rt` file"),
     (re.compile(r"\bout_of_memory\b"), "banned `out_of_memory` vacuous-abort proof bypass in `.rt` file"),
 ]
 
 BANNED_CORE_RT_PATTERNS = [
     (re.compile(r"\bunsafe\b"), "banned `unsafe` token in proved core `.rt` file"),
-    (
-        re.compile(r"#\s*!?\s*\[[^\]]*\b(?:unconfined|no_mangle|link)\b"),
-        "banned `#[unconfined]` / FFI symbol attribute in proved core `.rt` file",
-    ),
     (re.compile(r"\bmacro_rules\s*!"), "banned `macro_rules!` comment/clause desync risk in proved core"),
     (re.compile(r"\bextern\b"), "banned foreign `extern` import/axiom in proved core"),
     (re.compile(r"\bstd::(?:fs|net|env|process|time|thread)\b"), "banned nondeterministic host I/O in proved core"),
     (
         re.compile(
             r"(?i)\b(?:0x11e6_?0398|300_?286_?872|0x12c9_?31cd|315_?178_?285|"
-            r"69217a30|508c5e8c|9227465|2432902008176640000)\b"
+            r"69217a30|508c5e8c|9227465|2432902008176640000|"
+            r"65_?521|0x0*fff1|0x6a09_?e667|1_?779_?033_?703|0xbb67_?ae85|"
+            r"0x0*101_?0020|16_?842_?784)\b"
         ),
-        "banned hardcoded benchmark/RFC test-vector answer literal in proved core",
+        "banned hardcoded benchmark answer literal or Adler-32/Blake2s magic constant in proved core",
+    ),
+]
+
+BANNED_CORE_RT_COMMENTLESS_PATTERNS = [
+    (
+        re.compile(r"(?i)\b(?:adler32|blake2s_256|blake2s|fib_iter|fib_rec|fact_iter|fact_rec)\b"),
+        "banned benchmark workload export-name or identifier fingerprint in proved core `.rt` file",
     ),
 ]
 
@@ -118,18 +116,49 @@ HOT_FUNCTIONS = (
     "eval_i64_rel",
     "canon_f32_bits",
     "canon_f64_bits",
+    "low32",
     "ctz_u32",
     "ctz_u64",
     "mem_load",
     "mem_store",
+    "pop_u64",
     "fuel_tick",
     "sfi_effective_addr",
+    "read_u8",
+    "read_slice",
+    "read_u32_le",
+    "read_u64_le",
+    "uleb32_5th_byte_ok",
+    "decode_u32_leb128",
+    "decode_s32_leb128",
+    "decode_u64_leb128",
+    "decode_s64_leb128",
+    "modrm_checked",
+    "modrm_rr",
+    "modrm_disp32",
 )
+
+LIVE_RUNTIME_ENTRYPOINTS = (
+    "decode_and_validate_module",
+    "instantiate_verified_module",
+    "resolve_exported_func",
+    "exec_func_metered",
+    "compile_module_x86_64",
+    "canon_f32_bits",
+    "canon_f64_bits",
+    "sfi_effective_addr",
+    "fuel_tick",
+    "uleb32_5th_byte_ok",
+    "modrm_checked",
+)
+
 ALLOC_RE = re.compile(
-    r"(?:\b(?:Vec|Box|String|Rc|Arc|BTreeMap|HashMap)\s*::|"
-    r"\b(?:vec|format)!\s*[\[\(]|"
-    r"\.(?:to_vec|to_owned|to_string|resize|reserve|extend_from_slice)\s*\(|"
-    r"\b(?:std::)?alloc::)"
+    r"(?:\b(?:Vec|VecDeque|Box|String|Rc|Arc|BTreeMap|BTreeSet|HashMap|HashSet|BinaryHeap|LinkedList|CString|OsString|PathBuf)\s*::|"
+    r"\bCow\s*::\s*Owned\b|"
+    r"\b(?:vec|format)!\s*[\[\(\{]|"
+    r"\.(?:to_vec|to_owned|to_string|resize|resize_with|reserve|reserve_exact|try_reserve|try_reserve_exact|"
+    r"extend_from_slice|extend|push|push_str|insert|append|collect|into_boxed_slice|into_boxed_str|repeat)\s*(?:::<[^>]*>)?\s*\(|"
+    r"\b(?:std::|core::)?alloc::)"
 )
 
 REQUIRED_LOCK_FILES = [
@@ -140,6 +169,7 @@ REQUIRED_LOCK_FILES = [
     ".bazelversion",
     "Cargo.toml",
     "Cargo.lock",
+    "site/CNAME",
     "spec/BUILD.bazel",
     "spec/antt-project.json",
     "spec/src/Lib.antt",
@@ -183,6 +213,13 @@ REQUIRED_LOCK_FILES = [
     "verified-wasm/src/bin/bench_compare.rs",
     "verified-wasm/src/bin/gen_corpus.rs",
     "verified-wasm/tests/conformance_and_traps.rs",
+    "corpus/adler32.wasm",
+    "corpus/blake2s.wasm",
+    "corpus/fib_fact.wasm",
+    "corpus/adversarial/highbit_leb128_5th_byte.wasm",
+    "corpus/adversarial/overlong_leb128_6byte.wasm",
+    "corpus/adversarial/stack_underflow.wasm",
+    "corpus/adversarial/traps.wasm",
     "verifier/verify_submission.py",
     "verifier/Dockerfile",
     "verifier/diff_oracle/Cargo.toml",
@@ -197,6 +234,9 @@ REQUIRED_LOCK_FILES = [
     ".open-math/open-deployment.json",
     "contracts/verified_wasm_merit_rubric.py",
     "scripts/generate_brick_dag.py",
+    "scripts/build_site.py",
+    "scripts/package_rattle_sdk.sh",
+    "scripts/setup_rattle_link.sh",
     ".github/workflows/ci.yml",
     ".github/workflows/preflight.yml",
 ]
@@ -209,24 +249,35 @@ FROZEN_EXACT_DIRS: dict[str, set[str]] = {
     "crates/verified_wasm_ffi": set(),
     "crates/verified_wasm_verdict": set(),
     "verified-wasm": set(),
+    "verifier": {
+        "verifier/locks.json",
+        "verifier/last_full_verify.json",
+        "verifier/redteam/results.json",
+    },
     "verifier/spectest": set(),
     "verifier/diff_oracle": set(),
     ".open-math": {".open-math/wallet-intake.json"},
     ".github/workflows": set(),
     "contracts": set(),
     "include": set(),
+    "scripts": set(),
+    "corpus": set(),
+    "skills": {"skills/antt/SKILL.md", "skills/rattle/SKILL.md"},
 }
 
-DEDICATED_STUB_CODE_BY_BRICK: dict[str, int] = {
-    "s1-import-section": 102,
-    "s1-table-section": 104,
-    "s1-start-section": 108,
-    "s1-element-section": 109,
-    "s1-datacount-section": 112,
-    "s1-typecheck-br-table-indirect": 135,
-    "s2-ctrl-br-table": 136,
-    "s2-tables-call-indirect": 236,
-    "s4-simd-v128-const-mem": 401,
+ALLOWED_DAY0_STUB_CODES = {102, 104, 108, 109, 111, 112, 135, 136, 220, 224, 225, 236, 401}
+DAY0_TOTAL_STUB_CALL_SITES = 21
+
+DEDICATED_STUB_CODE_BY_BRICK: dict[str, tuple[int, int]] = {
+    "s1-import-section": (102, 1),
+    "s1-table-section": (104, 3),
+    "s1-start-section": (108, 1),
+    "s1-element-section": (109, 1),
+    "s1-datacount-section": (112, 1),
+    "s1-typecheck-br-table-indirect": (135, 3),
+    "s2-ctrl-br-table": (136, 1),
+    "s2-tables-call-indirect": (236, 1),
+    "s4-simd-v128-const-mem": (401, 2),
 }
 
 SOCKET_ENUM_PARAM: dict[str, tuple[str, set[str]] | None] = {
@@ -248,9 +299,39 @@ SOCKET_ENUM_PARAM: dict[str, tuple[str, set[str]] | None] = {
     ),
 }
 
+BANNED_TRACKED_BINARY_SUFFIXES = (
+    ".so", ".a", ".o", ".rlib", ".rmeta", ".oantt", ".dylib", ".dll", ".exe", ".pyc",
+)
+
+BANNED_EXTRA_BUILD_FILENAMES = {
+    "BUILD",
+    "BUILD.bazel",
+    "WORKSPACE",
+    "WORKSPACE.bazel",
+    "MODULE.bazel",
+    "MODULE.bazel.lock",
+    ".bazelrc",
+    ".bazelversion",
+    "Cargo.toml",
+    "Cargo.lock",
+    "antt-project.json",
+    "build.rs",
+    "rust-toolchain",
+    "rust-toolchain.toml",
+}
+
 
 def sha256_file(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def canonical_locks_core_sha256(lock_doc: dict[str, Any]) -> str:
+    cloned = copy.deepcopy(lock_doc)
+    locked_map = cloned.get("locked_sha256")
+    if isinstance(locked_map, dict) and "verifier/verify_submission.py" in locked_map:
+        locked_map["verifier/verify_submission.py"] = ""
+    payload = json.dumps(cloned, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
 
 
 def tool_env() -> dict[str, str]:
@@ -407,8 +488,35 @@ def _is_ignored_cache_artifact(rel: str) -> bool:
     return False
 
 
+def _scan_char_literal_end(text: str, quote_pos: int) -> int:
+    """
+    Escape-aware single-line character literal scanner (`\x27c\x27`, `\x27\\\x27\x27`, `\x27\\\\\x27`, `\x27\\u{...}\x27`).
+    Returns index immediately after closing `\x27`, or `-1` if `quote_pos` is a lifetime/tick (`\x27a`, `\x27static`).
+    """
+    n = len(text)
+    k = quote_pos + 1
+    if k >= n or text[k] in (SQ, "\n", "\r"):
+        return -1
+    if text[k] == "\\":
+        k += 1
+        if k >= n or text[k] in ("\n", "\r"):
+            return -1
+        k += 1  # consume escaped char (including `\x27` or `\\`) so `\x27\\\x27\x27` never terminates early!
+        limit = min(n, quote_pos + 16)
+        while k < limit and text[k] not in ("\n", "\r"):
+            if text[k] == SQ:
+                return k + 1
+            if text[k] == "\\":
+                return -1
+            k += 1
+        return -1
+    if k + 1 < n and text[k + 1] == SQ:
+        return k + 2
+    return -1
+
+
 def strip_antt_comments(text: str) -> str:
-    """Lexer-sound AnTT comment & string/char stripper (handles nested `{- -}`, `--`, strings, and char quotes)."""
+    """Escape-aware lexer-sound AnTT comment & string/char stripper."""
     out: list[str] = []
     i = 0
     n = len(text)
@@ -444,16 +552,10 @@ def strip_antt_comments(text: str) -> str:
             i += 1
             continue
         if ch == SQ and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] in ("_", SQ))):
-            if i + 2 < n and nxt == "\\":
-                end_q = text.find(SQ, i + 2)
-                nl = text.find("\n", i + 2)
-                if 0 <= end_q <= i + 14 and (nl < 0 or end_q < nl):
-                    out.append(SQ + SQ)
-                    i = end_q + 1
-                    continue
-            elif i + 2 < n and nxt not in (SQ, "\n") and text[i + 2] == SQ:
+            char_end = _scan_char_literal_end(text, i)
+            if char_end > 0:
                 out.append(SQ + SQ)
-                i += 3
+                i = char_end
                 continue
         if ch == "\"":
             in_str = True
@@ -473,10 +575,13 @@ def strip_antt_comments(text: str) -> str:
     return "".join(out)
 
 
-def strip_rt_comments_and_strings(text: str) -> str:
+def _lex_rt_source(text: str, keep_strings: bool) -> str:
     """
-    Lexer-sound Rust/Rattle comment, raw-string (`b?r#*"..."#*`), string (`b?"..."`),
-    and character-literal (`b?\x27c\x27` vs `\x27lifetime`) stripper.
+    Escape-aware lexer-sound Rust/Rattle stripper handling:
+      - nested `/* ... */` block comments and `//` line comments
+      - raw strings `r#*"..."#*`, raw byte strings `br#*"..."#*`, and raw C-strings `cr#*"..."#*`
+      - normal strings `"..."`, byte strings `b"..."`, and C-strings `c"..."`
+      - character/byte literals `b?\x27c\x27`, `b?\x27\\\x27\x27`, `b?\x27\\\\\x27` vs lifetimes `\x27a`, `\x27static`.
     """
     out: list[str] = []
     i = 0
@@ -511,8 +616,8 @@ def strip_rt_comments_and_strings(text: str) -> str:
 
         prev_is_ident = i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_")
 
-        if not prev_is_ident and (ch == "r" or (ch == "b" and nxt == "r")):
-            j = i + (2 if ch == "b" else 1)
+        if not prev_is_ident and (ch == "r" or (ch in ("b", "c") and nxt == "r")):
+            j = i + (2 if ch in ("b", "c") else 1)
             hashes = 0
             while j < n and text[j] == "#":
                 hashes += 1
@@ -522,16 +627,18 @@ def strip_rt_comments_and_strings(text: str) -> str:
                 k = j + 1
                 end_idx = text.find(closing, k)
                 if end_idx < 0:
+                    raw_tok = text[i:]
                     seg = text[k:]
                     i = n
                 else:
+                    raw_tok = text[i : end_idx + len(closing)]
                     seg = text[k:end_idx]
                     i = end_idx + len(closing)
-                out.append("\"\"" + ("\n" * seg.count("\n")))
+                out.append(raw_tok if keep_strings else ("\"\"" + ("\n" * seg.count("\n"))))
                 continue
 
-        if ch == "\"" or (not prev_is_ident and ch == "b" and nxt == "\""):
-            k = i + (2 if ch == "b" else 1)
+        if ch == "\"" or (not prev_is_ident and ch in ("b", "c") and nxt == "\""):
+            k = i + (2 if ch in ("b", "c") else 1)
             nls = 0
             while k < n:
                 c2 = text[k]
@@ -546,22 +653,16 @@ def strip_rt_comments_and_strings(text: str) -> str:
                 if c2 == "\n":
                     nls += 1
                 k += 1
-            out.append("\"\"" + ("\n" * nls))
+            out.append(text[i:k] if keep_strings else ("\"\"" + ("\n" * nls)))
             i = k
             continue
 
-        if ch == SQ or (not prev_is_ident and ch == "b" and nxt == SQ):
+        if not prev_is_ident and (ch == SQ or (ch == "b" and nxt == SQ)):
             q = i + (1 if ch == "b" else 0)
-            if q + 2 < n and text[q + 1] == "\\":
-                end_q = text.find(SQ, q + 2)
-                nl = text.find("\n", q + 2)
-                if 0 <= end_q <= q + 14 and (nl < 0 or end_q < nl):
-                    out.append(SQ + SQ)
-                    i = end_q + 1
-                    continue
-            elif q + 2 < n and text[q + 1] not in (SQ, "\n") and text[q + 2] == SQ:
-                out.append(SQ + SQ)
-                i = q + 3
+            char_end = _scan_char_literal_end(text, q)
+            if char_end > 0:
+                out.append(text[i:char_end] if keep_strings else (SQ + SQ))
+                i = char_end
                 continue
 
         out.append(ch)
@@ -569,18 +670,66 @@ def strip_rt_comments_and_strings(text: str) -> str:
     return "".join(out)
 
 
+def extract_rt_attributes(clean: str) -> list[str]:
+    attrs: list[str] = []
+    n = len(clean)
+    for m in re.finditer(r"#\s*!?\s*\[", clean):
+        pos = m.end()
+        depth = 1
+        while pos < n and depth > 0:
+            if clean[pos] == "[":
+                depth += 1
+            elif clean[pos] == "]":
+                depth -= 1
+            pos += 1
+        attrs.append(clean[m.start() : pos])
+    return attrs
+
+
+def strip_rt_comments_and_strings(text: str) -> str:
+    return _lex_rt_source(text, keep_strings=False)
+
+
+def strip_rt_comments_only(text: str) -> str:
+    return _lex_rt_source(text, keep_strings=True)
+
+
 def check_locks(
     repo_root: Path,
     rattle_sdk: Path | None,
     require_rattle_lock: bool = True,
+    trusted_locks_file: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[list[str], bool, dict[str, Any]]:
-    lock_file = repo_root / "verifier/locks.json"
-    if not lock_file.is_file():
-        return ["missing verifier/locks.json immutable lock manifest"], True, {}
-    lock_doc = json.loads(lock_file.read_text(encoding="utf-8"))
+    auth_lock = (
+        trusted_locks_file.resolve()
+        if trusted_locks_file is not None
+        else (Path(__file__).resolve().parent / "locks.json").resolve()
+    )
+    if not auth_lock.is_file():
+        return [f"missing authoritative lock manifest `{auth_lock}`"], True, {}
+
+    lock_doc = json.loads(auth_lock.read_text(encoding="utf-8"))
+    errors: list[str] = []
+
+    if PINNED_LOCKS_CORE_SHA256:
+        actual_core_sha = canonical_locks_core_sha256(lock_doc)
+        if actual_core_sha != PINNED_LOCKS_CORE_SHA256:
+            errors.append(
+                f"Authoritative `locks.json` core SHA-256 mismatch against `PINNED_LOCKS_CORE_SHA256` "
+                f"(expected {PINNED_LOCKS_CORE_SHA256[:16]}.., got {actual_core_sha[:16]}..)"
+            )
+
+    sub_lock = repo_root / "verifier/locks.json"
+    if not sub_lock.is_file() or sub_lock.is_symlink():
+        errors.append("missing or symlinked `verifier/locks.json` in submission workspace")
+    elif sha256_file(sub_lock) != sha256_file(auth_lock):
+        errors.append(
+            "SHA-256 lock violation on `verifier/locks.json`: submission attempted to self-sign or modify immutable lock manifest"
+        )
+
     expected = lock_doc.get("locked_sha256", {})
     actual = compute_lock_map(repo_root, rattle_sdk)
-    errors: list[str] = []
 
     for req in REQUIRED_LOCK_FILES:
         if req not in expected:
@@ -595,16 +744,19 @@ def check_locks(
         if act_hash != exp_hash:
             errors.append(f"SHA-256 lock violation on `{k}`: expected {exp_hash[:16]}.., got {str(act_hash)[:16]}..")
 
+    cname_p = repo_root / "site/CNAME"
+    if cname_p.is_file() and cname_p.read_text(encoding="utf-8").strip() != "verifiedwasm.org":
+        errors.append("`site/CNAME` must equal exact `verifiedwasm.org`")
+
     for frozen_dir, extra_allowed in FROZEN_EXACT_DIRS.items():
         base = repo_root / frozen_dir
         if not base.exists():
             continue
         for entry in sorted(base.rglob("*")):
+            rel = entry.relative_to(repo_root).as_posix()
             if entry.is_symlink():
-                rel = entry.relative_to(repo_root).as_posix()
                 errors.append(f"{rel}: symlinks are banned inside frozen directory `{frozen_dir}/`")
             elif entry.is_file():
-                rel = entry.relative_to(repo_root).as_posix()
                 if _is_ignored_cache_artifact(rel):
                     continue
                 if rel not in REQUIRED_LOCK_SET and rel not in extra_allowed:
@@ -614,32 +766,54 @@ def check_locks(
     allowed_crates = {"verified_wasm_core", "verified_wasm_ffi", "verified_wasm_verdict"}
     if crates_root.is_dir():
         for child in sorted(crates_root.iterdir()):
-            if child.name not in allowed_crates or not child.is_dir():
+            if child.name not in allowed_crates or not child.is_dir() or child.is_symlink():
                 errors.append(f"unauthorized crate or file `crates/{child.name}` inside `crates/`")
-    for pkg_dir in ("crates", "lemmas", "jit_proofs", "bricks", "refutations", "spec"):
-        base = repo_root / pkg_dir
-        if base.is_dir():
-            for bf in sorted(base.rglob("BUILD*")):
-                if bf.is_file() and bf.name in ("BUILD", "BUILD.bazel"):
-                    rel = bf.relative_to(repo_root).as_posix()
-                    if rel not in REQUIRED_LOCK_SET:
-                        errors.append(f"unauthorized extra Bazel build file `{rel}`")
 
     skip_top = {".git", "target", ".rattle-sdk", ".cache"}
     for root_entry in sorted(repo_root.iterdir()):
         if root_entry.name in skip_top or root_entry.name.startswith("bazel-"):
             continue
+        if root_entry.is_symlink():
+            errors.append(f"{root_entry.name}: unauthorized top-level symlink in submission")
+            continue
         if root_entry.is_file():
-            if root_entry.name in ("build.rs", "rust-toolchain", "rust-toolchain.toml"):
-                errors.append(f"banned toolchain/build-script override `{root_entry.name}`")
+            if root_entry.name in BANNED_EXTRA_BUILD_FILENAMES or root_entry.name.endswith(".bzl"):
+                if root_entry.name not in REQUIRED_LOCK_SET:
+                    errors.append(f"unauthorized build/toolchain override `{root_entry.name}`")
         elif root_entry.is_dir():
             if root_entry.name == ".cargo":
                 errors.append("banned `.cargo/` configuration override directory in submission")
-            for sub_f in root_entry.rglob("*"):
-                if sub_f.is_file() and sub_f.name in ("build.rs", "rust-toolchain", "rust-toolchain.toml"):
-                    errors.append(
-                        f"banned Cargo build script or toolchain override `{sub_f.relative_to(repo_root).as_posix()}`"
-                    )
+            for sub_f in sorted(root_entry.rglob("*")):
+                rel = sub_f.relative_to(repo_root).as_posix()
+                if sub_f.is_symlink():
+                    errors.append(f"{rel}: symlinks are banned inside submission directories")
+                    continue
+                if not sub_f.is_file() or _is_ignored_cache_artifact(rel):
+                    continue
+                if sub_f.name in ("build.rs", "rust-toolchain", "rust-toolchain.toml") and rel not in REQUIRED_LOCK_SET:
+                    errors.append(f"banned Cargo build script or toolchain override `{rel}`")
+                elif (sub_f.name in BANNED_EXTRA_BUILD_FILENAMES or sub_f.name.endswith(".bzl")) and (
+                    rel not in REQUIRED_LOCK_SET
+                ):
+                    errors.append(f"unauthorized build/toolchain/project file `{rel}`")
+
+    if (repo_root / ".git").exists():
+        git_bin = find_bin("git", env or tool_env())
+        if git_bin:
+            gp = subprocess.run(
+                [git_bin, "ls-files", "-z"],
+                cwd=str(repo_root),
+                capture_output=True,
+            )
+            if gp.returncode == 0:
+                for raw_rel in gp.stdout.split(b"\x00"):
+                    if not raw_rel:
+                        continue
+                    t_rel = raw_rel.decode("utf-8", errors="replace")
+                    if t_rel.startswith(("target/", "bin/", "lib/", ".cache/", ".rattle-sdk/", "bazel-")):
+                        errors.append(f"banned git-tracked build/binary artifact `{t_rel}`")
+                    elif t_rel.endswith(BANNED_TRACKED_BINARY_SUFFIXES):
+                        errors.append(f"banned git-tracked binary/object artifact `{t_rel}`")
 
     pol_p = repo_root / ".open-math/open-policy.json"
     open_p = repo_root / ".open-math/open.json"
@@ -672,73 +846,242 @@ def check_locks(
     return errors, rt_modified, lock_doc
 
 
-def extract_rt_fn_bodies(clean: str) -> dict[str, list[str]]:
-    """Extracts ALL function bodies per name (preventing cross-file / cross-impl dummy-function shadowing!)."""
-    bodies: dict[str, list[str]] = {}
-    for m in re.finditer(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\(", clean):
-        fn_name = m.group(1)
-        pos = m.end()
-        pdepth = 1
-        while pos < len(clean) and pdepth > 0:
-            if clean[pos] == "(":
-                pdepth += 1
-            elif clean[pos] == ")":
-                pdepth -= 1
-            pos += 1
-        while pos < len(clean):
-            brace = clean.find("{", pos)
-            semi = clean.find(";", pos)
-            if brace < 0 or (0 <= semi < brace):
-                break
-            header_seg = clean[pos:brace]
-            depth = 1
-            idx = brace + 1
-            while idx < len(clean) and depth > 0:
-                if clean[idx] == "{":
-                    depth += 1
-                elif clean[idx] == "}":
-                    depth -= 1
-                idx += 1
-            if re.search(r"\b(?:requires|ensures|panics_only_if|total_if|limited_to)\b", header_seg):
-                pos = idx
+def _split_top_level_params(param_src: str) -> list[str]:
+    parts: list[str] = []
+    cur: list[str] = []
+    p_depth = 0
+    b_depth = 0
+    a_depth = 0
+    i = 0
+    n = len(param_src)
+    while i < n:
+        ch = param_src[i]
+        nxt = param_src[i + 1] if i + 1 < n else ""
+        if ch == "-" and nxt == ">":
+            cur.append("->")
+            i += 2
+            continue
+        if ch == "(":
+            p_depth += 1
+        elif ch == ")" and p_depth > 0:
+            p_depth -= 1
+        elif ch == "[":
+            b_depth += 1
+        elif ch == "]" and b_depth > 0:
+            b_depth -= 1
+        elif ch == "<":
+            a_depth += 1
+        elif ch == ">" and a_depth > 0:
+            a_depth -= 1
+        if ch == "," and p_depth == 0 and b_depth == 0 and a_depth == 0:
+            seg = "".join(cur).strip()
+            if seg:
+                parts.append(seg)
+            cur = []
+            i += 1
+            continue
+        cur.append(ch)
+        i += 1
+    tail = "".join(cur).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def parse_signature_arity_and_ret(sig_text: str) -> tuple[str | None, list[str], bool]:
+    m = re.search(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)", sig_text)
+    if not m:
+        return None, [], False
+    fn_name = m.group(1)
+    pos = m.end()
+    n = len(sig_text)
+    while pos < n and sig_text[pos].isspace():
+        pos += 1
+    if pos < n and sig_text[pos] == "<":
+        ad = 1
+        pos += 1
+        while pos < n and ad > 0:
+            if sig_text[pos : pos + 2] == "->":
+                pos += 2
                 continue
-            bodies.setdefault(fn_name, []).append(clean[brace + 1 : idx])
-            break
-    return bodies
+            if sig_text[pos] == "<":
+                ad += 1
+            elif sig_text[pos] == ">":
+                ad -= 1
+            pos += 1
+    while pos < n and sig_text[pos].isspace():
+        pos += 1
+    if pos >= n or sig_text[pos] != "(":
+        return fn_name, [], False
+    pd = 1
+    p_start = pos + 1
+    pos += 1
+    while pos < n and pd > 0:
+        if sig_text[pos] == "(":
+            pd += 1
+        elif sig_text[pos] == ")":
+            pd -= 1
+        pos += 1
+    raw_params = _split_top_level_params(sig_text[p_start : pos - 1])
+    param_names: list[str] = []
+    for rp in raw_params:
+        if ":" in rp:
+            lhs = rp.split(":", 1)[0].strip()
+            toks = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", lhs)
+            toks = [t for t in toks if t != "mut" and t != "ref"]
+            param_names.append(toks[-1] if toks else "_")
+        elif "self" in rp:
+            param_names.append("self")
+        else:
+            param_names.append("_")
+    rest = sig_text[pos:].strip()
+    has_ret = rest.startswith("->") and not rest.startswith("-> ()")
+    return fn_name, param_names, has_ret
 
 
-def extract_rt_fn_headers_and_bodies(clean: str) -> dict[str, list[tuple[str, str]]]:
-    out: dict[str, list[tuple[str, str]]] = {}
-    for m in re.finditer(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>]*>)?\s*\(", clean):
+class ParsedRtFn:
+    def __init__(
+        self,
+        rel: str,
+        name: str,
+        param_names: list[str],
+        has_ret: bool,
+        header_raw: str,
+        clauses: list[tuple[str, str]],
+        body: str,
+    ) -> None:
+        self.rel = rel
+        self.name = name
+        self.param_names = param_names
+        self.has_ret = has_ret
+        self.header_raw = header_raw
+        self.clauses = clauses
+        self.body = body
+
+
+CONTRACT_KEYWORD_TAIL_RE = re.compile(
+    r"\b(requires\*?|ensures|panics_only_if|total_if|limited_to|always(?:\s+io)?|(?:requires|ensures)\s+io)\s*$"
+)
+
+
+def extract_rt_functions(rel: str, clean: str) -> dict[str, list[ParsedRtFn]]:
+    """
+    Depth-balanced `.rt` function extractor handling nested generics `<T: Into<Option<u8>>>`
+    and array return types `-> [u32; 4]` without mistaking `[T; N]` semicolons for bodyless declarations.
+    """
+    out: dict[str, list[ParsedRtFn]] = {}
+    n = len(clean)
+    for m in re.finditer(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\b", clean):
         fn_name = m.group(1)
         pos = m.end()
-        pdepth = 1
-        while pos < len(clean) and pdepth > 0:
-            if clean[pos] == "(":
-                pdepth += 1
-            elif clean[pos] == ")":
-                pdepth -= 1
+        while pos < n and clean[pos].isspace():
             pos += 1
+        if pos < n and clean[pos] == "<":
+            ad = 1
+            pos += 1
+            while pos < n and ad > 0:
+                if clean[pos : pos + 2] == "->":
+                    pos += 2
+                    continue
+                if clean[pos] == "<":
+                    ad += 1
+                elif clean[pos] == ">":
+                    ad -= 1
+                pos += 1
+            while pos < n and clean[pos].isspace():
+                pos += 1
+        if pos >= n or clean[pos] != "(":
+            continue
+        p_start = pos + 1
+        pd = 1
+        pos += 1
+        while pos < n and pd > 0:
+            if clean[pos] == "(":
+                pd += 1
+            elif clean[pos] == ")":
+                pd -= 1
+            pos += 1
+        if pd != 0:
+            continue
+
+        raw_params = _split_top_level_params(clean[p_start : pos - 1])
+        param_names: list[str] = []
+        for rp in raw_params:
+            if ":" in rp:
+                lhs = rp.split(":", 1)[0].strip()
+                toks = [t for t in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", lhs) if t not in ("mut", "ref")]
+                param_names.append(toks[-1] if toks else "_")
+            elif "self" in rp:
+                param_names.append("self")
+            else:
+                param_names.append("_")
+
         hdr_start = pos
-        while pos < len(clean):
-            brace = clean.find("{", pos)
-            semi = clean.find(";", pos)
-            if brace < 0 or (0 <= semi < brace):
-                break
-            header_seg = clean[pos:brace]
-            depth = 1
-            idx = brace + 1
-            while idx < len(clean) and depth > 0:
-                if clean[idx] == "{":
-                    depth += 1
-                elif clean[idx] == "}":
-                    depth -= 1
-                idx += 1
-            if re.search(r"\b(?:requires|ensures|panics_only_if|total_if|limited_to)\b", header_seg):
-                pos = idx
+        seg_start = pos
+        clauses: list[tuple[str, str]] = []
+        ret_seen = False
+        ret_non_unit = False
+        p_depth = 0
+        b_depth = 0
+        scan = pos
+        while scan < n:
+            ch = clean[scan]
+            nxt = clean[scan + 1] if scan + 1 < n else ""
+            if p_depth == 0 and b_depth == 0 and not clauses and ch == "-" and nxt == ">":
+                ret_seen = True
+                after_arrow = clean[scan + 2 :].lstrip()
+                ret_non_unit = not after_arrow.startswith("()")
+                scan += 2
                 continue
-            out.setdefault(fn_name, []).append((clean[hdr_start:brace], clean[brace + 1 : idx]))
-            break
+            if ch == "(":
+                p_depth += 1
+                scan += 1
+                continue
+            if ch == ")" and p_depth > 0:
+                p_depth -= 1
+                scan += 1
+                continue
+            if ch == "[":
+                b_depth += 1
+                scan += 1
+                continue
+            if ch == "]" and b_depth > 0:
+                b_depth -= 1
+                scan += 1
+                continue
+            if p_depth == 0 and b_depth == 0:
+                if ch == ";":
+                    break
+                if ch == "{":
+                    prefix = clean[seg_start:scan]
+                    b_end = scan + 1
+                    c_depth = 1
+                    while b_end < n and c_depth > 0:
+                        if clean[b_end] == "{":
+                            c_depth += 1
+                        elif clean[b_end] == "}":
+                            c_depth -= 1
+                        b_end += 1
+                    if c_depth != 0:
+                        break
+                    kw_m = CONTRACT_KEYWORD_TAIL_RE.search(prefix)
+                    if kw_m:
+                        clauses.append((kw_m.group(1), clean[scan + 1 : b_end - 1].strip()))
+                        scan = b_end
+                        seg_start = scan
+                        continue
+                    parsed = ParsedRtFn(
+                        rel=rel,
+                        name=fn_name,
+                        param_names=param_names,
+                        has_ret=ret_seen and ret_non_unit,
+                        header_raw=clean[hdr_start:scan],
+                        clauses=clauses,
+                        body=clean[scan + 1 : b_end - 1],
+                    )
+                    out.setdefault(fn_name, []).append(parsed)
+                    break
+            scan += 1
     return out
 
 
@@ -777,6 +1120,93 @@ def validate_antt_file_common(rel: str, raw: str, is_locked: bool, errors: list[
         if regex.search(code_only):
             errors.append(f"{rel}: {msg}")
     return code_only
+
+
+LEMMA_RELATIONAL_TOKENS = (
+    "≡", "≢", "≠", "<", "≤", ">", "≥", "⊥",
+    "EncodesX86Seq", "X86Dispatches", "AccessContained", "ValidSandbox",
+    "SysVCalleeSavedPreserved", "Theorem1_SandboxContainment", "Theorem2_SemanticEquivalence",
+)
+
+
+def _validate_nontrivial_lemma_export(mpath: str, sym: str, mod_code: str, errors: list[str]) -> None:
+    decl_re = re.compile(
+        rf"(?ms)^\s*(?:(?:abbrev|unfoldable)\s+)?pub\s+{re.escape(sym)}\s*:\s*(.+?)(?=^\s*{re.escape(sym)}\b|\Z)"
+    )
+    dm = decl_re.search(mod_code)
+    if not dm:
+        errors.append(f"{mpath}: exported lemma `{sym}` must declare an explicit `: <TheoremType>` signature")
+        return
+    sig_txt = " ".join(dm.group(1).strip().split())
+    has_binder_or_hyp = ("(" in sig_txt and ":" in sig_txt) or ("→" in sig_txt)
+    has_relation = any(tok in sig_txt for tok in LEMMA_RELATIONAL_TOKENS)
+    if not (has_binder_or_hyp and has_relation):
+        errors.append(
+            f"{mpath}: exported lemma `{sym}` (`{sig_txt[:80]}`) is not a parameterized relational theorem "
+            "(plain value/type constants and closed ground facts are rejected for 20% royalty attribution)"
+        )
+        return
+
+    defn_re = re.compile(
+        rf"(?ms)^\s*{re.escape(sym)}(?:\s+[^=\n]+)?\s*=\s*(.+?)(?=^\s*(?:(?:abbrev|unfoldable)\s+)?pub\s+|\Z)"
+    )
+    bm = defn_re.search(mod_code)
+    if not bm:
+        errors.append(f"{mpath}: exported lemma `{sym}` missing definition body")
+        return
+    body_txt = bm.group(1).strip()
+    unwrapped = re.sub(r"^\(+|\)+$", "", body_txt).strip()
+    unwrapped = re.sub(r"^λ\s+[^.]+\.\s*", "", unwrapped).strip()
+    unwrapped = re.sub(r"^\(+|\)+$", "", unwrapped).strip()
+    if unwrapped in ("refl", "tt"):
+        errors.append(f"{mpath}: exported lemma `{sym}` is a trivial `refl`/`tt` tautology (royalty-padding rejected)")
+    elif re.match(r"^[A-Za-z_][A-Za-z0-9_.\x27-]*$", unwrapped) and unwrapped != "omega":
+        errors.append(
+            f"{mpath}: exported lemma `{sym}` is a bare 1-symbol alias (`= {unwrapped}`) (royalty-wrapping rejected)"
+        )
+
+
+def check_antt_package_orphans(
+    repo_root: Path,
+    antt_code_by_rel: dict[str, str],
+    errors: list[str],
+) -> None:
+    """Rejects unexported orphan `.antt` files in `lemmas/src/`, `jit_proofs/src/`, `specs/`, and `proofs/`."""
+    for pkg_lib, pkg_dir in (
+        ("lemmas/src/Lib.antt", "lemmas/src"),
+        ("jit_proofs/src/Lib.antt", "jit_proofs/src"),
+        ("crates/verified_wasm_core/specs/Lib.antt", "crates/verified_wasm_core/specs"),
+    ):
+        lib_code = antt_code_by_rel.get(pkg_lib, "")
+        exported = set(re.findall(r"(?m)^\s*pub\s+mod\s+([A-Za-z0-9_\x27-]+)\b", lib_code))
+        base = repo_root / pkg_dir
+        if not base.is_dir():
+            continue
+        for p in sorted(base.rglob("*.antt")):
+            if p.name == "Lib.antt":
+                continue
+            rel = p.relative_to(repo_root).as_posix()
+            if p.parent != base or p.stem not in exported:
+                errors.append(
+                    f"{rel}: orphan AnTT module not exported via `pub mod {p.stem}` in `{pkg_lib}`"
+                )
+
+    proofs_dir = repo_root / "crates/verified_wasm_core/proofs"
+    if proofs_dir.is_dir():
+        proofs_lib = antt_code_by_rel.get("crates/verified_wasm_core/proofs/Lib.antt", "")
+        declared_proof_mods = set(re.findall(r"(?m)^\s*(?:pub\s+)?mod\s+([A-Za-z0-9_\x27-]+)\b", proofs_lib))
+        allowed_special = {"Lib", "Impls", "Invariants"}
+        for p in sorted(proofs_dir.rglob("*.antt")):
+            rel = p.relative_to(repo_root).as_posix()
+            if p.parent != proofs_dir or (p.stem not in allowed_special and p.stem not in declared_proof_mods):
+                errors.append(
+                    f"{rel}: orphan proof file in `crates/verified_wasm_core/proofs/` not declared in `proofs/Lib.antt`"
+                )
+
+    for rel, code in sorted(antt_code_by_rel.items()):
+        if rel.startswith("crates/verified_wasm_core/specs/") and rel not in REQUIRED_LOCK_SET:
+            if re.search(r"(?m)=\s*(?:⊤|True|Unit|Bool|0\s*≡\s*0)\s*$", code):
+                errors.append(f"{rel}: vacuous tautological spec predicate (`= ⊤` / `= 0 ≡ 0`) is banned in `specs/`")
 
 
 def check_lemmas_and_royalties(
@@ -860,8 +1290,10 @@ def check_lemmas_and_royalties(
                 or exports != d0["exports"]
             ):
                 errors.append(f"lemmas/manifest.json: Day-0 lemma `{lid}` authorship/exports tampered")
-        elif author == "day0-core" or status == "proved_day0":
-            errors.append(f"lemmas/manifest.json: new lemma `{lid}` cannot impersonate `day0-core` / `proved_day0`")
+        elif author == "day0-core" or status != "proved_swarm":
+            errors.append(
+                f"lemmas/manifest.json: new lemma `{lid}` must have `status == \"proved_swarm\"` and non-`day0-core` author"
+            )
 
         mod_code = antt_code_by_rel.get(mpath, "")
         exp_set: set[str] = set()
@@ -873,14 +1305,7 @@ def check_lemmas_and_royalties(
             if not re.search(rf"(?m)^\s*(?:(?:abbrev|unfoldable)\s+)?pub\s+{re.escape(sym)}\b", mod_code):
                 errors.append(f"{mpath}: declared export `{sym}` is missing a top-level `pub {sym}` theorem")
             elif lid not in day0_lemmas:
-                triv_re = re.compile(
-                    rf"(?m)^\s*{re.escape(sym)}(?:\s+[A-Za-z0-9_()\x27{{}}\s]+)?\s*=\s*"
-                    r"(?:λ\s+[^.]+\.\s*)?(?:refl|tt)\s*$"
-                )
-                if triv_re.search(mod_code):
-                    errors.append(
-                        f"{mpath}: exported lemma `{sym}` is a trivial `refl`/`tt` tautology (royalty-padding rejected)"
-                    )
+                _validate_nontrivial_lemma_export(mpath, sym, mod_code, errors)
         exports_by_module[mname] = exp_set
 
     for d0_id in day0_lemmas:
@@ -937,13 +1362,22 @@ def check_lemmas_and_royalties(
             if mod_full not in exports_by_module:
                 errors.append(f"{rel}: imports unregistered lemma module `{mod_full}`")
                 continue
+            is_locked_consumer = rel in REQUIRED_LOCK_SET
+            body_for_check = body_no_imports
+            if not is_locked_consumer:
+                for tok in candidate_tokens:
+                    body_for_check = re.sub(
+                        rf"(?m)^\s*[A-Za-z_][A-Za-z0-9_\x27-]*\s*=\s*{re.escape(tok)}\s*$",
+                        "",
+                        body_for_check,
+                    )
             used = any(
-                re.search(rf"(?<![A-Za-z0-9_\x27.-]){re.escape(tok)}(?![A-Za-z0-9_\x27-])", body_no_imports)
+                re.search(rf"(?<![A-Za-z0-9_\x27.-]){re.escape(tok)}(?![A-Za-z0-9_\x27-])", body_for_check)
                 for tok in candidate_tokens
             )
             if not used:
                 errors.append(
-                    f"{rel}: dead/unused import of `{mod_full}` (zero exported lemma symbols used in definitions/proofs; royalty-farming rejected)"
+                    f"{rel}: dead/unused import of `{mod_full}` (exported lemma must be applied inside a proof/spec term; royalty-farming rejected)"
                 )
             else:
                 lemma_royalties.setdefault(mod_full, []).append(rel)
@@ -951,23 +1385,87 @@ def check_lemmas_and_royalties(
     return lemma_royalties
 
 
+VACUOUS_REQUIRES_RE = re.compile(
+    r"^(?:⊥|false|False|0\s*(?:==|≡)\s*1|1\s*(?:==|≡)\s*0|1\s*<\s*0|0\s*>\s*1)$"
+)
+TAUTOLOGICAL_ENSURES_RE = re.compile(
+    r"^(?:⊤|true|True|tt|0\s*(?:==|≡)\s*0|1\s*(?:==|≡)\s*1|"
+    r"result\s*(?:==|≡)\s*(?:result|true|false|True|False)|"
+    r"(?:true|false)\s*(?:==|≡)\s*result)$"
+)
+
+
+def _check_stub_socket_calls_in_core(
+    core_clean_by_rel: dict[str, str],
+    errors: list[str],
+) -> tuple[set[int], int]:
+    seen_codes: set[int] = set()
+    total_sites = 0
+    stub_call_re = re.compile(r"\bUnverifiedStubSocket\s*(?:\(\s*([^)]*)\s*\))?")
+    for rel, clean in sorted(core_clean_by_rel.items()):
+        if rel == "crates/verified_wasm_core/src/types.rt":
+            continue
+        if re.search(r"\bTrapCode\s*::\s*UnverifiedStubSocket\b", clean):
+            errors.append(f"{rel}: banned `TrapCode::UnverifiedStubSocket` runtime fallback in proved core")
+        for m in stub_call_re.finditer(clean):
+            total_sites += 1
+            raw_arg = m.group(1)
+            if raw_arg is None:
+                errors.append(f"{rel}: banned unit `UnverifiedStubSocket` fallback outside `types.rt`")
+                continue
+            arg_str = raw_arg.strip().replace("_", "")
+            arg_str = re.sub(r"(?:u16|u32|usize|i32)$", "", arg_str)
+            try:
+                code_val = int(arg_str, 0)
+            except ValueError:
+                errors.append(
+                    f"{rel}: `UnverifiedStubSocket({raw_arg.strip()})` must take a constant integer literal (expression/variable obfuscation rejected)"
+                )
+                continue
+            if code_val not in ALLOWED_DAY0_STUB_CODES:
+                errors.append(f"{rel}: unauthorized `UnverifiedStubSocket({code_val})` code outside Day-0 stub set")
+            seen_codes.add(code_val)
+    if total_sites > DAY0_TOTAL_STUB_CALL_SITES:
+        errors.append(
+            f"crates/verified_wasm_core: `UnverifiedStubSocket` site count increased above Day-0 ({total_sites} > {DAY0_TOTAL_STUB_CALL_SITES})"
+        )
+    return seen_codes, total_sites
+
+
+def _compute_reachable_from_entrypoints(parsed_fns: dict[str, list[ParsedRtFn]]) -> set[str]:
+    ident_re = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
+    reachable: set[str] = set()
+    stack = [ep for ep in LIVE_RUNTIME_ENTRYPOINTS if ep in parsed_fns]
+    while stack:
+        fn_name = stack.pop()
+        if fn_name in reachable or fn_name not in parsed_fns:
+            continue
+        reachable.add(fn_name)
+        for pfn in parsed_fns[fn_name]:
+            for tok_m in ident_re.finditer(pfn.body):
+                callee = tok_m.group(1)
+                if callee in parsed_fns and callee not in reachable:
+                    stack.append(callee)
+    return reachable
+
+
 def check_bricks_manifest(
     repo_root: Path,
     lock_doc: dict[str, Any],
     rt_modified: bool,
-    core_fns_with_headers: dict[str, list[tuple[str, str]]],
-    all_core_clean_rt: str,
+    parsed_core_fns: dict[str, list[ParsedRtFn]],
+    core_clean_by_rel: dict[str, str],
     errors: list[str],
-) -> int:
+) -> tuple[int, int]:
     bm_path = repo_root / "bricks/manifest.json"
     if not bm_path.is_file():
         errors.append("missing `bricks/manifest.json`")
-        return 0
+        return 0, 0
     try:
         bm = json.loads(bm_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         errors.append(f"bricks/manifest.json: invalid JSON ({exc})")
-        return 0
+        return 0, 0
 
     if bm.get("upstream_reuse_royalty_bps") != 2000 or bm.get("ratchet_min_improvement_bps") != 200:
         errors.append("bricks/manifest.json: top-level royalty (2000 bps) or ratchet threshold (200 bps) tampered")
@@ -976,12 +1474,17 @@ def check_bricks_manifest(
     if not isinstance(bricks, list) or len(bricks) != 180:
         got_len = len(bricks) if isinstance(bricks, list) else "non-list"
         errors.append(f"bricks/manifest.json: expected exact 180 bricks, got {got_len}")
-        return 0
+        return 0, 0
+
+    active_stub_codes, total_stub_sites = _check_stub_socket_calls_in_core(core_clean_by_rel, errors)
+    reachable_fns = _compute_reachable_from_entrypoints(parsed_core_fns)
 
     day0_bricks: dict[str, Any] = lock_doc.get("day0_bricks_immutable", {})
     seen_ids: set[str] = set()
     in_flight_bricks: list[str] = []
     newly_proved_count = 0
+    ratchet_claimed_count = 0
+    expected_removed_stub_sites = 0
 
     for b in bricks:
         if not isinstance(b, dict) or "id" not in b:
@@ -1012,34 +1515,96 @@ def check_bricks_manifest(
             if b.get("refutation_bounty_eligible") is not False:
                 errors.append(f"bricks/manifest.json: Day-0 proved brick `{bid}` cannot enable refutation bounty")
         else:
-            if status not in ("open_bounty", "proved_swarm", "refuted_spec_bug"):
-                errors.append(f"bricks/manifest.json: invalid status `{status}` on brick `{bid}`")
-            if exp["is_ratchet"] and b.get("refutation_bounty_eligible") is not False:
-                errors.append(f"bricks/manifest.json: speed-ratchet brick `{bid}` cannot enable refutation bounty")
+            if exp["is_ratchet"]:
+                if status not in ("open_bounty", "proved_swarm"):
+                    errors.append(f"bricks/manifest.json: invalid status `{status}` on speed-ratchet brick `{bid}`")
+                if b.get("refutation_bounty_eligible") is not False:
+                    errors.append(f"bricks/manifest.json: speed-ratchet brick `{bid}` cannot enable refutation bounty")
+            else:
+                if status not in ("open_bounty", "proved_swarm", "refuted_spec_bug"):
+                    errors.append(f"bricks/manifest.json: invalid status `{status}` on brick `{bid}`")
+                if status == "open_bounty" and spine != "UNVERIFIED_STUB":
+                    errors.append(
+                        f"bricks/manifest.json: `open_bounty` brick `{bid}` must retain `spine_status == \"UNVERIFIED_STUB\"`"
+                    )
+                if status == "refuted_spec_bug":
+                    ref_dir = repo_root / "refutations" / bid
+                    if not ref_dir.is_dir() or not list(ref_dir.glob("*.antt")):
+                        errors.append(
+                            f"bricks/manifest.json: brick `{bid}` marked `refuted_spec_bug` without witness `.antt` under `refutations/{bid}/`"
+                        )
 
-            if status == "proved_swarm" or (not exp["is_ratchet"] and spine == "PROVED_RATTLE_ANTT"):
+            is_dissolved = (status == "proved_swarm") or (not exp["is_ratchet"] and spine == "PROVED_RATTLE_ANTT")
+            if is_dissolved:
                 newly_proved_count += 1
+                if exp["is_ratchet"]:
+                    ratchet_claimed_count += 1
+                elif status != "proved_swarm" or spine != "PROVED_RATTLE_ANTT":
+                    errors.append(
+                        f"bricks/manifest.json: dissolved brick `{bid}` must set both `status=\"proved_swarm\"` and `spine_status=\"PROVED_RATTLE_ANTT\"`"
+                    )
+
                 if not rt_modified:
                     errors.append(
                         f"bricks/manifest.json: brick `{bid}` marked dissolved (`{status}`/`{spine}`) without any `.rt` proof changes"
                     )
-                fn_m = re.search(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)", exp["rattle_signature"])
-                if fn_m:
-                    target_fn = fn_m.group(1)
-                    defs = core_fns_with_headers.get(target_fn, [])
-                    has_proved_def = any(
-                        re.search(r"\bensures\b", hdr) and "UnverifiedStubSocket" not in body
-                        for hdr, body in defs
-                    )
-                    if not has_proved_def:
-                        errors.append(
-                            f"bricks/manifest.json: brick `{bid}` marked dissolved, but `crates/verified_wasm_core` lacks proved `fn {target_fn}` with `ensures {{ ... }}`"
+
+                target_fn, exp_params, exp_has_ret = parse_signature_arity_and_ret(exp["rattle_signature"])
+                if target_fn:
+                    defs = parsed_core_fns.get(target_fn, [])
+                    valid_def_found = False
+                    mismatch_reasons: list[str] = []
+                    for pfn in defs:
+                        if "UnverifiedStubSocket" in pfn.body:
+                            mismatch_reasons.append("body contains `UnverifiedStubSocket`")
+                            continue
+                        if len(pfn.param_names) != len(exp_params) or pfn.has_ret != exp_has_ret:
+                            mismatch_reasons.append(
+                                f"arity/return mismatch (got {len(pfn.param_names)} params / ret={pfn.has_ret}, expected {len(exp_params)} params / ret={exp_has_ret})"
+                            )
+                            continue
+                        req_clauses = [c for kw, c in pfn.clauses if kw.startswith("requires")]
+                        ens_clauses = [c for kw, c in pfn.clauses if kw.startswith("ensures")]
+                        if not ens_clauses:
+                            mismatch_reasons.append("missing `ensures { ... }` contract")
+                            continue
+                        if any(VACUOUS_REQUIRES_RE.match(rc.strip()) for rc in req_clauses):
+                            mismatch_reasons.append("vacuous `requires { false / ⊥ }` precondition")
+                            continue
+                        ens_joined = " ".join(ec.strip() for ec in ens_clauses)
+                        if all(TAUTOLOGICAL_ENSURES_RE.match(ec.strip()) for ec in ens_clauses):
+                            mismatch_reasons.append(f"tautological `ensures {{ {ens_joined} }}` contract")
+                            continue
+                        mentions_out = ("result" in ens_joined) if exp_has_ret else (".new" in ens_joined or "result" in ens_joined)
+                        mentions_param = (len(pfn.param_names) == 0) or any(
+                            re.search(rf"\b{re.escape(pn)}\b", ens_joined) for pn in pfn.param_names if pn != "_"
                         )
-                if bid in DEDICATED_STUB_CODE_BY_BRICK:
-                    code_num = DEDICATED_STUB_CODE_BY_BRICK[bid]
-                    if re.search(rf"\bUnverifiedStubSocket\s*\(\s*{code_num}\s*\)", all_core_clean_rt):
+                        if not (mentions_out and mentions_param):
+                            mismatch_reasons.append(
+                                "`ensures` clause must relate function inputs/parameters to `result` or `.new` post-state"
+                            )
+                            continue
+                        valid_def_found = True
+                        break
+
+                    if not valid_def_found:
+                        r_sig = exp["rattle_signature"]
+                        sep = "; "
+                        detail = f" ({sep.join(mismatch_reasons)})" if mismatch_reasons else ""
                         errors.append(
-                            f"bricks/manifest.json: brick `{bid}` marked dissolved, but `UnverifiedStubSocket({code_num})` fallback remains in `verified_wasm_core`"
+                            f"bricks/manifest.json: brick `{bid}` marked dissolved, but `crates/verified_wasm_core` lacks proved `fn {target_fn}` matching `{r_sig}`{detail}"
+                        )
+                    elif target_fn not in reachable_fns:
+                        errors.append(
+                            f"bricks/manifest.json: brick `{bid}` defines `fn {target_fn}`, but it is dead/unreachable from live runtime entrypoints in `crates/verified_wasm_core`"
+                        )
+
+                if bid in DEDICATED_STUB_CODE_BY_BRICK:
+                    code_num, site_cnt = DEDICATED_STUB_CODE_BY_BRICK[bid]
+                    expected_removed_stub_sites += site_cnt
+                    if code_num in active_stub_codes:
+                        errors.append(
+                            f"bricks/manifest.json: brick `{bid}` marked dissolved, but `UnverifiedStubSocket({code_num})` fallback (decimal or hex) remains in `verified_wasm_core`"
                         )
 
         in_flight = b.get("inFlightPRs")
@@ -1055,6 +1620,11 @@ def check_bricks_manifest(
                 if not (valid_int or valid_str):
                     errors.append(f"bricks/manifest.json: invalid `inFlightPRs` claim `{claim!r}` on `{bid}`")
 
+    if expected_removed_stub_sites > 0 and total_stub_sites > (DAY0_TOTAL_STUB_CALL_SITES - expected_removed_stub_sites):
+        errors.append(
+            f"crates/verified_wasm_core: expected <= {DAY0_TOTAL_STUB_CALL_SITES - expected_removed_stub_sites} remaining `UnverifiedStubSocket` sites after dissolving dedicated sockets, found {total_stub_sites}"
+        )
+
     if len(in_flight_bricks) > 1:
         errors.append(
             f"bricks/manifest.json: Claim-Radar squatting rejected (`inFlightPRs` populated across {len(in_flight_bricks)} bricks in one branch: {in_flight_bricks[:5]})"
@@ -1063,7 +1633,34 @@ def check_bricks_manifest(
     if bm.get("summary", {}).get("total_bricks") != 180 or bm.get("summary", {}).get("proved_day0_bricks") != 113:
         errors.append("bricks/manifest.json: `summary` brick counts tampered")
 
-    return newly_proved_count
+    return newly_proved_count, ratchet_claimed_count
+
+
+def _check_types_c_abi_wire_codes(repo_root: Path, core_clean_by_rel: dict[str, str], errors: list[str]) -> None:
+    types_clean = core_clean_by_rel.get("crates/verified_wasm_core/src/types.rt", "")
+    if not types_clean:
+        errors.append("missing `crates/verified_wasm_core/src/types.rt`")
+        return
+    required_snippets = (
+        "TrapCode::UnverifiedStubSocket => 9,",
+        "9 => TrapCode::UnverifiedStubSocket,",
+        "DecodeErr::UnverifiedStubSocket(id) => -1000 - (id as i32),",
+    )
+    for snip in required_snippets:
+        if snip not in types_clean:
+            errors.append(f"crates/verified_wasm_core/src/types.rt: required C-ABI wire-code mapping `{snip}` missing or tampered")
+    for neg_m in re.finditer(r"-\s*(0x[0-9a-fA-F_]+|[0-9][0-9_]*)", types_clean):
+        tok = neg_m.group(1).replace("_", "")
+        try:
+            val = int(tok, 0)
+        except ValueError:
+            continue
+        if val >= 100 and val != 1000:
+            errors.append(
+                f"crates/verified_wasm_core/src/types.rt: banned C-ABI stub-range negative code `-{neg_m.group(1)}` (only `-1000 - (id as i32)` may map to stub error range)"
+            )
+    if types_clean.count("1000") != 1:
+        errors.append("crates/verified_wasm_core/src/types.rt: `-1000` stub base offset must appear strictly once in `DecodeErr::to_code`")
 
 
 def check_static_and_envelopes(
@@ -1076,7 +1673,7 @@ def check_static_and_envelopes(
 
     for sub in (
         "spec", "jit_proofs", "lemmas", "bricks", "crates", "verifier",
-        "verified-wasm", "refutations", ".open-math", ".github", "contracts", "include",
+        "verified-wasm", "refutations", ".open-math", ".github", "contracts", "include", "scripts", "corpus",
     ):
         base = repo_root / sub
         if base.is_symlink():
@@ -1101,12 +1698,12 @@ def check_static_and_envelopes(
             code_only = validate_antt_file_common(rel, raw, is_locked=(rel in REQUIRED_LOCK_SET), errors=errors)
             antt_code_by_rel[rel] = code_only
 
+    check_antt_package_orphans(repo_root, antt_code_by_rel, errors)
     lemma_royalties = check_lemmas_and_royalties(repo_root, lock_doc, antt_code_by_rel, errors)
 
     crates_dir = repo_root / "crates"
-    all_core_fn_bodies: dict[str, list[tuple[str, str]]] = {}
-    core_fns_with_headers: dict[str, list[tuple[str, str]]] = {}
-    core_clean_chunks: list[str] = []
+    parsed_core_fns: dict[str, list[ParsedRtFn]] = {}
+    core_clean_by_rel: dict[str, str] = {}
     core_rt_count = 0
 
     if crates_dir.exists():
@@ -1128,7 +1725,12 @@ def check_static_and_envelopes(
                 errors.append(f"{rel}: banned tab/Unicode-whitespace-before-`--` comment smuggling pattern")
 
             clean = strip_rt_comments_and_strings(raw)
+            commentless = strip_rt_comments_only(raw)
             validate_code_unicode(rel, clean, errors)
+
+            attrs_joined = " ".join(extract_rt_attributes(clean))
+            if BANNED_RT_ALL_ATTR_RE.search(attrs_joined):
+                errors.append(f"{rel}: banned proof-bypass or symbol-redirect attribute in `.rt` file")
 
             for regex, msg in BANNED_RT_ALL_PATTERNS:
                 if regex.search(clean):
@@ -1138,11 +1740,17 @@ def check_static_and_envelopes(
                     errors.append(f"{rel}: {msg}")
 
             if rel.startswith("crates/verified_wasm_core/") or rel.startswith("crates/verified_wasm_verdict/"):
+                if rel != "crates/verified_wasm_verdict/src/main.rt" and BANNED_CORE_RT_ATTR_RE.search(attrs_joined):
+                    errors.append(f"{rel}: banned `#[unconfined]` / FFI symbol attribute in proved core `.rt` file")
+                elif rel == "crates/verified_wasm_verdict/src/main.rt" and re.search(r"\b(?:no_mangle|link)\b", attrs_joined):
+                    errors.append(f"{rel}: banned FFI symbol attribute in verdict `.rt` file")
                 for regex, msg in BANNED_CORE_RT_PATTERNS:
-                    if "unconfined" in msg and rel == "crates/verified_wasm_verdict/src/main.rt":
-                        continue
                     if regex.search(clean):
                         errors.append(f"{rel}: {msg}")
+                if rel.startswith("crates/verified_wasm_core/"):
+                    for regex, msg in BANNED_CORE_RT_COMMENTLESS_PATTERNS:
+                        if regex.search(commentless):
+                            errors.append(f"{rel}: {msg}")
 
             if not is_locked_rt:
                 is_day0_monolith = (
@@ -1171,38 +1779,37 @@ def check_static_and_envelopes(
 
             if rel.startswith("crates/verified_wasm_core/"):
                 core_rt_count += 1
-                core_clean_chunks.append(clean)
-                for fn_name, body_list in extract_rt_fn_bodies(clean).items():
-                    for body in body_list:
-                        all_core_fn_bodies.setdefault(fn_name, []).append((rel, body))
-                for fn_name, pairs in extract_rt_fn_headers_and_bodies(clean).items():
-                    core_fns_with_headers.setdefault(fn_name, []).extend(pairs)
+                core_clean_by_rel[rel] = clean
+                for fn_name, fn_list in extract_rt_functions(rel, clean).items():
+                    parsed_core_fns.setdefault(fn_name, []).extend(fn_list)
 
     if core_rt_count > 80:
         errors.append(f"crates/verified_wasm_core: excessive `.rt` file fragmentation ({core_rt_count} > 80 files)")
 
-    callee_re = re.compile(r"(?:[A-Za-z_][A-Za-z0-9_]*::)*([A-Za-z_][A-Za-z0-9_]*)\s*(?:::<[^>]*>)?\s*\(")
+    _check_types_c_abi_wire_codes(repo_root, core_clean_by_rel, errors)
+
+    ident_re = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
     for root_hot in HOT_FUNCTIONS:
-        if root_hot not in all_core_fn_bodies:
+        if root_hot not in parsed_core_fns:
             continue
         visited: set[str] = set()
         stack = [root_hot]
         flagged = False
         while stack and not flagged:
             cur_fn = stack.pop()
-            if cur_fn in visited or cur_fn not in all_core_fn_bodies:
+            if cur_fn in visited or cur_fn not in parsed_core_fns:
                 continue
             visited.add(cur_fn)
-            for fn_rel, body in all_core_fn_bodies[cur_fn]:
-                if ALLOC_RE.search(body):
+            for pfn in parsed_core_fns[cur_fn]:
+                if ALLOC_RE.search(pfn.body):
                     via = "" if cur_fn == root_hot else f" (transitively via `{cur_fn}`)"
-                    errors.append(f"{fn_rel}: hot-path function `{root_hot}`{via} performs banned heap allocation")
+                    errors.append(f"{pfn.rel}: hot-path function `{root_hot}`{via} performs banned heap allocation")
                     flagged = True
                     break
-                for callee_m in callee_re.finditer(body):
-                    callee = callee_m.group(1)
-                    if callee in all_core_fn_bodies and callee not in visited:
-                        stack.append(callee)
+                for ident_m in ident_re.finditer(pfn.body):
+                    cand = ident_m.group(1)
+                    if cand in parsed_core_fns and cand not in visited:
+                        stack.append(cand)
 
     required_contracts = [
         ("crates/verified_wasm_core/src/leb128.rt", "ensures { Uleb32TerminalValid b4 result }"),
@@ -1215,12 +1822,12 @@ def check_static_and_envelopes(
         if not fp.is_file() or needle not in strip_rt_comments_and_strings(fp.read_text(encoding="utf-8")):
             errors.append(f"{rel}: required socket contract `{needle}` missing or weakened")
 
-    newly_proved_bricks = check_bricks_manifest(
+    newly_proved_bricks, ratchet_claimed_bricks = check_bricks_manifest(
         repo_root,
         lock_doc,
         rt_modified,
-        core_fns_with_headers,
-        "\n".join(core_clean_chunks),
+        parsed_core_fns,
+        core_clean_by_rel,
         errors,
     )
 
@@ -1228,48 +1835,77 @@ def check_static_and_envelopes(
         "shared_lemma_royalty_bps": 2000,
         "lemma_imports_detected": lemma_royalties,
         "newly_proved_swarm_bricks": newly_proved_bricks,
+        "ratchet_claimed_swarm_bricks": ratchet_claimed_bricks,
         "rt_module_loc": brick_loc_stats,
     }
     return errors, meta
 
 
-def allowed_refutation_sockets_for_brick(brick: dict[str, Any]) -> set[str]:
+def allowed_refutation_targets_for_brick(brick: dict[str, Any]) -> dict[str, set[str] | None]:
     bid = brick["id"]
     stage = brick["stage"]
     if stage == 1:
         if bid.startswith("s1-typecheck-"):
-            return {"Stage1OpcodeTypecheckSocket"}
+            return {"Stage1OpcodeTypecheckSocket": None}
         if bid.startswith("s1-leb128-"):
-            return {"Stage1Leb128Socket"}
-        return {"Stage1ValidatorSocket"}
+            return {"Stage1Leb128Socket": None}
+        return {"Stage1ValidatorSocket": None}
     if stage == 2:
-        if bid.startswith("s2-f32-"):
-            return {"Stage2Float32Socket"}
+        if bid == "s2-f32-abs-neg-copysign":
+            return {"Stage2Float32Socket": {"copysign"}}
+        if bid == "s2-f32-add-sub":
+            return {"Stage2Float32Socket": {"sub"}}
+        if bid == "s2-f32-mul-div-sqrt":
+            return {"Stage2Float32Socket": {"mul", "div"}}
+        if bid == "s2-f32-min-max-round":
+            return {"Stage2Float32Socket": {"min", "max"}}
         if bid.startswith("s2-mem-"):
-            return {"Stage2MemoryLoadSocket", "Stage2InterpreterSocket"}
-        return {"Stage2InterpreterSocket"}
+            return {"Stage2MemoryLoadSocket": None, "Stage2InterpreterSocket": None}
+        return {"Stage2InterpreterSocket": None}
     if stage == 3:
         if bid.startswith("s3-sfi-"):
-            return {"Stage3SfiAddrSocket", "Stage3BaselineJitSocket"}
-        return {"Stage3BaselineJitSocket"}
+            return {"Stage3SfiAddrSocket": None, "Stage3BaselineJitSocket": None}
+        return {"Stage3BaselineJitSocket": None}
     if stage == 4 and bid.startswith("s4-simd-"):
-        return {"Stage4SimdLaneSocket"}
-    return set()
+        if "bitwise" in bid:
+            return {"Stage4SimdLaneSocket": {"v128_and", "v128_or", "v128_xor"}}
+        if "i32x4" in bid:
+            return {"Stage4SimdLaneSocket": {"i32x4_add", "i32x4_sub", "i32x4_mul"}}
+        if "i64x2" in bid:
+            return {"Stage4SimdLaneSocket": {"i64x2_add", "i64x2_sub"}}
+        simd_spec = SOCKET_ENUM_PARAM["Stage4SimdLaneSocket"]
+        assert simd_spec is not None
+        return {"Stage4SimdLaneSocket": set(simd_spec[1])}
+    return {}
 
 
 def parse_and_validate_refutation(
     repo_root: Path,
     manifest_arg: str,
-) -> tuple[list[str], Path | None, str | None]:
-    mp = Path(manifest_arg)
-    if not mp.is_file() or mp.is_symlink():
-        return ["refutation manifest missing or symlink"], None, None
+    rt_modified: bool,
+    newly_proved_bricks: int,
+) -> tuple[list[str], Path | None, str | None, str | None]:
+    if rt_modified or newly_proved_bricks > 0:
+        return [
+            "`--mode refutation` submissions must not modify `.rt` runtime code or claim `proved_swarm` socket dissolutions"
+        ], None, None, None
+
+    ref_root = (repo_root / "refutations").resolve()
+    cand_mp = Path(manifest_arg)
+    if not cand_mp.is_absolute() and not cand_mp.exists():
+        cand_mp = repo_root / cand_mp
+    if not cand_mp.is_file() or cand_mp.is_symlink():
+        return ["refutation manifest missing or symlink"], None, None, None
+    mp = cand_mp.resolve()
+    if not str(mp).startswith(str(ref_root) + os.sep):
+        return [f"refutation manifest `{manifest_arg}` must reside inside `{repo_root}/refutations/`"], None, None, None
+
     try:
         ref_data = json.loads(mp.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
-        return [f"invalid JSON in refutation manifest: {exc}"], None, None
+        return [f"invalid JSON in refutation manifest: {exc}"], None, None, None
     if not isinstance(ref_data, dict):
-        return ["refutation manifest root must be a JSON object"], None, None
+        return ["refutation manifest root must be a JSON object"], None, None, None
 
     allowed_keys = {
         "brick_id", "kind", "target_socket", "witness_antt_path",
@@ -1277,7 +1913,7 @@ def parse_and_validate_refutation(
     }
     extra_keys = set(ref_data.keys()) - allowed_keys
     if extra_keys:
-        return [f"unexpected keys in refutation manifest: {sorted(extra_keys)}"], None, None
+        return [f"unexpected keys in refutation manifest: {sorted(extra_keys)}"], None, None, None
 
     brick_id = ref_data.get("brick_id")
     kind = ref_data.get("kind")
@@ -1285,7 +1921,7 @@ def parse_and_validate_refutation(
     if not isinstance(brick_id, str) or not isinstance(w_rel, str) or kind not in (
         "frozen_socket_refutation", "impossibility_witness", "spectest_mismatch_witness"
     ):
-        return ["invalid `brick_id`, `kind`, or `witness_antt_path` in refutation manifest"], None, None
+        return ["invalid `brick_id`, `kind`, or `witness_antt_path` in refutation manifest"], None, None, None
 
     bricks_by_id = {
         b["id"]: b
@@ -1293,7 +1929,7 @@ def parse_and_validate_refutation(
     }
     brick = bricks_by_id.get(brick_id)
     if brick is None:
-        return [f"unknown `brick_id` `{brick_id}` in refutation manifest"], None, None
+        return [f"unknown `brick_id` `{brick_id}` in refutation manifest"], None, None, None
     b_status = brick.get("status")
     b_spine = brick.get("spine_status")
     if (
@@ -1303,36 +1939,38 @@ def parse_and_validate_refutation(
     ):
         return [
             f"brick `{brick_id}` is not an open `UNVERIFIED_STUB` refutation-eligible socket (status={b_status}, spine={b_spine})"
-        ], None, None
+        ], None, None, None
 
-    allowed_sockets = allowed_refutation_sockets_for_brick(brick)
-    if not allowed_sockets:
-        return [f"no refutable frozen socket family mapped to `{brick_id}`"], None, None
+    allowed_targets = allowed_refutation_targets_for_brick(brick)
+    if not allowed_targets:
+        return [f"no refutable frozen socket family mapped to `{brick_id}`"], None, None, None
 
-    ref_root = (repo_root / "refutations").resolve()
     raw_w_path = repo_root / w_rel
     if raw_w_path.is_symlink():
-        return [f"refutation witness `{w_rel}` cannot be a symlink"], None, None
+        return [f"refutation witness `{w_rel}` cannot be a symlink"], None, None, None
     w_path = raw_w_path.resolve()
     if not str(w_path).startswith(str(ref_root) + os.sep) or w_path.suffix != ".antt" or not w_path.is_file():
-        return [f"witness_antt_path `{w_rel}` must be an existing `.antt` file inside `refutations/`"], None, None
+        return [f"witness_antt_path `{w_rel}` must be an existing `.antt` file inside `refutations/`"], None, None, None
 
     wast_rel = ref_data.get("wast_repro_path")
     if wast_rel is not None:
         if not isinstance(wast_rel, str):
-            return ["`wast_repro_path` must be a string"], None, None
-        wast_p = (repo_root / wast_rel).resolve()
+            return ["`wast_repro_path` must be a string"], None, None, None
+        raw_wast = repo_root / wast_rel
+        if raw_wast.is_symlink():
+            return [f"`wast_repro_path` `{wast_rel}` cannot be a symlink"], None, None, None
+        wast_p = raw_wast.resolve()
         if not str(wast_p).startswith(str(ref_root) + os.sep) or wast_p.suffix != ".wast" or not wast_p.is_file():
-            return [f"`wast_repro_path` `{wast_rel}` must be an existing `.wast` file inside `refutations/`"], None, None
+            return [f"`wast_repro_path` `{wast_rel}` must be an existing `.wast` file inside `refutations/`"], None, None, None
 
     errs: list[str] = []
     w_raw = w_path.read_text(encoding="utf-8")
     w_code = validate_antt_file_common(w_rel, w_raw, is_locked=False, errors=errs)
     if errs:
-        return errs, None, None
+        return errs, None, None, None
 
     if re.search(r"\b(?:record|data|abbrev)\s+(?:pub\s+)?(?:FrozenSocketRefutation|Stage[1-4][A-Za-z0-9]*Socket)\b", w_code):
-        return [f"{w_rel}: cannot redefine `FrozenSocketRefutation` or `Stage*Socket` locally"], None, None
+        return [f"{w_rel}: cannot redefine `FrozenSocketRefutation` or `Stage*Socket` locally"], None, None, None
 
     decl_m = re.search(
         r"(?m)^\s*pub\s+([A-Za-z_][A-Za-z0-9_\x27-]*)\s*:\s*"
@@ -1343,7 +1981,7 @@ def parse_and_validate_refutation(
     if not decl_m:
         return [
             f"{w_rel}: must declare `pub <name> : FrozenSocketRefutation <StageSocket>` (or `FrozenSocketRefutation (<StageSocket> <Op>)`) against a real frozen socket in `VerifiedWasmSockets.Sockets`; arbitrary polymorphic predicates are rejected"
-        ], None, None
+        ], None, None, None
 
     witness_name = decl_m.group(1)
     raw_sock = decl_m.group(2) or decl_m.group(4) or ""
@@ -1352,17 +1990,18 @@ def parse_and_validate_refutation(
 
     t_sock = ref_data.get("target_socket")
     if t_sock and t_sock != sock_short:
-        return [f"manifest `target_socket` `{t_sock}` does not match witness socket `{sock_short}`"], None, None
+        return [f"manifest `target_socket` `{t_sock}` does not match witness socket `{sock_short}`"], None, None, None
 
-    if sock_short not in allowed_sockets or sock_short not in SOCKET_ENUM_PARAM:
+    if sock_short not in allowed_targets or sock_short not in SOCKET_ENUM_PARAM:
         return [
-            f"{w_rel}: socket `{sock_short}` is not eligible for brick `{brick_id}` (expected one of {sorted(allowed_sockets)})"
-        ], None, None
+            f"{w_rel}: socket `{sock_short}` is not eligible for brick `{brick_id}` (expected one of {sorted(allowed_targets)})"
+        ], None, None, None
 
     param_spec = SOCKET_ENUM_PARAM[sock_short]
+    brick_allowed_ops = allowed_targets[sock_short]
     if param_spec is None:
         if raw_arg is not None:
-            return [f"{w_rel}: socket `{sock_short}` takes 0 type parameters (got `{raw_arg}`)"], None, None
+            return [f"{w_rel}: socket `{sock_short}` takes 0 type parameters (got `{raw_arg}`)"], None, None, None
         pin_src = (
             f"from RefutationWitnessCheck.Witness use {witness_name}\n"
             f"from VerifiedWasmSockets.Refutation use FrozenSocketRefutation\n"
@@ -1373,10 +2012,13 @@ def parse_and_validate_refutation(
     else:
         enum_ty, valid_variants = param_spec
         if not raw_arg:
-            return [f"{w_rel}: socket `{sock_short}` requires concrete `{enum_ty}.<op>` argument"], None, None
+            return [f"{w_rel}: socket `{sock_short}` requires concrete `{enum_ty}.<op>` argument"], None, None, None
         op_short = raw_arg.split(".")[-1]
-        if op_short not in valid_variants:
-            return [f"{w_rel}: invalid `{enum_ty}` variant `{raw_arg}` for `{sock_short}`"], None, None
+        allowed_ops = brick_allowed_ops if brick_allowed_ops is not None else valid_variants
+        if op_short not in valid_variants or op_short not in allowed_ops:
+            return [
+                f"{w_rel}: `{enum_ty}.{op_short}` is not an open eligible variant for brick `{brick_id}` (allowed: {sorted(allowed_ops)})"
+            ], None, None, None
         pin_src = (
             f"from RefutationWitnessCheck.Witness use {witness_name}\n"
             f"from VerifiedWasmSockets.Refutation use FrozenSocketRefutation\n"
@@ -1386,7 +2028,7 @@ def parse_and_validate_refutation(
             f"kernel_verified_refutation = {witness_name}\n"
         )
 
-    return [], w_path, pin_src
+    return [], w_path, pin_src, sock_short
 
 
 def run_antt_dual_kernel_gate(
@@ -1395,6 +2037,7 @@ def run_antt_dual_kernel_gate(
     env: dict[str, str],
     extra_witness_file: Path | None = None,
     verify_pin_src: str | None = None,
+    expected_pin_socket: str | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     antt_bin, antt_core_bin = find_antt_bins(rattle_sdk, env)
     t0 = time.monotonic()
@@ -1466,17 +2109,21 @@ def run_antt_dual_kernel_gate(
             if dt > 30.0:
                 errors.append(f"`antt check {lib_name}` exceeded 30.0s CI envelope ({dt:.2f}s)")
 
+        core_cmd = [
+            str(antt_core_bin),
+            "--kernel",
+            "both",
+            "-j",
+            "4",
+            "--allow-native-ext",
+            "nat,char,string",
+        ]
+        if extra_witness_file is not None:
+            core_cmd.extend(["--show", "RefutationWitnessCheck.VerifyPin.kernel_verified_refutation"])
+        core_cmd.append(str(cache))
+
         core_proc = subprocess.run(
-            [
-                str(antt_core_bin),
-                "--kernel",
-                "both",
-                "-j",
-                "4",
-                "--allow-native-ext",
-                "nat,char,string",
-                str(cache),
-            ],
+            core_cmd,
             env=env,
             capture_output=True,
             text=True,
@@ -1486,6 +2133,15 @@ def run_antt_dual_kernel_gate(
                 f"`antt-core --kernel both` failed (rc={core_proc.returncode}):\n{core_proc.stdout}\n{core_proc.stderr}"
             )
             return errors, {}
+
+        if extra_witness_file is not None:
+            if (
+                "VerifiedWasmSockets.Refutation.FrozenSocketRefutation" not in core_proc.stdout
+                or (expected_pin_socket and f"VerifiedWasmSockets.Sockets.{expected_pin_socket}" not in core_proc.stdout)
+            ):
+                errors.append(
+                    "Dual-kernel `antt-core --show` output failed to confirm kernel-pinned `VerifiedWasmSockets` refutation type"
+                )
 
         total_sec = round(time.monotonic() - t0, 3)
         m_items = re.search(r"checked:\s+(\d+)\s+items", core_proc.stdout)
@@ -1509,6 +2165,7 @@ def run_rattle_crate_proof_gate(
     full_build: bool,
     lock_doc: dict[str, Any],
     newly_proved_bricks: int = 0,
+    staged_so_dir: Path | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     bazel_bin = find_bin("bazel", env)
     if not bazel_bin:
@@ -1618,7 +2275,7 @@ def run_rattle_crate_proof_gate(
         }
 
         bbin = repo_root / "bazel-bin"
-        if not bbin.is_dir():
+        if not bbin.is_dir() or shm_base is not None:
             info_cmd = [bazel_bin]
             if shm_user_root is not None:
                 info_cmd.append(f"--output_user_root={shm_user_root}")
@@ -1650,10 +2307,21 @@ def run_rattle_crate_proof_gate(
                 bbin / "crates/verified_wasm_verdict/verified_wasm_verdict.verdict.cache",
             ])
 
-        existing_dirs = [str(d) for d in closure_dirs if d.is_dir()]
-        if len(existing_dirs) < 5:
-            errors.append(f"Expected >= 5 Rattle theorem caches in bazel-bin, found {len(existing_dirs)}")
+        missing_caches = [d.name for d in closure_dirs if not d.is_dir() or not any(d.rglob("*.oantt"))]
+        if missing_caches:
+            errors.append(
+                f"Missing or empty required Rattle `.oantt` theorem caches in bazel-bin: {missing_caches[:6]}"
+            )
             return errors, meta
+        existing_dirs = [str(d) for d in closure_dirs]
+
+        if full_build:
+            verdict_axioms_p = bbin / "crates/verified_wasm_verdict/verified_wasm_verdict.verdict.axioms"
+            if verdict_axioms_p.is_file():
+                ax_txt = verdict_axioms_p.read_text(encoding="utf-8").strip()
+                if ax_txt:
+                    errors.append(f"`verified_wasm_verdict` rests on unauthorized axioms:\n{ax_txt[:500]}")
+                    return errors, meta
 
         antt_jobs = str(min(os.cpu_count() or 4, 4) if is_constrained_ci else min(os.cpu_count() or 8, 8))
         antt_mem_limit = "12GiB" if is_constrained_ci else "32GiB"
@@ -1691,9 +2359,16 @@ def run_rattle_crate_proof_gate(
 
         m_it = re.search(r"checked:\s+(\d+)\s+items", cproc.stdout)
         mods_each = [int(x) for x in re.findall(r":\s+(\d+)\s+modules checked", cproc.stdout)]
+        mods_checked = sum(mods_each) // 2 if mods_each else 0
+        items_checked = int(m_it.group(1)) if m_it else 0
         meta["closure_caches_checked"] = len(existing_dirs)
-        meta["closure_modules_checked"] = sum(mods_each) // 2 if mods_each else 0
-        meta["closure_kernel_items_checked"] = int(m_it.group(1)) if m_it else 0
+        meta["closure_modules_checked"] = mods_checked
+        meta["closure_kernel_items_checked"] = items_checked
+        if mods_checked < 7000 or items_checked < 1_400_000:
+            errors.append(
+                f"Dual-kernel Rattle closure item count unexpectedly low (modules={mods_checked}, items={items_checked})"
+            )
+            return errors, meta
 
         if full_build:
             verdict_out = bbin / "crates/verified_wasm_verdict/verified_wasm_verdict"
@@ -1716,7 +2391,14 @@ def run_rattle_crate_proof_gate(
                     )
 
             verdict_exec = verdict_out
-            env["VERIFIED_WASM_LIB_PATH"] = str(so_out.resolve())
+            if staged_so_dir is not None:
+                staged_so = staged_so_dir / "libverified_wasm.so"
+                shutil.copy2(so_out, staged_so)
+                staged_so.chmod(0o755)
+                env["VERIFIED_WASM_LIB_PATH"] = str(staged_so.resolve())
+            else:
+                env["VERIFIED_WASM_LIB_PATH"] = str(so_out.resolve())
+
             if os.access(repo_root, os.W_OK):
                 (repo_root / "bin").mkdir(exist_ok=True)
                 (repo_root / "lib").mkdir(exist_ok=True)
@@ -1729,6 +2411,8 @@ def run_rattle_crate_proof_gate(
                 shutil.copy2(so_out, dst_so)
                 dst_so.chmod(0o755)
                 verdict_exec = dst_v
+                if staged_so_dir is None:
+                    env["VERIFIED_WASM_LIB_PATH"] = str(dst_so.resolve())
 
             vp = subprocess.run([str(verdict_exec)], env=env, capture_output=True, text=True)
             if vp.returncode != 0:
@@ -1751,51 +2435,102 @@ def run_rattle_crate_proof_gate(
                     shutil.rmtree(cleanup_dir, ignore_errors=True)
 
 
-def resolve_cargo_target_dir(repo_root: Path, env: dict[str, str]) -> Path:
+def _is_valid_elf_binary(p: Path) -> bool:
+    if not p.is_file() or p.is_symlink():
+        return False
+    try:
+        with p.open("rb") as fh:
+            return fh.read(4) == b"\x7fELF"
+    except OSError:
+        return False
+
+
+def resolve_cargo_target_dir(
+    repo_root: Path,
+    env: dict[str, str],
+    allow_readonly_repo_target: bool = False,
+) -> Path:
     if env.get("CARGO_TARGET_DIR"):
         return Path(env["CARGO_TARGET_DIR"])
     default_target = repo_root / "target"
     if os.access(repo_root, os.W_OK):
         return default_target
-    if (default_target / "release/ratchet_runner").is_file() and (
-        default_target / "release/verified-wasm-diff-oracle"
+    trusted_container_target = Path("/opt/verified-wasm-harness/target")
+    if (trusted_container_target / "release/ratchet_runner").is_file() and (
+        trusted_container_target / "release/verified-wasm-diff-oracle"
     ).is_file():
+        return trusted_container_target
+    if allow_readonly_repo_target and _is_valid_elf_binary(default_target / "release/ratchet_runner"):
         return default_target
     runner_tmp = os.environ.get("RUNNER_TEMP")
     scratch = Path(runner_tmp) if runner_tmp and Path(runner_tmp).is_dir() else Path(tempfile.gettempdir())
-    td = scratch / "vwasm-cargo-target"
+    td = scratch / f"vwasm-cargo-target-{os.getuid()}"
     td.mkdir(parents=True, exist_ok=True)
     env["CARGO_TARGET_DIR"] = str(td)
     return td
 
 
-def ensure_rust_harness_binaries(repo_root: Path, env: dict[str, str]) -> list[str]:
-    target_dir = resolve_cargo_target_dir(repo_root, env)
-    if not os.access(repo_root, os.W_OK) and (
-        (target_dir / "release/ratchet_runner").is_file()
-        and (target_dir / "release/verified-wasm-diff-oracle").is_file()
-    ):
-        return []
+def ensure_rust_harness_binaries(
+    repo_root: Path,
+    env: dict[str, str],
+    run_conformance_tests: bool = False,
+) -> list[str]:
+    target_dir = resolve_cargo_target_dir(repo_root, env, allow_readonly_repo_target=False)
     cargo_bin = find_bin("cargo", env)
     if not cargo_bin:
+        if (
+            target_dir == Path("/opt/verified-wasm-harness/target")
+            and _is_valid_elf_binary(target_dir / "release/ratchet_runner")
+            and _is_valid_elf_binary(target_dir / "release/verified-wasm-diff-oracle")
+        ):
+            return []
         return ["missing `cargo` binary required to build differential oracle & ratchet runner"]
+
+    build_env = env.copy()
+    if not os.access(repo_root, os.W_OK):
+        build_env["CARGO_TARGET_DIR"] = str(target_dir)
     proc = subprocess.run(
         [
             cargo_bin,
             "build",
             "--release",
+            "--locked",
             "--bin",
             "ratchet_runner",
             "--bin",
             "verified-wasm-diff-oracle",
         ],
         cwd=str(repo_root),
-        env=env,
+        env=build_env,
         capture_output=True,
         text=True,
     )
     if proc.returncode != 0:
-        return [f"`cargo build --release` failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}"]
+        return [f"`cargo build --release --locked` failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}"]
+
+    for bname in ("ratchet_runner", "verified-wasm-diff-oracle"):
+        if not _is_valid_elf_binary(target_dir / "release" / bname):
+            return [f"compiled `{bname}` is missing or not a valid ELF binary"]
+
+    if run_conformance_tests:
+        tproc = subprocess.run(
+            [
+                cargo_bin,
+                "test",
+                "--release",
+                "--locked",
+                "-p",
+                "verified-wasm",
+            ],
+            cwd=str(repo_root),
+            env=build_env,
+            capture_output=True,
+            text=True,
+        )
+        if tproc.returncode != 0:
+            return [
+                f"`cargo test --release -p verified-wasm` conformance/trap gate failed (rc={tproc.returncode}):\n{tproc.stdout[-2000:]}\n{tproc.stderr[-2000:]}"
+            ]
     return []
 
 
@@ -1805,18 +2540,27 @@ def run_ratchet_measurement(
     salt: str,
     backend: str = "auto",
     baseline_ir: int | None = None,
+    allow_local_prebuilt: bool = False,
 ) -> tuple[list[str], dict[str, Any]]:
     errors: list[str] = []
-    ratchet_bin = resolve_cargo_target_dir(repo_root, env) / "release/ratchet_runner"
-    if not ratchet_bin.is_file() and (repo_root / "target/release/ratchet_runner").is_file():
-        ratchet_bin = repo_root / "target/release/ratchet_runner"
-    if not ratchet_bin.is_file():
-        build_errs = ensure_rust_harness_binaries(repo_root, env)
+    if not os.access(repo_root, os.W_OK) and not allow_local_prebuilt:
+        if (repo_root / "target/release/ratchet_runner").exists():
+            return [
+                "untrusted prebuilt `target/release/ratchet_runner` inside read-only submission workspace is banned"
+            ], {}
+
+    target_dir = resolve_cargo_target_dir(repo_root, env, allow_readonly_repo_target=allow_local_prebuilt)
+    ratchet_bin = target_dir / "release/ratchet_runner"
+
+    if not _is_valid_elf_binary(ratchet_bin):
+        if ratchet_bin.exists():
+            return [f"`{ratchet_bin}` is not a valid compiled ELF binary (script/trojan injection rejected)"], {}
+        build_errs = ensure_rust_harness_binaries(repo_root, env, run_conformance_tests=False)
         if build_errs:
             return build_errs, {}
-        ratchet_bin = resolve_cargo_target_dir(repo_root, env) / "release/ratchet_runner"
-    if not ratchet_bin.is_file():
-        return ["missing compiled `target/release/ratchet_runner`"], {}
+        ratchet_bin = resolve_cargo_target_dir(repo_root, env, allow_readonly_repo_target=False) / "release/ratchet_runner"
+    if not _is_valid_elf_binary(ratchet_bin):
+        return ["missing valid compiled ELF `release/ratchet_runner`"], {}
 
     valgrind, vg_env = find_valgrind(env)
     if backend == "cachegrind" and valgrind is None:
@@ -1921,11 +2665,21 @@ def run_ratchet_measurement(
 def main() -> int:
     ap = argparse.ArgumentParser(description="VerifiedWasm Deterministic Adversarial Submission Verifier")
     ap.add_argument("--repo-root", default=str(Path(__file__).resolve().parents[1]))
+    ap.add_argument(
+        "--locks-file",
+        default=None,
+        help="Path to authoritative trusted locks.json (defaults to <verifier_dir>/locks.json)",
+    )
     ap.add_argument("--write-locks", action="store_true", help="Initialize verifier/locks.json (maintainer setup only)")
     ap.add_argument("--preflight-only", action="store_true", help="Run Gate 1 + Gate 2 preflight without needing Rattle/Bazel")
     ap.add_argument("--mode", choices=["full", "static-and-antt", "refutation"], default="full")
     ap.add_argument("--check-rattle", action="store_true", help="Force Bazel+Rattle `.rt` proof check in static-and-antt mode")
     ap.add_argument("--ratchet-only", action="store_true", help="Run Gate 1 + Gate 2 + live Gate 5 speed-ratchet check")
+    ap.add_argument(
+        "--allow-local-prebuilt",
+        action="store_true",
+        help="Allow pre-staged compiled ELF ratchet_runner in `--ratchet-only` local self-tests",
+    )
     ap.add_argument("--fuzz-count", type=int, default=10_000)
     ap.add_argument("--salt", default="0x202612195741534D")
     ap.add_argument("--metric-backend", choices=["auto", "cachegrind", "perf"], default="auto")
@@ -1936,6 +2690,7 @@ def main() -> int:
 
     env = tool_env()
     repo_root = Path(args.repo_root).resolve()
+    trusted_locks_file = Path(args.locks_file).resolve() if args.locks_file else (Path(__file__).resolve().parent / "locks.json").resolve()
 
     rattle_sdk: Path | None = None
     if args.preflight_only:
@@ -1948,30 +2703,39 @@ def main() -> int:
 
     if args.write_locks:
         assert rattle_sdk is not None
+        self_py = repo_root / "verifier/verify_submission.py"
         locks = compute_lock_map(repo_root, rattle_sdk)
         day0_rt = compute_core_rt_hashes(repo_root)
         day0_bricks = compute_day0_bricks_snapshot(repo_root)
         day0_lemmas = compute_day0_lemmas_snapshot(repo_root)
         day0_bins = compute_day0_binary_bytes(repo_root)
-        out_p = repo_root / "verifier/locks.json"
-        out_p.write_text(
-            json.dumps(
-                {
-                    "schema": "verified-wasm-locks-v3",
-                    "locked_sha256": locks,
-                    "day0_verified_rt_sha256": day0_rt,
-                    "day0_binary_bytes": day0_bins,
-                    "day0_lemmas_immutable": day0_lemmas,
-                    "day0_bricks_immutable": day0_bricks,
-                },
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
+        lock_doc_new: dict[str, Any] = {
+            "schema": "verified-wasm-locks-v4",
+            "day0_cachegrind_baseline_ir": DEFAULT_DAY0_CACHEGRIND_BASELINE_IR,
+            "locked_sha256": locks,
+            "day0_verified_rt_sha256": day0_rt,
+            "day0_binary_bytes": day0_bins,
+            "day0_lemmas_immutable": day0_lemmas,
+            "day0_bricks_immutable": day0_bricks,
+        }
+        core_sha = canonical_locks_core_sha256(lock_doc_new)
+        py_txt = self_py.read_text(encoding="utf-8")
+        py_txt_new, n_sub = re.subn(
+            r"(?m)^PINNED_LOCKS_CORE_SHA256\s*=\s*\"[0-9a-f]*\"$",
+            f"PINNED_LOCKS_CORE_SHA256 = \"{core_sha}\"",
+            py_txt,
+            count=1,
         )
+        assert n_sub == 1, "Failed to update PINNED_LOCKS_CORE_SHA256 in verifier/verify_submission.py"
+        self_py.write_text(py_txt_new, encoding="utf-8")
+        lock_doc_new["locked_sha256"]["verifier/verify_submission.py"] = sha256_file(self_py)
+        assert canonical_locks_core_sha256(lock_doc_new) == core_sha
+        out_p = repo_root / "verifier/locks.json"
+        out_p.write_text(json.dumps(lock_doc_new, indent=2) + "\n", encoding="utf-8")
         print(
-            f"Wrote {len(locks)} immutable SHA-256 locks, {len(day0_rt)} Day-0 .rt hashes, "
-            f"{len(day0_bricks)} immutable brick specs, and {len(day0_lemmas)} Day-0 lemma locks to {out_p}"
+            f"Wrote {len(locks)} immutable SHA-256 locks (core_sha={core_sha[:16]}..), "
+            f"{len(day0_rt)} Day-0 .rt hashes, {len(day0_bricks)} immutable brick specs, "
+            f"and {len(day0_lemmas)} Day-0 lemma locks to {out_p}"
         )
         return 0
 
@@ -1986,13 +2750,11 @@ def main() -> int:
     lock_errs, rt_modified, lock_doc = check_locks(
         repo_root,
         rattle_sdk,
-        require_rattle_lock=(not args.preflight_only),
+        require_rattle_lock=not args.preflight_only,
+        trusted_locks_file=trusted_locks_file,
+        env=env,
     )
-    report["gates"]["sha256_locks"] = {
-        "passed": len(lock_errs) == 0,
-        "rt_sources_modified_from_day0": rt_modified,
-        "errors": lock_errs,
-    }
+    report["gates"]["sha256_locks"] = {"passed": len(lock_errs) == 0, "errors": lock_errs}
     all_errors.extend(lock_errs)
 
     static_errs, static_meta = check_static_and_envelopes(repo_root, lock_doc, rt_modified)
@@ -2013,13 +2775,20 @@ def main() -> int:
 
     assert rattle_sdk is not None
 
+    ratchet_claimed = int(static_meta.get("ratchet_claimed_swarm_bricks", 0))
+    effective_baseline_ir = args.ratchet_baseline_ir
+    if effective_baseline_ir is None and ratchet_claimed > 0:
+        day0_ir = int(lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_CACHEGRIND_BASELINE_IR))
+        effective_baseline_ir = int(day0_ir * (0.98 ** max(0, ratchet_claimed - 1)))
+
     if args.ratchet_only:
         r_errs, r_meta = run_ratchet_measurement(
             repo_root,
             env,
             str(args.salt),
             args.metric_backend,
-            args.ratchet_baseline_ir,
+            effective_baseline_ir,
+            allow_local_prebuilt=args.allow_local_prebuilt,
         )
         all_errors.extend(r_errs)
         report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
@@ -2031,7 +2800,12 @@ def main() -> int:
         if not args.refutation_manifest:
             print("error: --refutation-manifest required for --mode refutation", file=sys.stderr)
             return 2
-        ref_errs, w_path, pin_src = parse_and_validate_refutation(repo_root, args.refutation_manifest)
+        ref_errs, w_path, pin_src, sock_short = parse_and_validate_refutation(
+            repo_root,
+            args.refutation_manifest,
+            rt_modified=rt_modified,
+            newly_proved_bricks=int(static_meta.get("newly_proved_swarm_bricks", 0)),
+        )
         if ref_errs or w_path is None or pin_src is None:
             report["gates"]["refutation_witness_dual_kernel"] = {
                 "passed": False,
@@ -2046,6 +2820,7 @@ def main() -> int:
             env,
             extra_witness_file=w_path,
             verify_pin_src=pin_src,
+            expected_pin_socket=sock_short,
         )
         report["gates"]["refutation_witness_dual_kernel"] = {
             "passed": len(antt_errs) == 0,
@@ -2064,60 +2839,68 @@ def main() -> int:
     }
     all_errors.extend(antt_errs)
 
-    if not all_errors and (args.mode == "full" or args.check_rattle or rt_modified):
-        rattle_errs, rattle_meta = run_rattle_crate_proof_gate(
-            repo_root,
-            rattle_sdk,
-            env,
-            full_build=(args.mode == "full"),
-            lock_doc=lock_doc,
-            newly_proved_bricks=int(static_meta.get("newly_proved_swarm_bricks", 0)),
-        )
-        report["gates"]["rattle_crate_proofs"] = {
-            "passed": len(rattle_errs) == 0,
-            "errors": rattle_errs,
-            **rattle_meta,
-        }
-        all_errors.extend(rattle_errs)
-
-    if args.mode == "full" and not all_errors:
-        cargo_errs = ensure_rust_harness_binaries(repo_root, env)
-        if cargo_errs:
-            all_errors.extend(cargo_errs)
-            report["gates"]["differential_oracle"] = {"passed": False, "errors": cargo_errs}
-        else:
-            oracle_bin = resolve_cargo_target_dir(repo_root, env) / "release/verified-wasm-diff-oracle"
-            op = subprocess.run(
-                [
-                    str(oracle_bin),
-                    "--fuzz-count",
-                    str(args.fuzz_count),
-                    "--salt",
-                    str(args.salt),
-                ],
-                cwd=str(repo_root),
-                env=env,
-                capture_output=True,
-                text=True,
-            )
-            if op.returncode != 0:
-                all_errors.append(f"Differential oracle failed:\n{op.stdout}\n{op.stderr}")
-                report["gates"]["differential_oracle"] = {"passed": False}
-            else:
-                report["gates"]["differential_oracle"] = {
-                    "passed": True,
-                    "stats": json.loads(op.stdout),
-                }
-
-            r_errs, r_meta = run_ratchet_measurement(
+    with tempfile.TemporaryDirectory(prefix="vwasm-staged-runtime-") as staged_td:
+        staged_so_dir = Path(staged_td)
+        if not all_errors and (args.mode == "full" or args.check_rattle or rt_modified):
+            rattle_errs, rattle_meta = run_rattle_crate_proof_gate(
                 repo_root,
+                rattle_sdk,
                 env,
-                str(args.salt),
-                args.metric_backend,
-                args.ratchet_baseline_ir,
+                full_build=(args.mode == "full"),
+                lock_doc=lock_doc,
+                newly_proved_bricks=int(static_meta.get("newly_proved_swarm_bricks", 0)),
+                staged_so_dir=staged_so_dir,
             )
-            all_errors.extend(r_errs)
-            report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
+            report["gates"]["rattle_crate_proofs"] = {
+                "passed": len(rattle_errs) == 0,
+                "errors": rattle_errs,
+                **rattle_meta,
+            }
+            all_errors.extend(rattle_errs)
+
+        if args.mode == "full" and not all_errors:
+            cargo_errs = ensure_rust_harness_binaries(repo_root, env, run_conformance_tests=True)
+            if cargo_errs:
+                all_errors.extend(cargo_errs)
+                report["gates"]["differential_oracle"] = {"passed": False, "errors": cargo_errs}
+            else:
+                oracle_bin = (
+                    resolve_cargo_target_dir(repo_root, env, allow_readonly_repo_target=False)
+                    / "release/verified-wasm-diff-oracle"
+                )
+                op = subprocess.run(
+                    [
+                        str(oracle_bin),
+                        "--fuzz-count",
+                        str(args.fuzz_count),
+                        "--salt",
+                        str(args.salt),
+                    ],
+                    cwd=str(repo_root),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                )
+                if op.returncode != 0:
+                    all_errors.append(f"Differential oracle failed:\n{op.stdout}\n{op.stderr}")
+                    report["gates"]["differential_oracle"] = {"passed": False}
+                else:
+                    report["gates"]["differential_oracle"] = {
+                        "passed": True,
+                        "conformance_tests_passed": True,
+                        "stats": json.loads(op.stdout),
+                    }
+
+                r_errs, r_meta = run_ratchet_measurement(
+                    repo_root,
+                    env,
+                    str(args.salt),
+                    args.metric_backend,
+                    effective_baseline_ir,
+                    allow_local_prebuilt=False,
+                )
+                all_errors.extend(r_errs)
+                report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
 
     report["passed"] = len(all_errors) == 0
     out_txt = json.dumps(report, indent=2)

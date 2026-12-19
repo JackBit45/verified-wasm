@@ -5,7 +5,6 @@
   "gates": {
     "sha256_locks": {
       "passed": true,
-      "rt_sources_modified_from_day0": false,
       "errors": []
     },
     "static_and_envelopes": {
@@ -27,6 +26,7 @@
         ]
       },
       "newly_proved_swarm_bricks": 0,
+      "ratchet_claimed_swarm_bricks": 0,
       "rt_module_loc": {
         "crates/verified_wasm_core/src/decoder.rt": 387,
         "crates/verified_wasm_core/src/interp.rt": 991,
@@ -46,7 +46,7 @@
       "dual_kernel_passed": true,
       "modules_checked": 423,
       "kernel_items_checked": 32007,
-      "elapsed_sec": 6.257
+      "elapsed_sec": 5.348
     },
     "rattle_crate_proofs": {
       "passed": true,
@@ -58,7 +58,7 @@
         "//crates/verified_wasm_verdict",
         "//crates/verified_wasm_ffi:libverified_wasm.so"
       ],
-      "elapsed_sec": 0.217,
+      "elapsed_sec": 0.433,
       "closure_caches_checked": 21,
       "closure_modules_checked": 7339,
       "closure_kernel_items_checked": 1442335,
@@ -68,16 +68,19 @@
     },
     "differential_oracle": {
       "passed": true,
+      "conformance_tests_passed": true,
       "stats": {
         "wast_files_passed": 4,
         "wast_assertions_passed": 66,
         "wast_proved_core_assertions": 53,
         "wast_theseus_stub_assertions": 13,
         "fuzz_modules_tested": 10000,
-        "fuzz_proved_core_modules": 7396,
-        "fuzz_theseus_stub_modules": 2604,
-        "fuzz_invocations_checked": 6311,
-        "fuzz_non_oof_verified": 3376,
+        "fuzz_extended_feature_modules": 1000,
+        "fuzz_proved_core_modules": 7467,
+        "fuzz_theseus_stub_modules": 3533,
+        "fuzz_invocations_checked": 6817,
+        "fuzz_non_oof_verified": 3377,
+        "fuzz_memory_snapshots_verified": 980,
         "salted_withheld_checks_passed": 32,
         "mismatches": 0
       }
@@ -87,8 +90,8 @@
       "errors": [],
       "backend": "cachegrind_deterministic",
       "live_executed": true,
-      "retired_ir": 30130367,
-      "virtual_cycles": 34927507
+      "retired_ir": 39518981,
+      "virtual_cycles": 44362771
     }
   },
   "passed": true
