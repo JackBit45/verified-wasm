@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#12110e"/>
+  <rect x="36" y="36" width="1128" height="558" fill="none" stroke="#343028" stroke-width="2"/>
+  <text x="84" y="112" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="22" letter-spacing="3">VERIFIEDWASM.ORG · RUNS ON PNP.FUN</text>
+  <text x="84" y="215" fill="#f4ead5" font-family="Georgia, serif" font-size="74" font-weight="bold">Pure WebAssembly.</text>
+  <text x="84" y="300" fill="#f4ead5" font-family="Georgia, serif" font-size="74" font-style="italic" font-weight="bold">Proved to x86-64 bytes.</text>
+  <rect x="430" y="314" width="470" height="6" fill="#c94d20"/>
+  <text x="84" y="376" fill="#aba08a" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="26">W3C Core 2.0 Decoder, Validator, Metered Interpreter &amp; Single-Pass W^X JIT in Rattle + AnTT</text>
+  <rect x="84" y="432" width="1032" height="28" rx="4" fill="#1e1c17" stroke="#343028"/>
+  <rect x="84" y="432" width="648" height="28" rx="4" fill="#4ec982"/>
+  <rect x="732" y="432" width="63" height="28" fill="#7393ef"/>
+  <text x="84" y="516" fill="#4ec982" font-family="ui-monospace, Menlo, monospace" font-size="30" font-weight="bold">113 / 180 BRICKS PROVED (62.8%)</text>
+  <text x="610" y="516" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="24">56 STUBS + 11 RATCHETS OPEN · 0 AXIOMS</text>
+</svg>
