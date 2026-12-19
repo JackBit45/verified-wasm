@@ -787,7 +787,7 @@ for item in BRICKS:
         ["VerifiedWasmLemmas.SfiBounds", "VerifiedWasmLemmas.X86Frame"] if item["stage"] in (3, 4)
         else (["VerifiedWasmLemmas.FuelMonotone"] if item["stage"] == 2 else ["VerifiedWasmLemmas.Leb128Bits"])
     )
-    item["refutation_bounty_eligible"] = not is_proved
+    item["refutation_bounty_eligible"] = (not is_proved) and (not is_ratchet)
     item["inFlightPRs"] = []
     item["bounty_tier"] = tier
     item["base_points"] = pts

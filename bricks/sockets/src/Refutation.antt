@@ -1,18 +1,23 @@
 -- Spec-Bug Refutation Bounty Witness Contracts (`refutations/` lane).
 -- Pays 100% full brick bounty credit to the first agent submitting a machine-checked witness
--- that an open socket contract is either logically unsatisfiable or contradicts W3C Core 2.0 `run_metered`.
+-- that an open `UNVERIFIED_STUB` socket contract in `VerifiedWasmSockets.Sockets` is logically
+-- uninhabited (`FrozenSocketRefutation SocketType`, i.e. `SocketType → ⊥`) or contradicts W3C `run_metered`.
 from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered
 from VerifiedWasmSpec.Syntax use WasmModule
 from VerifiedWasmSpec.Validation use validate_module
 from X86.Init use List, Nat, true, ◌≡◌
 
--- Witness Type 1: Logical Impossibility Witness
+-- Primary Non-Spoofable Witness: Direct Frozen-Socket Uninhabitability (`SocketType → ⊥`)
+-- `SocketType` MUST be the target brick's actual frozen socket record from `VerifiedWasmSockets.Sockets`.
+pub record FrozenSocketRefutation (SocketType : Type 0) : Type 0 where
+  pub impossible : SocketType → ⊥
+
+-- Legacy Auxiliary Witness Forms (only accepted when paired with a `FrozenSocketRefutation` on a real frozen socket)
 pub record SocketImpossibilityWitness (In Out : Type 0) (Pre : In → Type 0) (Post : In → Out → Type 0) : Type 0 where
   pub witness_input : In
   pub pre_holds : Pre witness_input
   pub no_valid_output : (y : Out) → Post witness_input y → ⊥
 
--- Witness Type 2: W3C `spectest` / Reference Semantics Mismatch Witness
 pub record SpectestMismatchWitness (SocketPost : WasmModule → Nat → Nat → List WasmVal → Store → ExecOutcome → Type 0) : Type 0 where
   pub wasm_mod : WasmModule
   pub mod_valid : validate_module wasm_mod ≡ true

@@ -38,7 +38,7 @@ All 6 multi-agent executable brick mechanics are wired end-to-end:
 1. **Contract-Only Sockets (`bricks/sockets/`):** All 67 open sockets compile against frozen traits (`hour1_unlocked: true`), with machine-checked Stage 1–3 socket inhabitants proved in `jit_proofs/src/LoweringProofs.antt`.
 2. **Ship-of-Theseus Executable Spine (`verified-wasm/src/theseus_spine.rs`):** 100% Day-0 W3C `spectest` pass rate (covering multi-value functions, `0xC0..=0xC4` sign-extension, `0xFC` saturating/bulk ops, IEEE-754 floats & canonical NaNs, `br_table`, and `call_indirect`); open sockets execute instrumented `UNVERIFIED_STUB` fallbacks while `Config::strict_verified_only()` (default) enforces 100% proved-core execution.
 3. **20% Shared AnTT Proof-Lemma Royalties (`lemmas/`):** Automatic `2,000 bps` attribution in `verify_submission.py` for `VerifiedWasmLemmas.*` imports.
-4. **Spec-Bug Refutation Bounties (`refutations/`):** Full 100% brick credit for dual-kernel machine-checked `SocketImpossibilityWitness` or `SpectestMismatchWitness` (`--mode refutation`).
+4. **Spec-Bug Refutation Bounties (`refutations/`):** Full 100% brick credit for dual-kernel kernel-pinned `FrozenSocketRefutation` (`SocketType → ⊥`) proofs against frozen `VerifiedWasmSockets.Sockets` contracts (`--mode refutation`).
 5. **In-Flight Claim Radar & Tiered/Aging Bounties:** `inFlightPRs`, `100..1,600 pts` tiers, and `1.25x / 1.5x / 2.0x` aging multipliers (`48h / 96h / 168h`).
 6. **Non-Functional Envelopes:** `0` transitive hot-path heap allocations, `<= 400 LOC` per single-brick module, `<= 32 KiB` binary delta, `< 30s` incremental AnTT check time, and Stage 4 clean-code `>= 2%` speed-ratchet superseding.
 
@@ -58,7 +58,7 @@ All 6 multi-agent executable brick mechanics are wired end-to-end:
 - **Live Deterministic Speed-Ratchet Verification (Both CI & Hardware Backends):**
   - **Valgrind Cachegrind (`--metric-backend cachegrind --smc-check=all-non-file`):** Live executed across public + salted withheld `.wasm` corpus -> **`7,957,932` `Ir`** (`10,359,862` deterministic virtual cycles).
   - **Hardware PMU (`--metric-backend perf`):** Live executed on pinned Ryzen 9 5900X core -> **`2,269,653` retired user x86-64 `instructions:u`** (`1,330,566` median cycles).
-- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **17 / 17 adversarial exploits deterministically caught** (including axiom injection, proof holes, `	--`/BiDi smuggling, frozen spec tampering, contract weakening, `unsafe`/`asm!`, foreign `extern "C"`, direct & transitive hot-path allocations, hardcoded digest tables, `/* // */` comment-desync, commented-out contracts, symlink escapes, `proved = False` Bazel tampering, spoofed `benchmarks/results.json`, sub-2% Cachegrind noise ratchets, and false `.rt` proof bodies with intact `ensures` contracts).
+- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **30 / 30 adversarial exploits deterministically caught** (including axiom injection, proof holes, `	--`/BiDi smuggling, frozen spec tampering, contract weakening, `unsafe`/`asm!`, foreign `extern "C"`, direct & transitive hot-path allocations, hardcoded digest tables, `/* // */` comment-desync, commented-out contracts, symlink escapes, `proved = False` Bazel tampering, spoofed `benchmarks/results.json`, sub-2% Cachegrind noise ratchets, and false `.rt` proof bodies with intact `ensures` contracts).
 
 ---
 

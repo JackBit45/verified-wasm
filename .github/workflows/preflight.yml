@@ -9,17 +9,11 @@ permissions:
 
 jobs:
   preflight:
-    name: Immutable Locks, Anti-Gaming Lints & Envelope Check
+    name: Immutable Locks, Anti-Gaming Lints, Claim Radar & Envelope Check
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validate Brick Manifest & Non-Functional Envelopes
+      - name: Run Deterministic Gate 1 + Gate 2 Adversarial Preflight
         run: |
-          python3 -c '
-          import json
-          from pathlib import Path
-          m = json.loads(Path("bricks/manifest.json").read_text())
-          assert m["summary"]["total_bricks"] == 180
-          print("Validated 180-brick manifest:", m["swarm_mechanics"]["ship_of_theseus_spine"])
-          '
+          python3 verifier/verify_submission.py --preflight-only

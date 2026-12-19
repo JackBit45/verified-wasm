@@ -8956,7 +8956,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9017,7 +9017,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9074,7 +9074,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9132,7 +9132,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9189,7 +9189,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9246,7 +9246,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9304,7 +9304,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9362,7 +9362,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9419,7 +9419,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9475,7 +9475,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,
@@ -9532,7 +9532,7 @@
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
       ],
-      "refutation_bounty_eligible": true,
+      "refutation_bounty_eligible": false,
       "inFlightPRs": [],
       "bounty_tier": "speed_ratchet",
       "base_points": 1500,

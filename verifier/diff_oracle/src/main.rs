@@ -3,7 +3,7 @@
 //! and Ship-of-Theseus Full 180-Socket Spine) directly against `wasmtime` across:
 //!   1. Official W3C `.wast` `spectest` suites (`verifier/spectest/*.wast`, including `i32`, `i64`, `f32`, `f64`, canonical NaN, `br_table`, `call_indirect`, multi-value)
 //!   2. `wasm-smith` generated valid Wasm modules (`--fuzz-count 10000`)
-//!   3. Salted runtime-synthesized withheld modules (defeating hardcoded lookup tables).
+//!   3. Salted runtime-synthesized withheld modules (defeating hardcoded lookup tables & artificial fuel-burn saturation).
 
 use arbitrary::Unstructured;
 use serde::Serialize;
@@ -13,6 +13,11 @@ use std::path::{Path, PathBuf};
 use verified_wasm::{Config, Engine, ExecMode, Instance, Module, Trap, Value};
 use wast::core::{NanPattern, WastArgCore, WastRetCore};
 use wast::{Wast, WastArg, WastDirective, WastExecute, WastRet};
+
+const MIN_DAY0_WAST_FILES: usize = 4;
+const MIN_DAY0_WAST_ASSERTIONS: usize = 66;
+const MIN_DAY0_WAST_PROVED_ASSERTIONS: usize = 53;
+const MAX_DAY0_WAST_STUB_ASSERTIONS: usize = 13;
 
 #[derive(Serialize, Debug)]
 struct OracleReport {
@@ -24,6 +29,7 @@ struct OracleReport {
     fuzz_proved_core_modules: usize,
     fuzz_theseus_stub_modules: usize,
     fuzz_invocations_checked: usize,
+    fuzz_non_oof_verified: usize,
     salted_withheld_checks_passed: usize,
     mismatches: usize,
 }
@@ -386,6 +392,17 @@ fn run_salted_withheld_checks(
                 "Salted withheld mismatch on case {case_idx}: exp={exp}, ri={ri:?}, rj={rj:?}"
             ));
         }
+        // Defeat artificial fuel-burn saturation attacks designed to trigger OutOfFuel during fuzzing:
+        let max_expected_fuel = (n_iters as u64) * 32 + 64;
+        if ri.fuel_remaining.saturating_add(ri.fuel_consumed) != 1_000_000
+            || ri.fuel_consumed == 0
+            || ri.fuel_consumed > max_expected_fuel
+        {
+            report.mismatches += 1;
+            return Err(format!(
+                "Salted withheld fuel-accounting anomaly on case {case_idx} (n_iters={n_iters}): receipt={ri:?}"
+            ));
+        }
         let wt_mem = wti.get_memory(&mut wts, "memory").unwrap().data(&wts)[..256].to_vec();
         if vi.read_memory(0, 256).unwrap() != wt_mem || vj.read_memory(0, 256).unwrap() != wt_mem {
             report.mismatches += 1;
@@ -439,8 +456,9 @@ fn run_wasm_smith_campaign(
     let mut raw_seed = vec![0u8; 384];
     let mut generated = 0usize;
     let mut attempts = 0usize;
+    let mut proved_invocations = 0usize;
 
-    while generated < count && attempts < count * 5 {
+    while generated < count && attempts < count * 8 {
         attempts += 1;
         rng.fill_bytes(&mut raw_seed);
         let mut u = Unstructured::new(&raw_seed);
@@ -462,7 +480,7 @@ fn run_wasm_smith_campaign(
             continue;
         };
         let mut wt_store = wasmtime::Store::new(wt_eng, ());
-        wt_store.set_fuel(50_000).unwrap();
+        wt_store.set_fuel(500_000).unwrap();
         let Ok(wt_inst) = wasmtime::Instance::new(&mut wt_store, &wt_mod, &[]) else {
             continue;
         };
@@ -511,10 +529,10 @@ fn run_wasm_smith_campaign(
 
                 for (fname, args, res_arity) in &callable_exports {
                     let ri = vi
-                        .call_metered_with_mode(fname, args, 10_000, ExecMode::Interpreter)
+                        .call_metered_with_mode(fname, args, 100_000, ExecMode::Interpreter)
                         .map_err(|e| format!("fuzz interp err (mod #{generated}): {e}"))?;
                     let rj = vj
-                        .call_metered_with_mode(fname, args, 10_000, ExecMode::VerifiedJit)
+                        .call_metered_with_mode(fname, args, 100_000, ExecMode::VerifiedJit)
                         .map_err(|e| format!("fuzz jit err (mod #{generated}): {e}"))?;
 
                     if ri != rj {
@@ -545,7 +563,7 @@ fn run_wasm_smith_campaign(
                     }
 
                     if ri.trap != Some(Trap::OutOfFuel) {
-                        wt_store.set_fuel(200_000).unwrap();
+                        wt_store.set_fuel(500_000).unwrap();
                         let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
                         let wt_args: Vec<wasmtime::Val> = args.iter().copied().map(to_wt_val).collect();
                         let mut wt_res = vec![wasmtime::Val::I32(0); *res_arity];
@@ -570,7 +588,9 @@ fn run_wasm_smith_campaign(
                                 }
                             }
                         }
+                        report.fuzz_non_oof_verified += 1;
                     }
+                    proved_invocations += 1;
                     report.fuzz_invocations_checked += 1;
                 }
             }
@@ -578,8 +598,38 @@ fn run_wasm_smith_campaign(
                 report.fuzz_theseus_stub_modules += 1;
                 let tm = Module::validate(theseus_eng, &wasm).map_err(|e| e.to_string())?;
                 if let Ok(mut ti) = Instance::instantiate(&tm) {
-                    if let Some((fname, args, _)) = callable_exports.first() {
-                        let _ = ti.call_metered(fname, args, Some(10_000)).map_err(|e| e.to_string())?;
+                    if let Some((fname, args, res_arity)) = callable_exports.first() {
+                        let rt = ti
+                            .call_metered(fname, args, Some(100_000))
+                            .map_err(|e| e.to_string())?;
+                        if rt.trap != Some(Trap::OutOfFuel) {
+                            wt_store.set_fuel(500_000).unwrap();
+                            let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
+                            let wt_args: Vec<wasmtime::Val> =
+                                args.iter().copied().map(to_wt_val).collect();
+                            let mut wt_res = vec![wasmtime::Val::I32(0); *res_arity];
+                            match wf.call(&mut wt_store, &wt_args, &mut wt_res) {
+                                Ok(()) => {
+                                    let exp_val = wt_res.first().and_then(from_wt_val);
+                                    if rt.trap.is_some() || rt.value != exp_val {
+                                        report.mismatches += 1;
+                                        return Err(format!(
+                                            "Wasmtime vs Theseus stub mismatch on fuzz module #{generated} `{fname}`: stub={rt:?}, wt={exp_val:?}"
+                                        ));
+                                    }
+                                }
+                                Err(wt_err) => {
+                                    let wt_str = format!("{wt_err:#}");
+                                    if !wt_str.contains("fuel") && rt.trap.is_none() {
+                                        report.mismatches += 1;
+                                        return Err(format!(
+                                            "Wasmtime trapped ({wt_str}) while Theseus stub returned {:?} on fuzz module #{generated}",
+                                            rt.value
+                                        ));
+                                    }
+                                }
+                            }
+                        }
                         report.fuzz_invocations_checked += 1;
                     }
                 }
@@ -591,6 +641,28 @@ fn run_wasm_smith_campaign(
                 ));
             }
         }
+    }
+
+    if report.fuzz_modules_tested < count {
+        return Err(format!(
+            "wasm-smith generated only {} / {count} valid modules",
+            report.fuzz_modules_tested
+        ));
+    }
+    if count >= 500 && report.fuzz_proved_core_modules * 100 < report.fuzz_modules_tested * 65 {
+        return Err(format!(
+            "Reverse Ship-of-Theseus regression: ProvedCore executed only {} / {} wasm-smith modules (< 65% Day-0 floor)",
+            report.fuzz_proved_core_modules, report.fuzz_modules_tested
+        ));
+    }
+    if count >= 500
+        && proved_invocations > 0
+        && report.fuzz_non_oof_verified * 100 < proved_invocations * 55
+    {
+        return Err(format!(
+            "Artificial OutOfFuel saturation detected: only {} / {proved_invocations} ProvedCore fuzz invocations finished within 100k fuel (< 55% floor)",
+            report.fuzz_non_oof_verified
+        ));
     }
 
     Ok(())
@@ -672,6 +744,7 @@ fn main() {
         fuzz_proved_core_modules: 0,
         fuzz_theseus_stub_modules: 0,
         fuzz_invocations_checked: 0,
+        fuzz_non_oof_verified: 0,
         salted_withheld_checks_passed: 0,
         mismatches: 0,
     };
@@ -688,6 +761,17 @@ fn main() {
             eprintln!("FAIL [wast]: {err}");
             std::process::exit(1);
         }
+    }
+
+    if report.wast_files_passed < MIN_DAY0_WAST_FILES
+        || report.wast_assertions_passed < MIN_DAY0_WAST_ASSERTIONS
+        || report.wast_proved_core_assertions < MIN_DAY0_WAST_PROVED_ASSERTIONS
+        || report.wast_theseus_stub_assertions > MAX_DAY0_WAST_STUB_ASSERTIONS
+    {
+        eprintln!(
+            "FAIL [wast-monotonicity]: Ship-of-Theseus ProvedCore coverage regressed below Day-0 floor: {report:?}"
+        );
+        std::process::exit(1);
     }
 
     if let Err(err) = run_salted_withheld_checks(&strict_eng, &wt_eng, salt, &mut report) {

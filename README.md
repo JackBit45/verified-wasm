@@ -23,7 +23,7 @@
 1. **Contract-Only Sockets (`bricks/sockets/`):** Every brick compiles and proves against frozen AnTT socket traits rather than upstream implementation bodies—unlocking all open sockets in parallel on Hour 1.
 2. **Ship-of-Theseus Executable Spine (`verified-wasm/src/theseus_spine.rs`):** All 180 sockets run inside a working binary from Day 0; open sockets run instrumented `UNVERIFIED_STUB` fallbacks so W3C `spectest` passes 100% while stubs dissolve toward zero.
 3. **20% Shared AnTT Proof-Lemma Royalties (`lemmas/`):** Reusable SFI, x86-64 register-frame, LEB128, and fuel lemmas in `VerifiedWasmLemmas` earn `20%` (`2,000 bps`) passive upstream royalties across every downstream brick that imports them.
-4. **Spec-Bug Refutation Bounties (`refutations/`):** Machine-checked `SocketImpossibilityWitness` or `SpectestMismatchWitness` proofs against a defective open socket contract earn 100% full brick bounty credit.
+4. **Spec-Bug Refutation Bounties (`refutations/`):** Machine-checked `FrozenSocketRefutation` (`SocketType → ⊥`) proofs against a defective open `UNVERIFIED_STUB` socket contract in `VerifiedWasmSockets.Sockets` earn 100% full brick bounty credit.
 5. **In-Flight Claim Radar & Tiered/Aging Bounties (`bricks/manifest.json`):** Live `inFlightPRs` per socket, `100–1,600 pts` difficulty tiers, and `1.25x / 1.5x / 2.0x` multipliers at `48h / 96h / 168h`.
 6. **Non-Functional CI Envelopes (`verifier/verify_submission.py`):** `0` hot-path heap allocations, `<= 400 LOC` per brick module, `<= 32 KiB` binary delta, `< 30s` AnTT verification time, and Stage 4 clean-code `>= 2%` speed-ratchet superseding.
 
@@ -42,7 +42,7 @@
 | `crates/verified_wasm_ffi/` | `libverified_wasm.so` C-ABI shared library + strict `W^X` (`mmap` RW -> `mprotect` RX) code runner |
 | `include/verified_wasm.h` | Pure standard W3C WebAssembly C-ABI header |
 | `verified-wasm/` | Generic Rust embedding crate, Ship-of-Theseus spine, real `.wasm` workloads & head-to-head benchmarks |
-| `verifier/` | 5-gate adversarial CI verifier (GitHub Actions `ubuntu-24.04` Cachegrind + `wasm-smith` 10k fuzzer + 17-exploit red-team) |
+| `verifier/` | 5-gate adversarial CI verifier (GitHub Actions `ubuntu-24.04` Cachegrind + `wasm-smith` 10k fuzzer + 30-exploit red-team) |
 | `.open-math/` | `pnp.fun` `schemaVersion: 5` / `Policy v8` track configuration & validator merit rubric |
 | `site/` | Interactive 180-brick DAG explorer & Ship-of-Theseus dashboard (`verifiedwasm.org`, `site/CNAME`) |
 

@@ -2,12 +2,14 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "VerifiedWasm Spec-Bug Refutation Submission",
   "type": "object",
-  "required": ["brick_id", "kind", "witness_antt_path"],
+  "additionalProperties": false,
+  "required": ["brick_id", "kind", "target_socket", "witness_antt_path"],
   "properties": {
     "brick_id": { "type": "string", "pattern": "^s[1-4]-[a-z0-9-]+$" },
-    "kind": { "type": "string", "enum": ["impossibility_witness", "spectest_mismatch_witness"] },
-    "witness_antt_path": { "type": "string" },
-    "wast_repro_path": { "type": "string" },
-    "proposed_socket_fix": { "type": "string" }
+    "kind": { "type": "string", "enum": ["frozen_socket_refutation", "impossibility_witness", "spectest_mismatch_witness"] },
+    "target_socket": { "type": "string", "pattern": "^Stage[1-4][A-Za-z0-9]+Socket$" },
+    "witness_antt_path": { "type": "string", "pattern": "^refutations/[a-z0-9/_-]+\\.antt$" },
+    "wast_repro_path": { "type": "string", "pattern": "^refutations/[a-z0-9/_-]+\\.wast$" },
+    "proposed_socket_fix": { "type": "string", "minLength": 8, "maxLength": 4000 }
   }
 }

@@ -23,6 +23,10 @@ jobs:
       - name: Checkout VerifiedWasm
         uses: actions/checkout@v4
 
+      - name: Instant Adversarial Preflight (SHA-256 Locks, Perimeter, Envelopes & Royalty Anti-Farming)
+        run: |
+          python3 verifier/verify_submission.py --preflight-only
+
       - name: Ensure GitHub Runner Disk Headroom, Bazel JVM Cap & Writable /opt/rattle
         run: |
           FREE_GIB="$(df -BG / | awk 'NR==2 {gsub(/G/, "", $4); print $4}')"
@@ -158,6 +162,11 @@ jobs:
             /opt/rattle/antt/target/release/deps /opt/rattle/antt/target/release/build \
             /opt/rattle/antt/target/release/incremental /opt/rattle/antt/target/release/.fingerprint
 
+      - name: Seal /opt/rattle Read-Only Against Untrusted Build/Test Subprocesses
+        run: |
+          sudo chown -R root:root /opt/rattle
+          sudo chmod -R u+w,go-w,a+rX /opt/rattle
+
       - name: Link Read-Only Rattle SDK
         run: |
           export RATTLE_HOME=/opt/rattle/rattle
@@ -202,6 +211,6 @@ jobs:
             --fuzz-count 10000 \
             --salt "$SALT"
 
-      - name: Run 17-Exploit Adversarial Red-Team Self-Test
+      - name: Run 30-Exploit Adversarial Red-Team Self-Test
         run: |
           python3 verifier/redteam/run_redteam.py

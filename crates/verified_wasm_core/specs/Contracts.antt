@@ -1,15 +1,27 @@
 -- VerifiedWasm Core Contracts tying Rattle `.rt` functions directly to
--- `VerifiedWasmSpec`, `VerifiedWasmJitProofs`, `VerifiedWasmLemmas`, and `X86` (`x86-model`).
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
-from VerifiedWasmJitProofs.LoweringProofs use epilogue_decodes_on_x86_model, prologue_decodes_on_x86_model, proved_socket_s3_i32_add, proved_socket_s3_i64_add, proved_socket_s3_sfi_ea64
-from VerifiedWasmLemmas.FuelMonotone use loop_backedge_variant_decreases, two_step_fuel_decrease
+-- `VerifiedWasmSpec`, `VerifiedWasmSockets`, `VerifiedWasmJitProofs`, `VerifiedWasmLemmas`, and `X86` (`x86-model`).
+from Prim.Native.Nat use suc, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from VerifiedWasmJitProofs.LoweringProofs use
+    epilogue_decodes_on_x86_model, prologue_decodes_on_x86_model, proved_socket_s1_uleb32,
+    proved_socket_s2_f32_add, proved_socket_s2_i32_div_s, proved_socket_s3_i32_add,
+    proved_socket_s3_i64_add, proved_socket_s3_sfi_ea64
+from VerifiedWasmLemmas.FuelMonotone use two_step_fuel_decrease
 from VerifiedWasmLemmas.Leb128Bits use uleb_1byte_bound, uleb_5byte_u32_bound
-from VerifiedWasmLemmas.SfiBounds use lemma_guest_sfi_contained, lemma_scratch_sfi_contained, sfi_4gib_guard_window_bound, u32_zero_ext_sum_below_8gib
-from VerifiedWasmLemmas.X86Frame use call_frame_disjoint_from_caller_locals, sysv_callee_saved_trans, vstack_binop_net_delta, vstack_push_pop_roundtrip
-from VerifiedWasmSpec.Semantics use CANON_F32_NAN, CANON_F64_NAN, canonicalize_f32_nan_unique, canonicalize_f64_nan_unique, i32_div_s_int_min_neg1_traps, i32_rem_s_int_min_neg1_zero, mem_wraparound_0xffffffff_plus_4_traps, step_fuel_strict_monotonic, step_zero_fuel_traps
-from VerifiedWasmSpec.Validation use highbit_uleb32_rejected, overlong_uleb32_rejected, unreachable_is_stack_polymorphic
-from VerifiedWasmSpec.X86JitSpec use sfi_bounds_guard_sound, sfi_no_u32_wraparound, wx_never_writable_and_executable
-from X86.Init use Bool, addNat, false, mulNat, true, ◌≡◌
+from VerifiedWasmLemmas.SfiBounds use u32_zero_ext_sum_below_8gib
+from VerifiedWasmLemmas.X86Frame use vstack_push_pop_roundtrip
+from VerifiedWasmSockets.Sockets use
+    Stage1Leb128Socket, Stage2Alu32Socket, Stage2Float32Socket, Stage3RegAlu32Socket,
+    Stage3RegAlu64Socket, Stage3SfiAddrSocket
+from VerifiedWasmSpec.Semantics use
+    CANON_F32_NAN, CANON_F64_NAN, canonicalize_f32_nan_unique, canonicalize_f64_nan_unique,
+    i32_div_s_int_min_neg1_traps, i32_rem_s_int_min_neg1_zero,
+    mem_wraparound_0xffffffff_plus_4_traps, step_fuel_strict_monotonic, step_zero_fuel_traps
+from VerifiedWasmSpec.Syntax use FloatBinOp, I32BinOp, I64BinOp
+from VerifiedWasmSpec.Validation use
+    highbit_uleb32_rejected, overlong_uleb32_rejected, unreachable_is_stack_polymorphic
+from VerifiedWasmSpec.X86JitSpec use
+    sfi_bounds_guard_sound, sfi_no_u32_wraparound, wx_never_writable_and_executable
+from X86.Init use Bool, addNat, false, mulNat, subNat, true, ◌-◌, ◌≡◌
 
 -- 1. SFI 64-bit zero-extended effective address contract (zero 32-bit wraparound).
 abbrev pub SfiEffectiveAddrExact : (base32 off32 ea64 : ℕ) → Type 0
@@ -31,3 +43,34 @@ Uleb32TerminalValid b4 ok =
 abbrev pub ModRmBounded : (mode reg rm out : ℕ) → Type 0
 ModRmBounded mode reg rm out =
     (out ≡ mode * 64 + reg * 8 + rm) × (out < 256)
+
+-- 5. Pinned Day-0 Frozen Socket Witnesses & Shared AnTT Lemma Bindings (anti-weakening & live-use).
+pub pinned_s1_uleb32 : Stage1Leb128Socket
+pinned_s1_uleb32 = proved_socket_s1_uleb32
+
+pub pinned_s2_i32_div_s : Stage2Alu32Socket I32BinOp.div_s
+pinned_s2_i32_div_s = proved_socket_s2_i32_div_s
+
+pub pinned_s2_f32_add : Stage2Float32Socket FloatBinOp.add
+pinned_s2_f32_add = proved_socket_s2_f32_add
+
+pub pinned_s3_i32_add : Stage3RegAlu32Socket I32BinOp.add
+pinned_s3_i32_add = proved_socket_s3_i32_add
+
+pub pinned_s3_i64_add : Stage3RegAlu64Socket I64BinOp.add
+pinned_s3_i64_add = proved_socket_s3_i64_add
+
+pub pinned_s3_sfi_ea64 : Stage3SfiAddrSocket
+pinned_s3_sfi_ea64 = proved_socket_s3_sfi_ea64
+
+pub pinned_lemma_sfi : (b o : ℕ) → b < 4294967296 → o < 4294967296 → b + o < 8589934592
+pinned_lemma_sfi = u32_zero_ext_sum_below_8gib
+
+pub pinned_lemma_x86_frame : (sp : ℕ) → (sp + 8) - 8 ≡ sp
+pinned_lemma_x86_frame = vstack_push_pop_roundtrip
+
+pub pinned_lemma_leb128 : (b : ℕ) → b < 128 → b < 4294967296
+pinned_lemma_leb128 = uleb_1byte_bound
+
+pub pinned_lemma_fuel : (f2 f1 f0 : ℕ) → f1 < f2 → f0 < f1 → suc f0 < f2
+pinned_lemma_fuel = two_step_fuel_decrease

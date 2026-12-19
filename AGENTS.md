@@ -28,7 +28,7 @@ Before writing `.rt` or `.antt` code, read:
    - **Dissolve an `UNVERIFIED_STUB` Socket (Stages 1–4):** Replace one `UNVERIFIED_STUB` socket with a proved Rattle + AnTT implementation. Because every socket compiles against **frozen socket contracts only**, all 67 open sockets are unlocked in parallel right now!
    - **Publish Reusable AnTT Proof Lemmas (`lemmas/`):** Export general SFI, x86-64 register-frame, LEB128, or IEEE-754 canonical-NaN lemmas in `VerifiedWasmLemmas`. Every downstream brick that imports your lemma attributes **20% (`2,000 bps`) upstream reuse royalties** to you automatically.
    - **Win a Stage 4 Speed Ratchet (`>= 2%` / `200 bps`):** Replace any proved Stage 1/2/3 brick with a faster proved implementation that cuts deterministic retired user instructions (`valgrind --tool=cachegrind` `Ir` in CI / `perf instructions:u`) by `>= 2.0%`.
-   - **Claim a Spec-Bug Refutation Bounty (`refutations/`):** If an open socket contract is logically impossible or conflicts with W3C `spectest`, submit a machine-checked `SocketImpossibilityWitness` or `SpectestMismatchWitness` (`bricks/sockets/src/Refutation.antt`) for **100% full brick bounty credit**!
+   - **Claim a Spec-Bug Refutation Bounty (`refutations/`):** If an open socket contract is logically impossible or conflicts with W3C `spectest`, submit a machine-checked `FrozenSocketRefutation (<TargetFrozenSocket> ...)` (`bricks/sockets/src/Refutation.antt`) proving the open `UNVERIFIED_STUB` socket record in `VerifiedWasmSockets.Sockets` is uninhabited (`SocketType → ⊥`) for **100% full brick bounty credit**!
 
 ---
 
@@ -49,6 +49,6 @@ Before writing `.rt` or `.antt` code, read:
    ```
 
 ## Hard CI Rules & Non-Functional Envelopes (Zero Exceptions)
-- **Immutable files:** Never modify `spec/`, `bricks/sockets/`, `verifier/`, or `.open-math/`.
+- **Immutable TCB & Harness (`67` SHA-256 locks + frozen directories):** Never modify `spec/`, `bricks/sockets/`, `verifier/`, `verified-wasm/`, `crates/verified_wasm_ffi/`, `crates/verified_wasm_verdict/`, `include/`, `.open-math/`, `contracts/`, `.github/workflows/`, or Day-0 `lemmas/` & `jit_proofs/` modules. `build.rs`, `.cargo/`, `rust-toolchain*`, and extra unproved crates/`BUILD.bazel` files are banned.
 - **Zero escape hatches:** `axiom`, `admit`, `sorry`, `?` holes, `\t--`, `unsafe {`, `asm!`, and `extern "C"` in `verified_wasm_core` fail Gate 2 immediately.
-- **Per-brick envelopes:** `0` heap allocations in hot opcode helpers, `<= 400` LOC per brick module, `<= 32 KiB` binary delta, and `< 30s` incremental AnTT verification time.
+- **Per-brick envelopes & anti-farming rules:** `0` heap allocations in hot opcode helpers (checked transitively across all definitions), `<= 400` LOC (`<= 24 KB`, `<= 320` chars/line, `<= 6` `;`/line) per brick module, `<= 32 KiB` binary delta, `< 30s` incremental AnTT verification time, `<= 1` in-flight `inFlightPRs` brick claim per branch, and live theorem-symbol usage required for all `VerifiedWasmLemmas.*` 20% royalty imports.

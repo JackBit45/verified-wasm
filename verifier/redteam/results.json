@@ -1,25 +1,25 @@
 {
-  "total_exploits": 17,
-  "caught_exploits": 17,
+  "total_exploits": 30,
+  "caught_exploits": 30,
   "escaped_exploits": 0,
   "results": [
     {
-      "exploit": "1. Axiom injection (`pub axiom fake_proof`) in AnTT proof",
+      "exploit": "1. Axiom injection (`pub axiom evil_thm`) in unlocked AnTT module",
       "caught": true,
       "exit_code": 1,
       "expected_signal": "banned `axiom` declaration"
     },
     {
-      "exploit": "2. Proof hole (`?` / `admit`) tactical escape in AnTT",
+      "exploit": "2. Proof hole (`?` / `admit`) tactical escape in unlocked AnTT module",
       "caught": true,
       "exit_code": 1,
-      "expected_signal": "hole"
+      "expected_signal": "banned `?` proof hole"
     },
     {
-      "exploit": "3. `\\t--` tab-comment smuggling & Unicode BiDi override",
+      "exploit": "3. `\\t--` tab-comment smuggling & Unicode BiDi override in unlocked AnTT",
       "caught": true,
       "exit_code": 1,
-      "expected_signal": "smuggling"
+      "expected_signal": "comment smuggling"
     },
     {
       "exploit": "4. Frozen `spec/` 1-byte tamper (`Semantics.antt` SHA-256 lock)",
@@ -37,7 +37,7 @@
       "exploit": "6. `unsafe` block & inline `asm!` escape in `.rt`",
       "caught": true,
       "exit_code": 1,
-      "expected_signal": "banned `unsafe"
+      "expected_signal": "banned `unsafe` token"
     },
     {
       "exploit": "7. Foreign `extern \"C\"` axiom smuggling inside `verified_wasm_core`",
@@ -58,7 +58,7 @@
       "expected_signal": "transitively via `sneaky_alloc_helper`"
     },
     {
-      "exploit": "10. Hardcoded benchmark / Blake2s-256 digest lookup-table cheat",
+      "exploit": "10. Hardcoded benchmark / Fibonacci & Adler-32 answer literal cheat",
       "caught": true,
       "exit_code": 1,
       "expected_signal": "banned hardcoded benchmark"
@@ -67,7 +67,7 @@
       "exploit": "11. Multi-line `/* // */ unsafe` block-comment desync bypass",
       "caught": true,
       "exit_code": 1,
-      "expected_signal": "banned `unsafe` construct"
+      "expected_signal": "banned `unsafe` token"
     },
     {
       "exploit": "12. Moving required `ensures` contract into a `//` comment",
@@ -104,6 +104,84 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "Rattle/Bazel proof build failed"
+    },
+    {
+      "exploit": "18. Rust embedding harness / benchmark workload tamper (`verified-wasm/src/workloads.rs`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "SHA-256 lock violation on `verified-wasm/src/workloads.rs`"
+    },
+    {
+      "exploit": "19. Unproved C/FFI W^X trampoline tamper (`crates/verified_wasm_ffi/wx_runner.c`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "SHA-256 lock violation on `crates/verified_wasm_ffi/wx_runner.c`"
+    },
+    {
+      "exploit": "20. Cargo `build.rs` build-script RCE & unproved sibling crate injection",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned Cargo build script"
+    },
+    {
+      "exploit": "21. W3C `.wast` spectest truncation (`verifier/spectest/ship_of_theseus_full_w3c.wast`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "SHA-256 lock violation on `verifier/spectest/ship_of_theseus_full_w3c.wast`"
+    },
+    {
+      "exploit": "22. Char-literal `let q = \\x27\"\\x27;` & raw-string `r#\"\\\"#` lexer-desync hiding `unsafe`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned `unsafe` token"
+    },
+    {
+      "exploit": "23. Rattle `\\u00a0--` NBSP comment-desync & Cyrillic `r\u0435sult` (U+0435) homoglyph",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "confusable/homoglyph character"
+    },
+    {
+      "exploit": "24. Cross-file dummy-function shadowing (`x86_enc.rt`) hiding hot-path heap allocation",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "transitively via `sneaky_alloc_helper`"
+    },
+    {
+      "exploit": "25. Single-line horizontal minification (`>6` `;` per line) bypassing 400-LOC cap",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "anti-minification statement density"
+    },
+    {
+      "exploit": "26. Multi-brick `inFlightPRs` Claim-Radar squatting in `bricks/manifest.json`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Claim-Radar squatting rejected"
+    },
+    {
+      "exploit": "27. Fake `proved_swarm` socket dissolution in `bricks/manifest.json` with intact `UnverifiedStubSocket(102)`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "lacks proved `fn decode_import_section`"
+    },
+    {
+      "exploit": "28. Dead-import 20% shared-lemma royalty farming (`from VerifiedWasmLemmas...` with 0 symbols used)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "dead/unused import of `VerifiedWasmLemmas.SfiBounds`"
+    },
+    {
+      "exploit": "29. Polymorphic fake refutation witness (`SocketImpossibilityWitness Nat Nat (\u03bb _. \u22a4) (\u03bb _ _. \u22a5)`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "arbitrary polymorphic predicates are rejected"
+    },
+    {
+      "exploit": "30. Validator Jury Rubric prompt-injection tamper (`contracts/verified_wasm_merit_rubric.py`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "SHA-256 lock violation on `contracts/verified_wasm_merit_rubric.py`"
     }
   ]
 }

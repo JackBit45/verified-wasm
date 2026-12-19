@@ -26,6 +26,7 @@
           "crates/verified_wasm_core/specs/Contracts.antt"
         ]
       },
+      "newly_proved_swarm_bricks": 0,
       "rt_module_loc": {
         "crates/verified_wasm_core/src/decoder.rt": 387,
         "crates/verified_wasm_core/src/interp.rt": 991,
@@ -44,8 +45,8 @@
       "errors": [],
       "dual_kernel_passed": true,
       "modules_checked": 423,
-      "kernel_items_checked": 32005,
-      "elapsed_sec": 5.257
+      "kernel_items_checked": 32007,
+      "elapsed_sec": 6.257
     },
     "rattle_crate_proofs": {
       "passed": true,
@@ -57,11 +58,13 @@
         "//crates/verified_wasm_verdict",
         "//crates/verified_wasm_ffi:libverified_wasm.so"
       ],
-      "elapsed_sec": 0.475,
+      "elapsed_sec": 0.217,
       "closure_caches_checked": 21,
       "closure_modules_checked": 7339,
-      "closure_kernel_items_checked": 1442303,
-      "verdict_elf_exit_code": 0
+      "closure_kernel_items_checked": 1442335,
+      "verdict_elf_exit_code": 0,
+      "libverified_wasm_so_bytes": 344704,
+      "verified_wasm_verdict_bytes": 232480
     },
     "differential_oracle": {
       "passed": true,
@@ -74,6 +77,7 @@
         "fuzz_proved_core_modules": 7396,
         "fuzz_theseus_stub_modules": 2604,
         "fuzz_invocations_checked": 6311,
+        "fuzz_non_oof_verified": 3376,
         "salted_withheld_checks_passed": 32,
         "mismatches": 0
       }
@@ -83,8 +87,8 @@
       "errors": [],
       "backend": "cachegrind_deterministic",
       "live_executed": true,
-      "retired_ir": 7960350,
-      "virtual_cycles": 10359205
+      "retired_ir": 30130367,
+      "virtual_cycles": 34927507
     }
   },
   "passed": true
