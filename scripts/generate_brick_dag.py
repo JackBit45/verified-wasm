@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
-ROOT = Path("/home/edgars/Dev/pnp-verified-wasm")
+ROOT = Path(__file__).resolve().parents[1]
 
 STAGE_NAMES = {
     1: "Stage 1: Verified Binary Decoder & Bytecode Validator",
@@ -864,15 +864,13 @@ sockets_dir.mkdir(parents=True, exist_ok=True)
 }, indent=2) + "\n")
 (ROOT / "bricks" / "sockets" / "BUILD.bazel").write_text("""load("@rattle//bazel:antt.bzl", "antt_library")
 
-package(default_visibility = ["//visibility:public"])
-
 antt_library(
     name = "sockets",
-    project = "antt-project.json",
+    folder = "sockets",
+    jobs = 4,
+    visibility = ["//visibility:public"],
     deps = [
         "//spec",
-        "@rattle//antt/lib:native",
-        "@rattle//antt/lib:std",
         "@rattle//compiler/backend/refinement/model/source:x86",
     ],
 )
@@ -881,52 +879,133 @@ antt_library(
 (sockets_dir / "Lib.antt").write_text("pub mod Sockets\npub mod Refutation\n")
 (sockets_dir / "Sockets.antt").write_text("""-- Frozen AnTT Typed Socket Interfaces for the 180-Brick VerifiedWasm Compositional DAG.
 -- Downstream bricks on pnp.fun compose purely through these immutable socket contracts,
--- attributing 20% upstream royalties (2,000 bps) to every imported upstream brick.
-from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered
-from VerifiedWasmSpec.Syntax use WasmModule
-from VerifiedWasmSpec.Validation use EngineConfig, validate_module, validate_module_cfg
-from VerifiedWasmSpec.X86JitSpec use JitMachineRun, SandboxRegions, Theorem1_SandboxContainment, Theorem2_SemanticEquivalence, ValidSandbox
+-- unlocking all open sockets in parallel on Hour 1 and attributing 20% upstream royalties.
+use X86.Base.Bits
 from X86.Base.Bits use Byte
-from X86.Init use List, Nat, Option, some, true, ◌≡◌
+from X86.Base.Table use get
+from X86.Init use List, Nat, Option, [], mulNat, some, true, ◌*◌, ◌<◌, ◌∷◌, ◌≡◌
+from X86.State.Regs use Gpr
 from X86.Syntax.Instr use Instr
+from VerifiedWasmSpec.Semantics use
+    ExecOutcome, Result, Store, WasmVal, eval_f32_binop, eval_i32_binop, eval_i64_binop,
+    eval_simd_binop, mem_load_bytes, run_metered
+from VerifiedWasmSpec.Syntax use
+    FloatBinOp, I32BinOp, I64BinOp, Instr as WasmInstr, MemArg, SimdOp, U32, U64, V128, WasmModule
+from VerifiedWasmSpec.Validation use
+    EngineConfig, StackState, ValCtx, check_instr, decode_uleb32, validate_module,
+    validate_module_cfg
+from VerifiedWasmSpec.X86JitSpec use
+    EncodesX86Seq, JitMachineRun, RegTable, SandboxRegions, Theorem1_SandboxContainment,
+    Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches, sfi_ea64
 
--- Stage 1 Socket: Verified Binary Decoder & Bytecode Validator (`wasmparser` replacement)
-pub record Stage1ValidatorSocket : Type 1 where
+-- Stage 1 Granular Sockets (LEB128, Opcode Typechecker & Full Binary Module Validator)
+pub record Stage1Leb128Socket : Type 0 where
+  pub decode : List Byte → Option (Nat × List Byte)
+  pub exact_uleb32 : (raw : List Byte) → decode raw ≡ decode_uleb32 raw
+
+pub record Stage1OpcodeTypecheckSocket : Type 0 where
+  pub check : ValCtx → WasmInstr → StackState → Option StackState
+  pub exact_typing : (ctx : ValCtx) (ins : WasmInstr) (st : StackState) → check ctx ins st ≡ check_instr ctx ins st
+
+pub record Stage1ValidatorSocket : Type 0 where
   pub decode_and_validate : EngineConfig → List Byte → Option WasmModule
   pub sound_wrt_spec :
       (cfg : EngineConfig) (raw : List Byte) (m : WasmModule)
       → decode_and_validate cfg raw ≡ some m
       → validate_module_cfg cfg m ≡ true
 
--- Stage 2 Socket: Verified Deterministic Fuel-Metered Interpreter (`wasmi` replacement)
-pub record Stage2InterpreterSocket : Type 1 where
+-- Stage 2 Granular Sockets (32/64-bit Integer ALU, IEEE-754 Canonical-NaN Float ALU, SFI Memory & Interpreter)
+pub record Stage2Alu32Socket (op : I32BinOp) : Type 0 where
+  pub eval : U32 → U32 → Result U32
+  pub exact_w3c : (a b : U32) → eval a b ≡ eval_i32_binop op a b
+
+pub record Stage2Alu64Socket (op : I64BinOp) : Type 0 where
+  pub eval : U64 → U64 → Result U64
+  pub exact_w3c : (a b : U64) → eval a b ≡ eval_i64_binop op a b
+
+pub record Stage2Float32Socket (op : FloatBinOp) : Type 0 where
+  pub eval : U32 → U32 → U32
+  pub exact_ieee_canon_nan : (a b : U32) → eval a b ≡ eval_f32_binop op a b
+
+pub record Stage2MemoryLoadSocket : Type 0 where
+  pub load : List Byte → U32 → MemArg → (width : Nat) → Result (List Byte)
+  pub exact_bounds :
+      (mem : List Byte) (base : U32) (arg : MemArg) (w : Nat)
+      → load mem base arg w ≡ mem_load_bytes mem base arg w
+
+pub record Stage2InterpreterSocket : Type 0 where
   pub exec_export : (fuel : Nat) → WasmModule → (func_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome
   pub exact_spec_refinement :
       (fuel : Nat) (m : WasmModule) (func_idx : Nat) (args : List WasmVal) (st : Store)
       → validate_module m ≡ true
       → exec_export fuel m func_idx args st ≡ run_metered fuel m func_idx args st
 
--- Stage 3 Socket: Verified Single-Pass x86-64 Baseline JIT (`Winch` / `Liftoff` replacement)
-pub record Stage3BaselineJitSocket : Type 1 where
+-- Stage 3 Per-Opcode x86-64 Lowering Sockets:
+-- Directly bridge emitted bytes -> `X86.Decode.Decoder.decode` -> `X86.Insn.Instr.dispatch` -> W3C `Semantics.antt`!
+pub record Stage3RegAlu64Socket (op : I64BinOp) : Type 0 where
+  pub emitted_bytes : List Byte
+  pub step_len : U64
+  pub x86_instr : Instr
+  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
+  pub executes_on_x86_model :
+      X86Dispatches x86_instr step_len (λ r t.
+        Result.ok (get t.gpr Gpr.rax) ≡ eval_i64_binop op (get r.gpr Gpr.rax) (get r.gpr Gpr.rcx))
+
+pub record Stage3RegAlu32Socket (op : I32BinOp) : Type 0 where
+  pub emitted_bytes : List Byte
+  pub step_len : U64
+  pub x86_instr : Instr
+  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
+  pub executes_and_zero_extends_on_x86_model :
+      X86Dispatches x86_instr step_len (λ r t.
+        (out32 : U32)
+        × (eval_i32_binop op (Bits.zext 32 (get r.gpr Gpr.rax)) (Bits.zext 32 (get r.gpr Gpr.rcx)) ≡ Result.ok out32)
+        × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32))
+
+pub record Stage3SfiAddrSocket : Type 0 where
+  pub emitted_bytes : List Byte
+  pub step_len : U64
+  pub x86_instr : Instr
+  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
+  pub executes_sfi_ea64_on_x86_model :
+      X86Dispatches x86_instr step_len (λ r t.
+        (base32 off32 : U32)
+        → get r.gpr Gpr.rax ≡ Bits.zext 64 base32
+        → get r.gpr Gpr.rdx ≡ Bits.zext 64 off32
+        → get t.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
+
+-- Stage 3 Whole-Function Baseline JIT Socket (Consistent, Non-Vacuous Execution Binding)
+pub record Stage3BaselineJitSocket : Type 0 where
   pub compile_func : WasmModule → (func_idx : Nat) → Option (List Byte)
   pub trace_x86 : WasmModule → (func_idx : Nat) → List Instr
+  pub run_compiled :
+      WasmModule → (func_idx : Nat) → SandboxRegions → (fuel : Nat) → List WasmVal → Store → RegTable → JitMachineRun
+  pub init_regs_bound :
+      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
+      → (run_compiled m idx sb fuel args st iregs).init_regs ≡ iregs
   pub containment :
-      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte) (run : JitMachineRun)
-      → validate_module m ≡ true → ValidSandbox sb
-      → compile_func m idx ≡ some bytes
-      → Theorem1_SandboxContainment sb bytes (trace_x86 m idx) run
+      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
+      (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
+      → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
+      → Theorem1_SandboxContainment sb bytes (trace_x86 m idx) (run_compiled m idx sb fuel args st iregs)
   pub equivalence :
-      (m : WasmModule) (idx : Nat) (fuel : Nat) (args : List WasmVal) (st : Store) (run : JitMachineRun)
-      → validate_module m ≡ true
-      → Theorem2_SemanticEquivalence m idx fuel args st run
+      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
+      (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
+      → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
+      → Theorem2_SemanticEquivalence m idx fuel args st (run_compiled m idx sb fuel args st iregs)
 
--- Stage 4 Socket: Verified Speed Ratchet Replacement Contract (>= 2% / 200 bps improvement)
-pub record Stage4RatchetSocket (A B : Type 0) : Type 1 where
+-- Stage 4 Sockets: v128 SIMD Lane Equivalence & >= 2% (200 bps) Retired-Instruction Speed Ratchet
+pub record Stage4SimdLaneSocket (op : SimdOp) : Type 0 where
+  pub eval : V128 → V128 → V128
+  pub exact_lanes : (a b : V128) → eval a b ≡ eval_simd_binop op a b
+
+pub record Stage4RatchetSocket (A B : Type 0) : Type 0 where
   pub baseline : A → B
   pub candidate : A → B
   pub semantic_equiv : (x : A) → candidate x ≡ baseline x
   pub baseline_ir : Nat
   pub candidate_ir : Nat
+  pub min_2pct_improvement : candidate_ir * 10000 < baseline_ir * 9801
 """)
 
 (ROOT / "bricks" / "README.md").write_text(f"""# VerifiedWasm 180-Brick Compositional Swarm DAG

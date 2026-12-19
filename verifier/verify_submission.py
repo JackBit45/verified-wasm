@@ -596,19 +596,59 @@ def run_rattle_crate_proof_gate(
     if full_build:
         targets.extend(["//bricks/sockets", "//crates/verified_wasm_verdict", "//crates/verified_wasm_ffi:libverified_wasm.so"])
 
+    ram_kib = 16 * 1024 * 1024
+    try:
+        for mline in Path("/proc/meminfo").read_text().splitlines():
+            if mline.startswith("MemTotal:"):
+                ram_kib = int(mline.split()[1])
+                break
+    except OSError:
+        pass
+
+    gh_actions = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+    is_constrained_ci = gh_actions or (ram_kib < 28 * 1024 * 1024) or ((os.cpu_count() or 4) <= 4)
+
+    use_dev_shm = False
+    if not gh_actions and ram_kib >= 32 * 1024 * 1024 and Path("/dev/shm").is_dir():
+        try:
+            use_dev_shm = shutil.disk_usage("/dev/shm").free >= 12 * (1024**3)
+        except OSError:
+            use_dev_shm = False
+
+    if use_dev_shm:
+        scratch_root = Path("/dev/shm")
+    elif os.environ.get("RUNNER_TEMP") and Path(os.environ["RUNNER_TEMP"]).is_dir():
+        scratch_root = Path(os.environ["RUNNER_TEMP"])
+    else:
+        scratch_root = Path(tempfile.gettempdir())
+
     bazel_cmd = [bazel_bin]
     is_main_repo = (repo_root / ".git").exists()
     shm_base = None
-    if not is_main_repo and Path("/dev/shm").is_dir():
-        shm_base = Path("/dev/shm/vwasm-tmp-bazel") / f"pid-{os.getpid()}"
+    if not is_main_repo:
+        shm_base = scratch_root / "vwasm-tmp-bazel" / f"pid-{os.getpid()}"
         shm_base.mkdir(parents=True, exist_ok=True)
         bazel_cmd.append(f"--output_base={shm_base}")
     bazel_cmd.append("build")
+    bazel_jobs = os.environ.get("BAZEL_JOBS")
+    if not bazel_jobs and is_constrained_ci:
+        bazel_jobs = str(min(os.cpu_count() or 4, 4))
+    if bazel_jobs:
+        bazel_cmd.append(f"--jobs={bazel_jobs}")
     disk_cache = os.environ.get("VERIFIED_WASM_BAZEL_DISK_CACHE")
-    if not disk_cache and Path("/dev/shm").is_dir():
-        dc = Path("/dev/shm/vwasm-bazel-disk-cache")
-        dc.mkdir(parents=True, exist_ok=True)
-        disk_cache = str(dc)
+    if not disk_cache:
+        if use_dev_shm:
+            dc = Path("/dev/shm/vwasm-bazel-disk-cache")
+            dc.mkdir(parents=True, exist_ok=True)
+            disk_cache = str(dc)
+        else:
+            try:
+                if shutil.disk_usage(scratch_root).free >= 12 * (1024**3):
+                    dc = scratch_root / "vwasm-bazel-disk-cache"
+                    dc.mkdir(parents=True, exist_ok=True)
+                    disk_cache = str(dc)
+            except OSError:
+                pass
     if disk_cache:
         bazel_cmd.append(f"--disk_cache={disk_cache}")
     bazel_cmd.extend(targets)
@@ -670,25 +710,30 @@ def run_rattle_crate_proof_gate(
             if len(existing_dirs) < 5:
                 errors.append(f"Expected >= 5 Rattle theorem caches in bazel-bin, found {len(existing_dirs)}")
                 return errors, meta
+            antt_jobs = str(min(os.cpu_count() or 4, 4) if is_constrained_ci else min(os.cpu_count() or 8, 8))
+            antt_mem_limit = "12GiB" if is_constrained_ci else "32GiB"
+            antt_core_cmd = [
+                str(antt_core_bin),
+                "--kernel",
+                "both",
+                "-j",
+                antt_jobs,
+                "--step-limit",
+                "400000000000",
+                "--memory-limit",
+                antt_mem_limit,
+            ]
+            if not is_constrained_ci:
+                antt_core_cmd.extend(["--arena-nodes", "200000000"])
+            antt_core_cmd.extend([
+                "--allow-native-ext",
+                "nat,char,string",
+                "--allow-axioms",
+                "Prim.Axiom.lem,Prim.Axiom.ac",
+                *existing_dirs,
+            ])
             cproc = subprocess.run(
-                [
-                    str(antt_core_bin),
-                    "--kernel",
-                    "both",
-                    "-j",
-                    "8",
-                    "--step-limit",
-                    "400000000000",
-                    "--memory-limit",
-                    "32GiB",
-                    "--arena-nodes",
-                    "200000000",
-                    "--allow-native-ext",
-                    "nat,char,string",
-                    "--allow-axioms",
-                    "Prim.Axiom.lem,Prim.Axiom.ac",
-                    *existing_dirs,
-                ],
+                antt_core_cmd,
                 env=env,
                 capture_output=True,
                 text=True,

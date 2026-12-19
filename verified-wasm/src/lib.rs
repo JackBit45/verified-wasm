@@ -254,15 +254,17 @@ impl Module {
     }
 }
 
+struct UnverifiedStubState {
+    socket_id: &'static str,
+    store: wasmi::Store<()>,
+    instance: wasmi::Instance,
+}
+
 enum InstanceInner {
     ProvedCore {
         handle: u64,
     },
-    UnverifiedStub {
-        socket_id: &'static str,
-        store: wasmi::Store<()>,
-        instance: wasmi::Instance,
-    },
+    UnverifiedStub(Box<UnverifiedStubState>),
 }
 
 pub struct Instance {
@@ -289,11 +291,11 @@ impl Instance {
                 .map_err(|e| Error::StubError(e.to_string()))?;
             return Ok(Self {
                 config: module.engine.config,
-                inner: InstanceInner::UnverifiedStub {
+                inner: InstanceInner::UnverifiedStub(Box::new(UnverifiedStubState {
                     socket_id,
                     store,
                     instance,
-                },
+                })),
             });
         }
 
@@ -331,7 +333,7 @@ impl Instance {
                 }
                 Ok(buf)
             }
-            InstanceInner::UnverifiedStub { .. } => Ok(Vec::new()),
+            InstanceInner::UnverifiedStub(_) => Ok(Vec::new()),
         }
     }
 
@@ -344,9 +346,10 @@ impl Instance {
                     0
                 }
             }
-            InstanceInner::UnverifiedStub { store, instance, .. } => instance
-                .get_memory(store, "memory")
-                .map(|m| m.data_size(store))
+            InstanceInner::UnverifiedStub(stub) => stub
+                .instance
+                .get_memory(&stub.store, "memory")
+                .map(|m| m.data_size(&stub.store))
                 .unwrap_or(0),
         }
     }
@@ -364,12 +367,13 @@ impl Instance {
                 }
                 Ok(out)
             }
-            InstanceInner::UnverifiedStub { store, instance, .. } => {
-                let mem = instance
-                    .get_memory(store, "memory")
+            InstanceInner::UnverifiedStub(stub) => {
+                let mem = stub
+                    .instance
+                    .get_memory(&stub.store, "memory")
                     .ok_or(Error::MemoryAccessOutOfBounds { offset, len })?;
                 let mut out = vec![0u8; len];
-                mem.read(store, offset as usize, &mut out)
+                mem.read(&stub.store, offset as usize, &mut out)
                     .map_err(|_| Error::MemoryAccessOutOfBounds { offset, len })?;
                 Ok(out)
             }
@@ -391,14 +395,15 @@ impl Instance {
                 }
                 Ok(())
             }
-            InstanceInner::UnverifiedStub { store, instance, .. } => {
-                let mem = instance
-                    .get_memory(&*store, "memory")
+            InstanceInner::UnverifiedStub(stub) => {
+                let mem = stub
+                    .instance
+                    .get_memory(&stub.store, "memory")
                     .ok_or(Error::MemoryAccessOutOfBounds {
                         offset,
                         len: bytes.len(),
                     })?;
-                mem.write(store, offset as usize, bytes)
+                mem.write(&mut stub.store, offset as usize, bytes)
                     .map_err(|_| Error::MemoryAccessOutOfBounds {
                         offset,
                         len: bytes.len(),
@@ -470,15 +475,13 @@ impl Instance {
                     unverified_stub_socket: None,
                 })
             }
-            InstanceInner::UnverifiedStub {
-                socket_id,
-                store,
-                instance,
-            } => {
-                let func = instance
-                    .get_func(&*store, export_name)
+            InstanceInner::UnverifiedStub(stub) => {
+                let socket_id = stub.socket_id;
+                let func = stub
+                    .instance
+                    .get_func(&stub.store, export_name)
                     .ok_or_else(|| Error::ExportNotFound(export_name.to_string()))?;
-                let _ = store.set_fuel(fuel);
+                let _ = stub.store.set_fuel(fuel);
                 let w_args: Vec<wasmi::Val> = args
                     .iter()
                     .map(|v| match *v {
@@ -488,10 +491,10 @@ impl Instance {
                         Value::F64Bits(b) => wasmi::Val::F64(wasmi::core::F64::from_bits(b)),
                     })
                     .collect();
-                let res_len = func.ty(&*store).results().len();
+                let res_len = func.ty(&stub.store).results().len();
                 let mut w_res = vec![wasmi::Val::I32(0); res_len];
-                let call_res = func.call(&mut *store, &w_args, &mut w_res);
-                let rem = store.get_fuel().unwrap_or(0);
+                let call_res = func.call(&mut stub.store, &w_args, &mut w_res);
+                let rem = stub.store.get_fuel().unwrap_or(0);
                 match call_res {
                     Ok(()) => {
                         let val = w_res.first().map(|v| match v {

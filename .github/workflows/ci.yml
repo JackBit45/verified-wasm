@@ -16,35 +16,140 @@ jobs:
   verify-and-fuzz:
     name: Rattle + Dual-Kernel AnTT + 10k wasm-smith + Cachegrind Ratchet (ubuntu-24.04)
     runs-on: ubuntu-24.04
+    env:
+      BAZEL_JOBS: "4"
+      VERIFIED_WASM_BAZEL_DISK_CACHE: ${{ runner.temp }}/vwasm-bazel-disk-cache
     steps:
       - name: Checkout VerifiedWasm
         uses: actions/checkout@v4
 
-      - name: Install Deterministic CI Dependencies (Valgrind Cachegrind & Bazelisk)
+      - name: Ensure GitHub Runner Disk Headroom & Bazel JVM Cap
+        run: |
+          FREE_GIB="$(df -BG / | awk 'NR==2 {gsub(/G/, "", $4); print $4}')"
+          if [[ "${GITHUB_ACTIONS:-}" == "true" && "${FREE_GIB:-0}" -lt 25 ]]; then
+            echo "Reclaiming unused preinstalled runner toolchains (free=${FREE_GIB}G < 25G)..."
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+            df -h /
+          fi
+          if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+            echo "startup --host_jvm_args=-Xmx2560m" >> "$HOME/.bazelrc"
+          fi
+
+      - name: Install Deterministic CI Dependencies (Valgrind Cachegrind, Musl, Zstd & Bazelisk)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends valgrind libc6-dbg build-essential python3
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            curl \
+            git \
+            libc6-dbg \
+            musl-tools \
+            python3 \
+            valgrind \
+            zstd
           curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /tmp/bazel
           chmod +x /tmp/bazel
           sudo mv /tmp/bazel /usr/local/bin/bazel
 
-      - name: Install Rust Toolchain
+      - name: Install Rust Toolchain (stable + clippy + x86_64-unknown-linux-musl)
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-unknown-linux-musl
 
-      - name: Restore or Bootstrap Rattle + AnTT + x86-model SDK Cache
+      - name: Restore Pre-Bootstrapped Rattle + AnTT + x86-model SDK Cache
         id: rattle-cache
         uses: actions/cache@v4
         with:
           path: /opt/rattle
-          key: verifiedwasm-rattle-sdk-ubuntu2404-v1
+          key: verifiedwasm-rattle-sdk-ubuntu2404-v1-${{ vars.RATTLE_SDK_SHA256 || 'default' }}
+          restore-keys: |
+            verifiedwasm-rattle-sdk-ubuntu2404-v1
 
-      - name: Bootstrap Rattle SDK if Cache Miss
-        if: steps.rattle-cache.outputs.cache-hit != 'true'
+      - name: Provision Rattle SDK (Prebuilt Release Tarball or >=28 GiB Source Bootstrap)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RATTLE_SDK_TARBALL_URL: ${{ vars.RATTLE_SDK_TARBALL_URL }}
+          RATTLE_SDK_SHA256: ${{ vars.RATTLE_SDK_SHA256 }}
+          RATTLE_REPO_URL: ${{ vars.RATTLE_REPO_URL }}
         run: |
-          sudo mkdir -p /opt/rattle && sudo chown -R "$USER:$USER" /opt/rattle
+          set -euo pipefail
+          if [[ -x /opt/rattle/rattle/build/rattle && -x /opt/rattle/antt/target/release/antt && -x /opt/rattle/antt/target/release/antt-core && -d /opt/rattle/x86-model ]]; then
+            echo "Cached Rattle SDK under /opt/rattle is already complete."
+            exit 0
+          fi
+
+          sudo rm -rf /opt/rattle
+          sudo mkdir -p /opt/rattle
+          sudo chown -R "$USER:$USER" /opt/rattle
+
+          DEFAULT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/rattle-sdk-v1/rattle-sdk-linux-x86_64.tar.zst"
+          SDK_URL="${RATTLE_SDK_TARBALL_URL:-$DEFAULT_URL}"
+          ARCHIVE="${RUNNER_TEMP:-/tmp}/rattle-sdk-linux-x86_64.tar.zst"
+          rm -f "$ARCHIVE"
+
+          DOWNLOADED=0
+          echo "Attempting to download pre-bootstrapped Rattle SDK from: $SDK_URL"
+          if curl -fsSL --retry 3 "$SDK_URL" -o "$ARCHIVE"; then
+            DOWNLOADED=1
+          elif [[ -z "${RATTLE_SDK_TARBALL_URL:-}" ]] && command -v gh >/dev/null 2>&1; then
+            echo "Public URL unavailable; attempting authenticated GitHub Release download (tag rattle-sdk-v1)..."
+            if gh release download rattle-sdk-v1 --repo "$GITHUB_REPOSITORY" --pattern "rattle-sdk-linux-x86_64.tar.zst" --output "$ARCHIVE"; then
+              DOWNLOADED=1
+            fi
+          fi
+
+          if [[ "$DOWNLOADED" -eq 1 && -s "$ARCHIVE" ]]; then
+            if [[ -n "${RATTLE_SDK_SHA256:-}" ]]; then
+              echo "Verifying RATTLE_SDK_SHA256 (${RATTLE_SDK_SHA256})..."
+              printf '%s  %s\n' "$RATTLE_SDK_SHA256" "$ARCHIVE" | sha256sum --check --strict || {
+                echo "::error::SHA-256 mismatch on downloaded Rattle SDK archive (expected ${RATTLE_SDK_SHA256})" >&2
+                rm -f "$ARCHIVE"
+                exit 1
+              }
+            fi
+            tar --zstd -xf "$ARCHIVE" -C /opt/rattle
+            rm -f "$ARCHIVE"
+            # Handle optional single top-level wrapper directory in archive
+            if [[ ! -d /opt/rattle/rattle ]]; then
+              SUBDIR="$(find /opt/rattle -mindepth 1 -maxdepth 1 -type d | head -n 1 || true)"
+              if [[ -n "$SUBDIR" && -d "$SUBDIR/rattle" ]]; then
+                shopt -s dotglob
+                mv "$SUBDIR"/* /opt/rattle/
+                rmdir "$SUBDIR"
+                shopt -u dotglob
+              fi
+            fi
+            test -x /opt/rattle/rattle/build/rattle
+            test -x /opt/rattle/antt/target/release/antt
+            test -x /opt/rattle/antt/target/release/antt-core
+            test -d /opt/rattle/x86-model
+            echo "Successfully provisioned pre-bootstrapped Rattle SDK in /opt/rattle."
+            exit 0
+          fi
+          rm -f "$ARCHIVE"
+
+          MEM_KIB="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
+          MEM_GIB="$(awk -v k="${MEM_KIB:-0}" 'BEGIN {printf "%.1f", k / 1048576.0}')"
+          # 28 GiB = 29,360,128 KiB (cold Rattle 5-stage self-hosting bootstrap requires >= 32 GiB nominal RAM)
+          if [[ "${MEM_KIB:-0}" -lt 29360128 ]]; then
+            echo "::error::Prebuilt Rattle SDK tarball not found at ${SDK_URL} (and no Actions cache hit), and this runner only has ${MEM_GIB} GiB RAM (< 28 GiB required for cold 4-6h Rattle self-hosting bootstrap). To fix: run './scripts/package_rattle_sdk.sh --out /tmp/rattle-sdk-linux-x86_64.tar.zst' on a >=32 GiB machine and upload it via 'gh release create rattle-sdk-v1 /tmp/rattle-sdk-linux-x86_64.tar.zst /tmp/rattle-sdk-linux-x86_64.tar.zst.sha256', set vars.RATTLE_SDK_TARBALL_URL, or run CI on a >=32 GiB runner." >&2
+            exit 1
+          fi
+
+          echo "Runner has ${MEM_GIB} GiB RAM (>= 28 GiB); performing full source bootstrap of Rattle + AnTT..."
           git clone --depth 1 "${RATTLE_REPO_URL:-https://github.com/anthropics/rattle.git}" /opt/rattle
-          cd /opt/rattle/antt && cargo build --release --bin antt --bin antt-core
-          cd /opt/rattle/rattle && ./bootstrap.sh
+          rustup target add x86_64-unknown-linux-musl
+          (
+            cd /opt/rattle/antt
+            rustup target add x86_64-unknown-linux-musl
+            cargo build --release --bin antt --bin antt-core
+          )
+          (
+            cd /opt/rattle/rattle
+            ./bootstrap.sh
+          )
 
       - name: Link Read-Only Rattle SDK
         run: |
@@ -53,7 +158,14 @@ jobs:
 
       - name: Build & Prove VerifiedWasm Core, Whole-Program Verdict Binary & libverified_wasm.so
         run: |
+          BAZEL_JOBS_FLAG=()
+          if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+            BAZEL_JOBS_FLAG=("--jobs=4" "--local_resources=memory=HOST_RAM*.65")
+          fi
+          mkdir -p "$VERIFIED_WASM_BAZEL_DISK_CACHE"
           bazel build \
+            "${BAZEL_JOBS_FLAG[@]}" \
+            "--disk_cache=$VERIFIED_WASM_BAZEL_DISK_CACHE" \
             //bricks/sockets \
             //crates/verified_wasm_core \
             //crates/verified_wasm_verdict \
@@ -62,6 +174,10 @@ jobs:
           cp -f bazel-bin/crates/verified_wasm_verdict/verified_wasm_verdict bin/verified_wasm_verdict
           cp -f bazel-bin/crates/verified_wasm_ffi/libverified_wasm.so lib/libverified_wasm.so
           chmod +x bin/verified_wasm_verdict
+
+      - name: Clippy Lint Gate (`-D warnings` Across All Workspace Targets & Bench Engines)
+        run: |
+          cargo clippy --workspace --all-targets --features verified-wasm/bench-engines -- -D warnings
 
       - name: Build Rust `verified-wasm` Crate, Ratchet Runner & Differential Oracle (`wasmtime` + `wasmi` + `wasm-smith`)
         run: |

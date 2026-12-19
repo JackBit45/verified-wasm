@@ -49,7 +49,7 @@ fn measure_delta<F: FnMut()>(pmu: Option<&UserInsnCounter>, mut f: F) -> (Option
     }
     // Isolated retired instructions via (K=5 - K=1)/4
     let insns = pmu.and_then(|counter| {
-        let c1 = counter.measure(|| f())?;
+        let c1 = counter.measure(&mut f)?;
         let c5 = counter.measure(|| {
             for _ in 0..5 {
                 f();
@@ -143,13 +143,13 @@ fn main() {
 
     let t0 = Instant::now();
     for _ in 0..iters_val {
-        let _ = wasmi::Module::validate(&wasmi_eng, &blake_wasm).unwrap();
+        wasmi::Module::validate(&wasmi_eng, &blake_wasm).unwrap();
     }
     let wasmi_val_mbs = total_mb / t0.elapsed().as_secs_f64();
 
     let t0 = Instant::now();
     for _ in 0..iters_val {
-        let _ = wasmtime::Module::validate(&clift_eng, &blake_wasm).unwrap();
+        wasmtime::Module::validate(&clift_eng, &blake_wasm).unwrap();
     }
     let wt_val_mbs = total_mb / t0.elapsed().as_secs_f64();
 

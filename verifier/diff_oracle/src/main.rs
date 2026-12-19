@@ -404,34 +404,36 @@ fn run_wasm_smith_campaign(
     wt_eng: &wasmtime::Engine,
     report: &mut OracleReport,
 ) -> Result<(), String> {
-    let mut smith_cfg = wasm_smith::Config::default();
-    smith_cfg.min_funcs = 1;
-    smith_cfg.max_funcs = 3;
-    smith_cfg.min_imports = 0;
-    smith_cfg.max_imports = 0;
-    smith_cfg.min_tables = 0;
-    smith_cfg.max_tables = 0;
-    smith_cfg.min_memories = 0;
-    smith_cfg.max_memories = 1;
-    smith_cfg.max_memory32_bytes = 2 * 65536;
-    smith_cfg.min_globals = 0;
-    smith_cfg.max_globals = 2;
-    smith_cfg.max_instructions = 48;
-    smith_cfg.allow_floats = false;
-    smith_cfg.simd_enabled = false;
-    smith_cfg.relaxed_simd_enabled = false;
-    smith_cfg.reference_types_enabled = false;
-    smith_cfg.multi_value_enabled = false;
-    smith_cfg.bulk_memory_enabled = false;
-    smith_cfg.memory64_enabled = false;
-    smith_cfg.tail_call_enabled = false;
-    smith_cfg.exceptions_enabled = false;
-    smith_cfg.gc_enabled = false;
-    smith_cfg.threads_enabled = false;
-    smith_cfg.saturating_float_to_int_enabled = false;
-    smith_cfg.sign_extension_ops_enabled = false;
-    smith_cfg.allow_start_export = false;
-    smith_cfg.export_everything = true;
+    let smith_cfg = wasm_smith::Config {
+        min_funcs: 1,
+        max_funcs: 3,
+        min_imports: 0,
+        max_imports: 0,
+        min_tables: 0,
+        max_tables: 0,
+        min_memories: 0,
+        max_memories: 1,
+        max_memory32_bytes: 2 * 65536,
+        min_globals: 0,
+        max_globals: 2,
+        max_instructions: 48,
+        allow_floats: false,
+        simd_enabled: false,
+        relaxed_simd_enabled: false,
+        reference_types_enabled: false,
+        multi_value_enabled: false,
+        bulk_memory_enabled: false,
+        memory64_enabled: false,
+        tail_call_enabled: false,
+        exceptions_enabled: false,
+        gc_enabled: false,
+        threads_enabled: false,
+        saturating_float_to_int_enabled: false,
+        sign_extension_ops_enabled: false,
+        allow_start_export: false,
+        export_everything: true,
+        ..Default::default()
+    };
 
     let mut rng = SplitMix64::new(salt ^ 0x517C_C1B7_2722_0A95);
     let mut raw_seed = vec![0u8; 384];

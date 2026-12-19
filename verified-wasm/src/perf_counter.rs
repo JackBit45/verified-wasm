@@ -106,7 +106,7 @@ pub fn pin_current_thread_to_core(core_id: usize) -> bool {
         let mut set: libc::cpu_set_t = std::mem::zeroed();
         libc::CPU_ZERO(&mut set);
         libc::CPU_SET(core_id, &mut set);
-        return libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set) == 0;
+        libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set) == 0
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -120,12 +120,11 @@ pub fn rdtsc_cycles() -> u64 {
     #[cfg(target_arch = "x86_64")]
     unsafe {
         let mut aux: u32 = 0;
-        let lo = core::arch::x86_64::__rdtscp(&mut aux);
-        return lo;
+        core::arch::x86_64::__rdtscp(&mut aux)
     }
     #[cfg(not(target_arch = "x86_64"))]
     {
-        Instant::now().elapsed().as_nanos() as u64
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0)
     }
 }
 

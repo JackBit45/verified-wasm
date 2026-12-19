@@ -14,14 +14,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       git \
       libc6-dbg \
+      musl-tools \
       python3 \
       valgrind \
+      zstd \
     && curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /usr/local/bin/bazel \
     && chmod 0755 /usr/local/bin/bazel \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Rust toolchain (for W3C `.wast` + 10,000-module `wasm-smith` differential oracle & `ratchet_runner`)
-RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.85.0 --profile minimal
+# Install Rust `stable` toolchain (matching workspace Cargo.lock) + clippy + musl target for Rattle/AnTT
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
+      --default-toolchain stable \
+      --profile minimal \
+      --component clippy \
+      --target x86_64-unknown-linux-musl
 
 # Stage prebuilt Rattle + AnTT + x86-model SDK under /opt/rattle (read-only)
 WORKDIR /workspace

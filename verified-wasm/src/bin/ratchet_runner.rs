@@ -31,7 +31,7 @@ struct RatchetRunReport {
 fn measure_once_and_k<F: FnMut()>(pmu: Option<&UserInsnCounter>, mut f: F) -> (Option<u64>, u64) {
     f();
     let insns = pmu.and_then(|c| {
-        let c1 = c.measure(|| f())?;
+        let c1 = c.measure(&mut f)?;
         let c5 = c.measure(|| {
             for _ in 0..5 {
                 f();
