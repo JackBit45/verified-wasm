@@ -3,8 +3,8 @@
 - **Initiative & Domain:** **VerifiedWasm** (`verifiedwasm.org` · `runs on pnp.fun`, `site/CNAME` = `verifiedwasm.org`)
 - **Scope:** 100% pure, standard W3C WebAssembly Core 2.0 runtime & single-pass x86-64 baseline JIT (`libverified_wasm.so` + Rust embedding crate `verified-wasm`)
 - **Formal Toolchain:** Anthropic **Rattle + AnTT** (`x86-model`, dual-kernel `antt-core --kernel both` + `rattle verdict`)
-- **3-Layer Lifecycle:** **`1. Build Def -> 2. Build Impl -> 3. Optimise`** with automatic `IMPL -> OPTIMISE` promotion, 3-tier superlinear jump multipliers (`1.0x / 2.0x / 4.0x`), and **20% (`2,000 bps`) cross-layer royalty attribution**
-- **Target Host & CI Compatibility:** Verified natively on Linux x86-64 (`AMD Ryzen 9 5900X`) and configured for standard GitHub Actions `ubuntu-24.04` runners (`.github/workflows/ci.yml`, `verifier/Dockerfile` with live Valgrind Cachegrind `Ir` `--smc-check=all-non-file` deterministic backend + `perf_event_open` bare-metal PMU backend).
+- **3-Layer Lifecycle & Stage-2 Universal Scoreboard:** **`1. Build Def -> 2. Build Impl -> 3. Optimise`** (`wasm-core20-x86-64-universal-v2`) scored on 8-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_8 + worst_8) // 2` (`Day-0 S = 34,686`, `min_step_delta = 250`, per-workload regression cap `<= +20%`), with automatic `IMPL -> OPTIMISE` promotion, 3-tier jump multipliers (`1.0x / 2.0x / 4.0x`), and **20% (`2,000 bps`) cross-layer royalty attribution**
+- **Target Host & CI Compatibility:** Verified natively on Linux x86-64 (`AMD Ryzen 9 5900X`) with `±0` bit-exact Cachegrind determinism across `{K=1, K=3, K=5}` OS processes and configured for standard GitHub Actions `ubuntu-24.04` runners (`.github/workflows/ci.yml`, `verifier/Dockerfile`).
 
 ---
 
@@ -16,12 +16,12 @@
 | **`x86-model` Encoder, Decode & Dispatch Proofs** | `jit_proofs/src/*.antt` | **984** | Dual-kernel `antt-core --kernel both` (**128** admitted decls: `X86.Decode` + `X86.Insn.Instr.dispatch` across Intel/AMD/APX) | `0` axioms, `0` holes |
 | **Shared Lemma Stdlib (`VerifiedWasmLemmas`)** | `lemmas/src/*.antt` | **109** | Dual-kernel `antt-core --kernel both` (**12** admitted decls, 20% reuse royalties) | `0` axioms, `0` holes |
 | **Frozen Socket & Refutation Contracts** | `bricks/sockets/src/*.antt` | **156** | Dual-kernel `antt-core --kernel both` (**16** admitted decls across Stages 1–4 + refutation records) | `0` axioms, `0` holes |
-| **Proved Runtime Core (`verified_wasm_core`)** | `crates/verified_wasm_core/` | **4,165** | Rattle `proved = True` (Stage 1 Decoder/Validator + Stage 2 Interp + Stage 3 x86-64 JIT) | `0` user axioms, `0` `unsafe` |
+| **Proved Runtime Core (`verified_wasm_core`)** | `crates/verified_wasm_core/` | **4,215** | Rattle `proved = True` (Stage 1 Decoder/Validator + Stage 2 Interp + Stage 3 x86-64 JIT) | `0` user axioms, `0` `unsafe` |
 | **Whole-Program Verdict ELF (`verified_wasm_verdict`)** | `crates/verified_wasm_verdict/` | **94** | Rattle `proved = True`, `o3 = True`, `axioms = []`, `rattle verdict` (`EXIT=0`, `228 KiB` ELF) | `0` user axioms, `0` `unsafe` |
 | **Strict `W^X` & Guarded Arena Runner (`wx_runner.c`)** | `crates/verified_wasm_ffi/wx_runner.c` | **260** | Auditable C11 (`mmap` RW -> `mprotect` RX, `/proc/self/maps` `r-xp` self-audit, `MAP_NORESERVE` + 64 KiB `PROT_NONE` guard pages) | Never `PROT_WRITE|PROT_EXEC` |
 
-- **Standalone AnTT Proof Check (`spec` + `bricks/sockets` + `jit_proofs` + `lemmas`):** **423 modules**, **32,005 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` in **~5.2s** with **0 axioms** (even without classical `ac`/`lem`).
-- **Full 21-Cache Rattle Whole-Program Proof Closure (`checked_linux_logic` + `verified_wasm_logic` + `core`/`os`/`access`/`global`/`alloc`/`heap`/`std` + `verified_wasm_core` + `verified_wasm_verdict`):** **7,339 modules**, **1,442,303 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` (`--allow-axioms Prim.Axiom.lem,Prim.Axiom.ac`, zero user or foreign axioms).
+- **Standalone AnTT Proof Check (`spec` + `bricks/sockets` + `jit_proofs` + `lemmas`):** **423 modules**, **32,007 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` with **0 axioms**.
+- **Full 21-Cache Rattle Whole-Program Proof Closure:** **7,339 modules**, **1,442,303 kernel items**, `passed` in **both** `kernel: new` and `kernel: proved` (`--allow-axioms Prim.Axiom.lem,Prim.Axiom.ac`, zero user or foreign axioms).
 
 ---
 
@@ -35,62 +35,56 @@
 | **4** | `v128` SIMD & Architectural Speed Ratchets | 32 | **32** | **1** (3.1%) | 20 SIMD | **12** (1 proved + 11 arch) |
 | **All** | **Total Compositional DAG (`max_dag_depth = 21`, `356` edges)** | **180** | **180 (+ `OPEN_DEF`)** | **113 (62.8%)** | **56** | **124** (56 `LOCKED_UNTIL_IMPL`) |
 
-### First-Class 3-Layer Lifecycle & Cross-Layer Economics
+### Stage-2 Universal 8-Workload Realism Scoreboard (`wasm-core20-x86-64-universal-v2`)
 
-1. **Layer 1 — `Build Def` (`proposals/schema.json`, `--mode def`):** All 180 Day-0 Core 2.0 + `v128` SIMD sockets have `lifecycle.def.status == "sealed_day0"`. Post-Core-2.0 W3C standard proposals (`tail-call`, `multi-memory`, `extended-const`, `exception-handling`, `gc`, `relaxed-simd`, `threads`, `memory64`, `wide-arithmetic`, `custom-page-sizes`) enter through `proposals/<brick-id>/{def.json, *.antt, *.wast}` where `verify_submission.py --mode def` enforces immutability of existing sealed sockets, dual-kernel `antt-core --kernel both` typechecking, connective-sound Frozen-Spec Anchoring against `VerifiedWasmSpec`, and `.wast` vs `wasmtime` differential agreement (`0` divergence).
-2. **Layer 2 — `Build Impl` (`--mode full`):** All 56 open `UNVERIFIED_STUB` sockets compile against frozen traits (`hour1_unlocked: true`) inside the Ship-of-Theseus spine (`verified-wasm/src/theseus_spine.rs`). Dissolving an `UNVERIFIED_STUB` socket in zero-axiom Rattle + AnTT **automatically promotes** that socket from `LOCKED_UNTIL_IMPL` to `OPEN_OPTIMISE` (`current_rung: 0`).
-3. **Layer 3 — `Optimise` (`--mode optimise`, 3-Tier Jump Multipliers & Anti-Split-PR Rule):** Every proved socket (`113` Day-0 + every swarm-proved socket) and all `11` Stage-4 architectural ratchets expose three prose-free numeric Cachegrind `Ir` stretch targets relative to standing record $S$ (`Day-0 S = 39,578,893 Ir`, `min_step_delta = 500,000 Ir`) while preserving frozen Layer-1 contracts:
-   - **`Step (-2% / 200 bps)`**: `new_ir <= min(floor(0.98 * S), S - 500,000)` (`<= 38,787,315 Ir`) -> **`1.0x`** points
-   - **`Leap (-6% / 600 bps)`**: `new_ir <= min(floor(0.94 * S), S - 500,000)` (`<= 37,204,159 Ir`) -> **`2.0x`** points
-   - **`Architectural (-15% / 1,500 bps)`**: `new_ir <= min(floor(0.85 * S), S - 500,000)` (`<= 33,642,059 Ir`) -> **`4.0x`** points
-   *(Drip-feeding minor incremental tweaks across sequential PRs earns `0` points / `accept: false`.)*
-4. **Cross-Layer 20% (`2,000 bps`) Royalty Attribution:** Enforced across `royalty_chain` in `bricks/manifest.json`, `.open-math/open.json`, and `.open-math/open-policy.json` (`Layer 1 Def` author -> `Layer 2 Impl` + `VerifiedWasmLemmas` authors -> prior `Layer 3 Optimise` rung authors).
-5. **Spec-Bug Refutation Bounties (`refutations/`, `--mode refutation`):** Full 100% brick credit for dual-kernel kernel-pinned `FrozenSocketRefutation` (`SocketType → ⊥`) proofs against defective open `VerifiedWasmSockets.Sockets` contracts.
-6. **In-Flight Claim Radar & Non-Functional Envelopes:** `inFlightPRs` (`<= 1` claim per branch), `100..1,600 pts` base tiers (`1.25x / 1.5x / 2.0x` aging at `48h / 96h / 168h`), `0` transitive hot-path heap allocations, `<= 400 LOC` per single-brick module, `<= 32 KiB` binary delta, and `< 30s` incremental AnTT check time.
+- **Differential Virtual-Cycle Protocol:** Each of the 8 orthogonal W3C workloads runs at `{K=1, K=3, K=5}` repetitions inside a fixed-length stack-invariant Cachegrind sandbox (`--I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64`, `setarch x86_64 -R`) with per-rep input re-seeding `splitmix64(base_salt ^ (rep * 0x9E3779B97F4A7C15))` (`rep = 0` cancels `K = 1` algebraically with **`±0` bit-exact determinism**, while `reps = 1..4` execute 4 distinct salted inputs). Raw 13-counter vectors are subtracted before projecting `vcyc = (ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds) // 4`, normalized by `score_w = vcyc // work_units_w`, and combined via:
+  $$\text{cg\_universal\_score} = \lfloor (\text{mean\_8} + \text{worst\_8}) / 2 \rfloor$$
+- **Day-0 Standing Record `S = 34,686` (`mean_8 = 28,817`, `worst_8 = 40,556`, `min_step_delta = 250`, per-workload regression cap `<= +20%`):**
+  - **`Step (-2% / 200 bps)`**: `<= 33,992` -> **`1.0x`** points
+  - **`Leap (-6% / 600 bps)`**: `<= 32,604` -> **`2.0x`** points
+  - **`Architectural (-15% / 1,500 bps)`**: `<= 29,483` -> **`4.0x`** points
 
 ---
 
-## 3. W3C Conformance, Real Workloads, 12,000-Module `wasm-smith` Fuzzing & Red-Team Results
+## 3. W3C Conformance, 8 Universal Workloads, 12,000-Module `wasm-smith` Fuzzing & 70-Exploit Red-Team
 
-- **Real End-to-End `.wasm` Workloads (100% bit-exact value, memory, trap & single-instruction remaining-fuel parity between Stage 2 Proved Interpreter & Stage 3 Proved Native x86-64 JIT):**
-  - Iterative & recursive Fibonacci (`fib_iter(35) = 9227465`, `fib_rec(16) = 987`) and 64-bit iterative & recursive Factorial (`20! = 2432902008176640000`).
-  - In-memory **Adler-32** (`"Wikipedia"` -> `0x11e60398` and 4 KiB buffer -> `0x1ca9f86a`).
-  - Full 10-round **RFC 7693 Blake2s-256** over guest linear memory (`""` -> `69217a3079908094e11121d042354a7c1f55b6482ca1a51e1b250dfd1ed0eef9`, `"abc"` -> `508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982`).
-  - Boundary & concurrency stress tests: `> 512`-page (`600..700` pages / up to `65,536` pages = `4 GiB`) `memory.grow(0)` & high-page load/store parity; `512`-local deep recursion (`depth = 35`) & `64`-level nested `block`/`if` stacks; cross-thread `Instance: Send` migration & 8-thread parallel JIT execution; C-ABI dirty upper-32-bit `i32` argument normalization; OOB memory (`65533`, `65536`, `-1`), `0xFFFFFFFF + 4` 32-bit wraparound trap, `i32.div_s(INT_MIN, -1)` -> `IntegerOverflow` (zero host `SIGFPE`), `i32.rem_s(INT_MIN, -1) == 0`, div-by-zero, call-stack exhaustion, full `0..=250` `OutOfFuel` deterministic cutoff sweep, overlong LEB128 rejections, stack underflow rejection, and `wasm_floats_enabled = false` float rejection.
+- **8 Universal Realism `.wasm` Workloads + Conformance & Trap Suite (`cargo test --release --locked -p verified-wasm`):**
+  - Exact Stage-2 Proved Interpreter vs Stage-3 Proved x86-64 JIT value, memory, trap, and single-instruction remaining-fuel parity verified across `int_alu_loops`, `call_frames_recursion`, `sfi_mem_streaming`, `blake2s_rot_spill`, and `decode_validate_compile` (`24,454`-byte 65-function canonical LEB128 `.wasm` bundle with `executed_by_proved_core == true`), plus pure-Rust reference & guest-memory parity across `cfg_branch_sort`, `ieee754_float_kernel`, and `simd_v128_kernel` (including bit-exact parity of the Winch 29 scalar-lane fallback).
 - **Official W3C `.wast` `spectest`, 56 Per-Brick Probes & 12,000-Module `wasm-smith` Differential Campaign (`verifier/last_full_verify.json`):**
   - Per-brick isolated W3C probes (`brick_probes.rs`): **56 / 56** open `UNVERIFIED_STUB` probes verified.
-  - `.wast` suites passed: **4 / 4** (**66 / 66** assertions: **53** proved core + **13** Ship-of-Theseus full-W3C multi-value, sign-ext, IEEE-754 float/canonical-NaN, `br_table`, and `call_indirect` assertions).
-  - Salted runtime-synthesized withheld modules passed: **32 / 32** (including byte-for-byte guest memory comparison vs `wasmtime`).
+  - `.wast` suites passed: **4 / 4** (**66 / 66** assertions).
+  - Salted runtime-synthesized withheld modules passed: **32 / 32** (verified across both canonical salt and fresh `os.urandom(8)` dynamic salt with `proved_core == true`).
   - `wasm-smith` differential fuzzing vs `wasmtime` across 3 waves (`10,000` Core Day-0 + `1,000` Extended Float/Bulk/Table + `1,000` `v128` SIMD): **12,000 / 12,000 modules passed** (**0 mismatches**).
-- **Live Deterministic Speed-Ratchet Verification (Both CI & Hardware Backends):**
-  - **Valgrind Cachegrind (`--metric-backend cachegrind --smc-check=all-non-file`):** Live executed across public + salted withheld `.wasm` corpus -> **`39,578,893` `Ir`** standing baseline (`Step <= 38,787,315 Ir`, `Leap <= 37,204,159 Ir`, `Architectural <= 33,642,059 Ir`).
-  - **Hardware PMU (`--metric-backend perf`):** Live executed on pinned Ryzen 9 5900X core -> **`2,269,653` retired user x86-64 `instructions:u`** (`1,330,566` median cycles).
-- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **66 / 66 adversarial exploits deterministically caught** (all 50 foundational proof/lexer/sandbox/anchor exploits + 16 dedicated 3-Layer `Def -> Impl -> Optimise`, circular/contradictory/decoy Layer-1 contract, extension-manifest smuggling, unmodified-module, multi-brick double-dipping & stretch-tier multiplier inflation exploits, plus 5 positive end-to-end verifications).
+- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **70 / 70 adversarial exploits deterministically caught** (all 66 proof/lexer/sandbox/anchor/3-layer lifecycle exploits + 4 dedicated `(mean_8 + worst_8) // 2` single-workload overfitting, per-workload `> +20%` catastrophic regression tradeoff, 8-workload export-name/`AtomicUsize` rep-counter sniffing, and live Valgrind Cachegrind `K=1` `Ir`/cache burn manipulation exploits, plus 5 positive end-to-end 3-layer lifecycle checks).
 
 ---
 
-## 4. Head-to-Head Performance Benchmarks (`AMD Ryzen 9 5900X`, Pinned Core, Fuel Metering Enabled)
+## 4. Head-to-Head 8-Workload Performance Benchmarks (`AMD Ryzen 9 5900X`, Pinned Core, Fuel Metering Enabled)
 
-### Engine Throughput, Compile Latency & Artifact / TCB Size
+### Engine Universal Scoreboard (`(mean_8 + worst_8) // 2`), Throughput, Latency & TCB Size
 
-| Engine | Validation Throughput | Compile + Instantiate Latency | Library / Binary Size | Formally Verified TCB |
-|--------|----------------------:|------------------------------:|----------------------:|----------------------:|
-| **VerifiedWasm Stage 2 (Proved Interpreter)** | **222.5 MB/s** | **92.3 µs** | **336 KiB** (`libverified_wasm.so`) | **6,706 LOC** (Rattle + AnTT) |
-| **VerifiedWasm Stage 3 (Proved x86-64 JIT)** | **222.5 MB/s** | **92.3 µs** | **336 KiB** (`libverified_wasm.so`) | **6,706 LOC** (Rattle + AnTT) |
-| `wasmi` 0.40 (Unverified Rust Interpreter) | 187.8 MB/s | 20.1 µs | ~1,850 KiB | Unverified |
-| Wasmtime 29 `Winch` (Unverified Baseline JIT) | 186.4 MB/s | 522.5 µs (**5.7x slower**) | ~16,400 KiB (**48.8x larger**) | Unverified |
-| Wasmtime 29 `Cranelift` (Unverified Opt JIT) | 186.4 MB/s | 1,661.8 µs (**18.0x slower**) | ~16,400 KiB (**48.8x larger**) | Unverified |
+| Engine | Universal Score (`(mean_8 + worst_8) // 2`) | `mean_8` / `worst_8` (Bottleneck) | Validation Throughput | Compile + Instantiate | Artifact Size | Formally Verified TCB |
+|--------|--------------------------------------------:|----------------------------------:|----------------------:|----------------------:|--------------:|----------------------:|
+| **VerifiedWasm Stage 2 (Proved Interpreter)** | `293,621` | `194,701` / `392,541` (`sfi_mem_streaming`) | **226.1 MB/s** | **95.8 µs** | **336 KiB** | **6,756 LOC** (Rattle + AnTT) |
+| **VerifiedWasm Stage 3 (Proved x86-64 JIT)** | **`34,686`** (**Day-0 Starter `S`**) | **`28,817` / `40,556`** (`simd_v128_kernel`) | **226.1 MB/s** | **95.8 µs** | **336 KiB** | **6,756 LOC** (Rattle + AnTT) |
+| Wasmtime 29 `Cranelift` (Unverified Opt JIT, 8-wl) | `33,667` (`2,620` 7-wl exec mean) | `9,519` / `57,815` (`decode_validate_compile`) | 176.7 MB/s | 1,616.9 µs (**16.9x slower**) | ~16,400 KiB | Unverified |
+| `wasmi` 0.45 (Unverified Rust Interpreter) | `29,530` | `24,668` / `34,392` (`call_frames_recursion`) | 199.0 MB/s | 20.6 µs | ~1,850 KiB | Unverified |
+| Wasmtime 29 `Winch` (Unverified Baseline JIT) | `12,369` | `6,828` / `17,910` (`simd_v128_kernel`*) | 176.7 MB/s | 513.3 µs (**5.4x slower**) | ~16,400 KiB | Unverified |
 
-### Workload Execution: Retired User x86-64 Instructions (`instructions:u`) & Pinned Median Cycles
+### Per-Workload Cachegrind Virtual-Cycle Score (`vcyc // work_units`) & Pinned Hardware PMU Cycles
 
-| Workload (Verified Output) | VerifiedWasm Stage 2 (Interp) | **VerifiedWasm Stage 3 (Proved x86-64 JIT)** | `wasmi` 0.40 | Wasmtime `Winch` | Wasmtime `Cranelift` |
-|----------------------------|------------------------------:|---------------------------------------------:|-------------:|-----------------:|---------------------:|
-| `fib_iter(500)` (`315178285`) | 846,550 insns / 182,058 cyc | **77,468 insns / 50,125 cyc** | 68,128 insns / 27,676 cyc | 15,871 insns / 3,283 cyc | 7,352 insns / 1,304 cyc |
-| `fib_rec(16)` (`987`) | 3,654,579 insns / 927,950 cyc | **361,071 insns / 170,496 cyc** (**1.95x faster / 3.14x fewer insns than `wasmi`**) | 1,132,166 insns / 331,964 cyc | 169,529 insns / 33,559 cyc | 142,389 insns / 24,919 cyc |
-| `adler32(4 KiB)` (`0x1ca9f86a`) | 10,293,197 insns / 2,185,802 cyc | **976,966 insns / 600,251 cyc** (**1.10x faster / 1.12x fewer insns than `wasmi`**) | 1,098,457 insns / 660,431 cyc | 192,892 insns / 55,786 cyc | 98,669 insns / 55,768 cyc |
-| `blake2s_256(512 B)` (`0x76f3cdfc`) | 11,255,653 insns / 2,982,042 cyc | **1,041,854 insns / 621,886 cyc** (**1.12x faster / 1.72x fewer insns than `wasmi`**) | 1,790,208 insns / 695,267 cyc | 205,008 insns / 43,391 cyc | 128,330 insns / 27,759 cyc |
+| Workload (`work_units`, Day-0 Status) | VerifiedWasm S2 Interp | **VerifiedWasm S3 Proved JIT** | `wasmi` 0.45 | Wasmtime 29 `Winch` | Wasmtime 29 `Cranelift` |
+|---------------------------------------|-----------------------:|-------------------------------:|-------------:|--------------------:|------------------------:|
+| `simd_v128_kernel` (`wu=24`, Open `v128` Socket) | 40,526 (501k cyc) | **`40,556`** (**#1 `worst_8`**, 425k cyc) | 33,104 (453k cyc) | 17,910* (120k cyc) | 2,364 (31k cyc) |
+| `ieee754_float_kernel` (`wu=26`, Open `f64` Socket) | 38,687 (341k cyc) | **`38,737`** (#2 queue, 221k cyc) | 31,446 (256k cyc) | 4,485 (93k cyc) | 2,583 (71k cyc) |
+| `blake2s_rot_spill` (`wu=24`, **Proved Day-0**) | 300,371 (2.98M cyc) | **`35,485`** (#3 queue, 376k cyc) | 17,377 (130k cyc) | 2,615 (19k cyc) | 2,658 (22k cyc) |
+| `sfi_mem_streaming` (`wu=55`, **Proved Day-0**) | 392,514 (8.58M cyc) | **`33,753`** (#4 queue, 1.11M cyc) | 30,508 (507k cyc) | 5,088 (103k cyc) | 2,258 (78k cyc) |
+| `cfg_branch_sort` (`wu=44`, Open `br_table` Socket) | 300,612 (5.55M cyc) | **`30,971`** (#5 queue, 737k cyc) | 25,485 (271k cyc) | 5,265 (79k cyc) | 2,202 (34k cyc) |
+| `int_alu_loops` (`wu=32`, **Proved Day-0**) | 245,941 (6.20M cyc) | **`28,896`** (#6 queue, 549k cyc) | 23,164 (268k cyc) | 3,163 (61k cyc) | 2,000 (42k cyc) |
+| `call_frames_recursion` (`wu=250`, **Proved Day-0**) | 158,165 (19.6M cyc) | **`13,637`** (**2.52x faster than `wasmi`**, 1.89M cyc) | 34,392 (3.30M cyc) | 5,180 (430k cyc) | 4,275 (348k cyc) |
+| `decode_validate_compile` (`wu=2600`, **Proved Day-0**, 24 KiB 65-fn Wasm) | 8,793 (5.87M cyc) | **`8,501`** (**22% faster than `Winch`, 6.8x faster than `Cranelift`**, 5.50M cyc) | 1,874 (1.16M cyc) | 10,921 (7.64M cyc) | 57,815 (37.8M cyc) |
 
-*(Stage 3 Proved x86-64 JIT executes with a naive single-pass memory-backed virtual operand stack and per-instruction fuel decrements; closing the ~4–5x execution gap to Wasmtime `Winch` via top-of-stack register caching, basic-block fuel coalescing, and 4 GiB zero-branch guard-page SFI is the exact mandate of Layer 3 `Optimise` across all 124 open socket & architectural ratchets.)*
+*Note on `simd_v128_kernel` (`*`): Wasmtime 29.0's `Winch` baseline compiler lacks native `0xFD` `i32x4`/`i8x16` lane ALU codegen, so `Winch` is measured via a bit-exact scalar-lane Wasm fallback (`WAT_SIMD_V128_WINCH_SCALAR_LANES`, verified bit-identical across linear memory and return digests) while `VerifiedWasm`, `wasmi`, and `Wasmtime Cranelift` execute identical `v128` `.wasm` bytes.*
 
 ---
 

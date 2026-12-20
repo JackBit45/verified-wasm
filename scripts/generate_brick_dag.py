@@ -5,11 +5,38 @@ import json
 import sys
 from pathlib import Path
 
-DAY0_CACHEGRIND_BASELINE_IR = 39_578_893
-OPTIMISE_MIN_STEP_DELTA_IR = 500_000
-STEP_TARGET_IR = min((DAY0_CACHEGRIND_BASELINE_IR * 98) // 100, DAY0_CACHEGRIND_BASELINE_IR - OPTIMISE_MIN_STEP_DELTA_IR)
-LEAP_TARGET_IR = min((DAY0_CACHEGRIND_BASELINE_IR * 94) // 100, DAY0_CACHEGRIND_BASELINE_IR - OPTIMISE_MIN_STEP_DELTA_IR)
-ARCH_TARGET_IR = min((DAY0_CACHEGRIND_BASELINE_IR * 85) // 100, DAY0_CACHEGRIND_BASELINE_IR - OPTIMISE_MIN_STEP_DELTA_IR)
+DAY0_UNIVERSAL_SCORE = 34_686
+DAY0_MEAN_8 = 28_817
+DAY0_WORST_8 = 40_556
+DAY0_WORST_WORKLOAD = "simd_v128_kernel"
+OPTIMISE_MIN_STEP_DELTA = 250
+MAX_WORKLOAD_REGRESSION_BPS = 2_000
+
+DAY0_CACHEGRIND_BASELINE_IR = DAY0_UNIVERSAL_SCORE
+OPTIMISE_MIN_STEP_DELTA_IR = OPTIMISE_MIN_STEP_DELTA
+STEP_TARGET_IR = min((DAY0_UNIVERSAL_SCORE * 98) // 100, DAY0_UNIVERSAL_SCORE - OPTIMISE_MIN_STEP_DELTA)
+LEAP_TARGET_IR = min((DAY0_UNIVERSAL_SCORE * 94) // 100, DAY0_UNIVERSAL_SCORE - OPTIMISE_MIN_STEP_DELTA)
+ARCH_TARGET_IR = min((DAY0_UNIVERSAL_SCORE * 85) // 100, DAY0_UNIVERSAL_SCORE - OPTIMISE_MIN_STEP_DELTA)
+
+DAY0_BOSS_MARKERS = {
+    "verified_wasm_stage2_interp": 293_621,
+    "verified_wasm_day0_starter": 34_686,
+    "wasmtime_cranelift": 33_667,
+    "wasmi": 29_530,
+    "wasmtime_winch": 12_369,
+    "wasmtime_cranelift_exec_mean7": 2_620,
+}
+
+DAY0_WORKLOAD_SCORES = {
+    "simd_v128_kernel": 40_556,
+    "ieee754_float_kernel": 38_737,
+    "blake2s_rot_spill": 35_485,
+    "sfi_mem_streaming": 33_753,
+    "cfg_branch_sort": 30_971,
+    "int_alu_loops": 28_896,
+    "call_frames_recursion": 13_637,
+    "decode_validate_compile": 8_501,
+}
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -809,11 +836,22 @@ for item in BRICKS:
     opt_entry = {
         "status": "OPEN_OPTIMISE" if (is_proved or is_ratchet) else "LOCKED_UNTIL_IMPL",
         "kind": "architectural_ratchet" if is_ratchet else "socket_ratchet",
+        "stage_id": "wasm-core20-x86-64-universal-v2",
         "current_rung": 0,
         "min_improvement_bps": 200,
+        "min_step_delta": OPTIMISE_MIN_STEP_DELTA,
         "min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
-        "metric": item["ratchet"]["metric"] if is_ratchet else "instructions_u_total",
+        "max_workload_regression_bps": MAX_WORKLOAD_REGRESSION_BPS,
+        "metric": "cg_universal_score",
+        "formula": "(mean_8 + worst_8) // 2",
+        "sub_focus_metric": item["ratchet"]["metric"] if is_ratchet else "cg_universal_score",
+        "standing_score": DAY0_UNIVERSAL_SCORE,
         "standing_ir": DAY0_CACHEGRIND_BASELINE_IR,
+        "stretch_targets": {
+            "step_2pct_1x": STEP_TARGET_IR,
+            "leap_6pct_2x": LEAP_TARGET_IR,
+            "architectural_15pct_4x": ARCH_TARGET_IR,
+        },
         "stretch_targets_ir": {
             "step_2pct_1x": STEP_TARGET_IR,
             "leap_6pct_2x": LEAP_TARGET_IR,
@@ -862,23 +900,59 @@ manifest = {
     "repository": "MuncleUscles/verified-wasm",
     "upstream_reuse_royalty_bps": 2000,
     "ratchet_min_improvement_bps": 200,
+    "ratchet_min_step_delta": OPTIMISE_MIN_STEP_DELTA,
     "ratchet_min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
+    "max_workload_regression_bps": MAX_WORKLOAD_REGRESSION_BPS,
     "root_spec_package": "VerifiedWasmSpec",
     "x86_model_package": "X86",
+    "universal_ratchet_stage2": {
+        "stage_id": "wasm-core20-x86-64-universal-v2",
+        "metric": "cg_universal_score",
+        "formula": "(mean_8 + worst_8) // 2",
+        "virtual_cycles_formula": "ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds",
+        "differential": "(K=5 - K=1) // 4",
+        "canonical_salt": "0x202612195741534D",
+        "day0_universal_score": DAY0_UNIVERSAL_SCORE,
+        "day0_mean_8": DAY0_MEAN_8,
+        "day0_worst_8": DAY0_WORST_8,
+        "day0_worst_workload": DAY0_WORST_WORKLOAD,
+        "day0_bottleneck_queue": list(DAY0_WORKLOAD_SCORES.keys()),
+        "min_step_delta": OPTIMISE_MIN_STEP_DELTA,
+        "max_workload_regression_bps": MAX_WORKLOAD_REGRESSION_BPS,
+        "stretch_targets": {
+            "step_2pct_1x": STEP_TARGET_IR,
+            "leap_6pct_2x": LEAP_TARGET_IR,
+            "architectural_15pct_4x": ARCH_TARGET_IR,
+        },
+        "boss_markers": DAY0_BOSS_MARKERS,
+        "day0_workload_scores": DAY0_WORKLOAD_SCORES,
+    },
     "lifecycle_layers": {
-        "model": "def-impl-optimise-v1",
+        "model": "def-impl-optimise-v2",
+        "stage_id": "wasm-core20-x86-64-universal-v2",
+        "metric": "cg_universal_score",
+        "formula": "(mean_8 + worst_8) // 2",
+        "differential": "(K=5 - K=1) // 4",
         "cross_layer_royalty_bps": 2000,
         "auto_promote_impl_to_optimise": True,
         "anti_split_pr_micro_farming": True,
+        "day0_universal_score": DAY0_UNIVERSAL_SCORE,
+        "day0_mean_8": DAY0_MEAN_8,
+        "day0_worst_8": DAY0_WORST_8,
+        "day0_worst_workload": DAY0_WORST_WORKLOAD,
         "day0_cachegrind_baseline_ir": DAY0_CACHEGRIND_BASELINE_IR,
+        "min_step_delta": OPTIMISE_MIN_STEP_DELTA,
         "min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
+        "max_workload_regression_bps": MAX_WORKLOAD_REGRESSION_BPS,
+        "boss_markers": DAY0_BOSS_MARKERS,
         "stretch_jump_multipliers": [
             {
                 "tier": "step",
                 "label": "Step (-2%)",
                 "min_improvement_bps": 200,
                 "factor": 0.98,
-                "formula": "new_metric <= min(floor(0.98 * S), S - min_step_delta)",
+                "formula": "new_score <= min(floor(0.98 * S), S - min_step_delta)",
+                "starter_target_score": STEP_TARGET_IR,
                 "starter_target_ir": STEP_TARGET_IR,
                 "point_multiplier": 1.0,
             },
@@ -887,7 +961,8 @@ manifest = {
                 "label": "Leap (-6%)",
                 "min_improvement_bps": 600,
                 "factor": 0.94,
-                "formula": "new_metric <= min(floor(0.94 * S), S - min_step_delta)",
+                "formula": "new_score <= min(floor(0.94 * S), S - min_step_delta)",
+                "starter_target_score": LEAP_TARGET_IR,
                 "starter_target_ir": LEAP_TARGET_IR,
                 "point_multiplier": 2.0,
             },
@@ -896,7 +971,8 @@ manifest = {
                 "label": "Architectural (-15%)",
                 "min_improvement_bps": 1500,
                 "factor": 0.85,
-                "formula": "new_metric <= min(floor(0.85 * S), S - min_step_delta)",
+                "formula": "new_score <= min(floor(0.85 * S), S - min_step_delta)",
+                "starter_target_score": ARCH_TARGET_IR,
                 "starter_target_ir": ARCH_TARGET_IR,
                 "point_multiplier": 4.0,
             },
@@ -935,7 +1011,7 @@ manifest = {
             "3_optimise": {
                 "id": "optimise",
                 "label": "3. Optimise",
-                "role": "Universal open-ended Cachegrind Ir speed ratchet on every proved socket + Stage-4 architectural ratchets with 1.0x / 2.0x / 4.0x jump multipliers",
+                "role": "Universal 8-workload (K=5 - K=1) // 4 Cachegrind virtual-cycle (mean_8 + worst_8) // 2 speed ratchet on every proved socket + Stage-4 architectural ratchets with 1.0x / 2.0x / 4.0x jump multipliers",
                 "submission_mode": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
                 "unlocked_socket_ratchets": proved_day0_total,
                 "open_architectural_ratchets": open_arch_ratchets,
@@ -1166,10 +1242,14 @@ if "--emit-sockets" in sys.argv:
 
 (ROOT / "bricks" / "README.md").write_text(
     f"# VerifiedWasm 180-Brick Compositional Swarm DAG (3-Layer `Def -> Impl -> Optimise` Lifecycle)\n\n"
-    f"- **Manifest:** `bricks/manifest.json` (`{manifest["summary"]["total_bricks"]}` bricks across 4 stages, `{manifest["summary"]["total_dependency_edges"]}` DAG edges, max depth `{manifest["summary"]["max_dag_depth"]}`)\n"
-    f"- **Layer 1 (`Build Def`):** `{manifest["summary"]["layers"]["def_sealed_day0"]}` sealed Day-0 W3C Core 2.0 + `v128` SIMD sockets + `OPEN_DEF` post-Core-2.0 W3C extension lane (`proposals/schema.json`, `--mode def`)\n"
-    f"- **Layer 2 (`Build Impl`):** `{manifest["summary"]["proved_day0_bricks"]}` Day-0 proved bricks + `{manifest["summary"]["layers"]["impl_open_bounty"]}` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)\n"
-    f"- **Layer 3 (`Optimise`):** `{manifest["summary"]["layers"]["optimise_total_open"]}` live open speed ratchets (`{manifest["summary"]["layers"]["optimise_open_socket_ratchets"]}` proved-socket ratchets + `{manifest["summary"]["layers"]["optimise_open_arch_ratchets"]}` Stage-4 architectural ratchets) with 3-tier jump multipliers (`Step -2% -> 1.0x`, `Leap -6% -> 2.0x`, `Architectural -15% -> 4.0x`)\n"
+    f"- **Manifest:** `bricks/manifest.json` (`{manifest['summary']['total_bricks']}` bricks across 4 stages, `{manifest['summary']['total_dependency_edges']}` DAG edges, max depth `{manifest['summary']['max_dag_depth']}`)\n"
+    f"- **Layer 1 (`Build Def`):** `{manifest['summary']['layers']['def_sealed_day0']}` sealed Day-0 W3C Core 2.0 + `v128` SIMD sockets + `OPEN_DEF` post-Core-2.0 W3C extension lane (`proposals/schema.json`, `--mode def`)\n"
+    f"- **Layer 2 (`Build Impl`):** `{manifest['summary']['proved_day0_bricks']}` Day-0 proved bricks + `{manifest['summary']['layers']['impl_open_bounty']}` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)\n"
+    f"- **Layer 3 (`Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-v2`):** `{manifest['summary']['layers']['optimise_total_open']}` live open speed ratchets (`{manifest['summary']['layers']['optimise_open_socket_ratchets']}` proved-socket ratchets + `{manifest['summary']['layers']['optimise_open_arch_ratchets']}` Stage-4 architectural ratchets) scored on 8-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_8 + worst_8) // 2` (`Day-0 S = {DAY0_UNIVERSAL_SCORE:,}`, `mean_8 = {DAY0_MEAN_8:,}`, `worst_8 = {DAY0_WORST_8:,}` on `{DAY0_WORST_WORKLOAD}`, `min_step_delta = {OPTIMISE_MIN_STEP_DELTA}`, per-workload regression cap `<= +20%`):\n"
+    f"  - **`Step (-2% -> 1.0x)`**: `<= {STEP_TARGET_IR:,}`\n"
+    f"  - **`Leap (-6% -> 2.0x)`**: `<= {LEAP_TARGET_IR:,}`\n"
+    f"  - **`Architectural (-15% -> 4.0x)`**: `<= {ARCH_TARGET_IR:,}`\n"
+    f"  - **Boss Lines (`cg_universal_score`):** `Cranelift (8-wl) = {DAY0_BOSS_MARKERS['wasmtime_cranelift']:,}` · `wasmi = {DAY0_BOSS_MARKERS['wasmi']:,}` · `Winch = {DAY0_BOSS_MARKERS['wasmtime_winch']:,}` · `Cranelift (exec_mean7) = {DAY0_BOSS_MARKERS['wasmtime_cranelift_exec_mean7']:,}`\n"
     f"- **Cross-Layer Royalty Attribution:** `20%` (`2,000 bps`) recurring attribution across `Layer 1 Def -> Layer 2 Impl + VerifiedWasmLemmas -> Layer 3 Optimise` rungs\n"
     f"- **Frozen Socket Interfaces:** `bricks/sockets/src/Sockets.antt` (machine-checked against `VerifiedWasmSpec` & `X86`)\n"
 )

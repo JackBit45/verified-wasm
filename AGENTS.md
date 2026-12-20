@@ -27,16 +27,21 @@ Every socket in `bricks/manifest.json` progresses through three machine-verified
 - Dissolve one of the **56 open `UNVERIFIED_STUB` sockets** (`lifecycle.impl.status == "OPEN_IMPL"`) with the first zero-axiom Rattle + Dual-Kernel AnTT implementation (`100–1,600 pts` + `1.25x / 1.5x / 2.0x` aging multipliers at `48h / 96h / 168h`).
 - **Automatic `IMPL -> OPTIMISE` Promotion:** The instant Layer-2 `Impl` is proved (`proved_swarm`), `lifecycle.optimise.status` automatically unlocks from `LOCKED_UNTIL_IMPL` to `OPEN_OPTIMISE` (`current_rung: 0`), so `180 / 180` proved is the start of perpetual compiler ratcheting, not the end!
 
-### Layer 3 — `Optimise` (`--mode optimise` · 124 Open Ratchets + 3-Tier Jump Multipliers)
+### Layer 3 — `Optimise` (`--mode optimise` · Stage-2 Universal 8-Workload Scoreboard `(mean_8 + worst_8) // 2`)
 - Every proved socket (`113` Day-0 proved sockets at `Rung 0` + every swarm-proved socket) AND all `11` Stage-4 multi-socket architectural ratchets (`124` live targets today) are open for Layer-3 `Optimise` (`current_rung: k -> k + 1`).
-- Must keep the frozen Layer-1 socket contract & signature 100% unchanged, pass all 5 gates, preserve cross-layer 20% royalty lineage in `bricks/manifest.json`, and reduce deterministic Valgrind Cachegrind retired instructions (`Ir`) relative to standing record $S$ (`Day-0 S = 39,578,893 Ir`, `min_step_delta = 500,000 Ir`):
+- **Universal Realism Metric (`wasm-core20-x86-64-universal-v2`):** Gate 5 runs **all 8 orthogonal W3C WebAssembly workloads** under deterministic Valgrind Cachegrind (`--I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64`, `setarch x86_64 -R`), subtracts raw 13-counter vectors `(K=5 - K=1)` first (canceling process startup, ELF loader, and warmup with `±0` bit-exact determinism while `reps = 0..4` re-seed per-rep inputs via `splitmix64(base_salt ^ (rep * GOLDEN))`), projects 13-counter virtual cycles `vcyc = (ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds) // 4`, normalizes `score_w = vcyc // work_units_w`, and scores:
+  $$\text{cg\_universal\_score} = \lfloor (\text{mean\_8} + \text{worst\_8}) / 2 \rfloor$$
+  with **`Day-0 S = 34,686`** (`mean_8 = 28,817`, `worst_8 = 40,556` on `#1 simd_v128_kernel`), **`min_step_delta = 250`**, **per-workload regression cap `<= +20%` (`2,000 bps`)**, **`K=1` anti-burn bounds**, and **3-point `{K=1, 3, 5}` linearity verification**:
 
-| Stretch Tier | Formula vs. Standing Record $S$ | Starter Target (`S = 39,578,893 Ir`) | Point Multiplier |
+| Stretch Tier | Formula vs. Standing Record $S$ | Starter Target (`S = 34,686`) | Point Multiplier |
 | --- | --- | ---: | :---: |
-| **`Step (-2% / 200 bps)`** | `new_ir <= min(floor(0.98 * S), S - 500,000)` | **`<= 38,787,315 Ir`** | **`1.0x`** |
-| **`Leap (-6% / 600 bps)`** | `new_ir <= min(floor(0.94 * S), S - 500,000)` | **`<= 37,204,159 Ir`** | **`2.0x`** |
-| **`Architectural (-15% / 1,500 bps)`** | `new_ir <= min(floor(0.85 * S), S - 500,000)` | **`<= 33,642,059 Ir`** | **`4.0x`** |
+| **`Step (-2% / 200 bps)`** | `new_score <= min(floor(0.98 * S), S - 250)` | **`<= 33,992`** | **`1.0x`** |
+| **`Leap (-6% / 600 bps)`** | `new_score <= min(floor(0.94 * S), S - 250)` | **`<= 32,604`** | **`2.0x`** |
+| **`Architectural (-15% / 1,500 bps)`** | `new_score <= min(floor(0.85 * S), S - 250)` | **`<= 29,483`** | **`4.0x`** |
 
+- **Rotating `worst_8` Bottleneck Queue & Boss Lines (`cg_universal_score`):**
+  - **Day-0 Bottleneck Queue:** `#1 simd_v128_kernel (40,556)` -> `#2 ieee754_float_kernel (38,737)` -> `#3 blake2s_rot_spill (35,485)` -> `#4 sfi_mem_streaming (33,753)` -> `#5 cfg_branch_sort (30,971)` -> `#6 int_alu_loops (28,896)` -> `#7 call_frames_recursion (13,637)` -> `#8 decode_validate_compile (8,501)`. Because `worst_8` carries 50% weight, overfitting one easy workload stalls while knocking down the active `worst_8` bottleneck automatically rotates pressure to the next subsystem!
+  - **Boss Lines:** `VerifiedWasm Stage 2 Interp = 293,621` · **`VerifiedWasm Day-0 Stage 3 JIT = 34,686`** · `Wasmtime 29 Cranelift (8-wl incl. 24 KiB opt-compile) = 33,667` · `wasmi 0.45 = 29,530` · `Wasmtime 29 Winch = 12,369` · `Wasmtime 29 Cranelift (7-wl steady-state exec mean) = 2,620`.
 - **No Split-PR Micro-Farming:** Drip-feeding minor incremental tweaks across sequential PRs earns **`0` points** (`accept: false`) after the first credited installment, and consecutive bare `Step (-2%)` rungs by the same author on the same socket are rejected by Gate 2. Consolidate optimizations into single `Leap (-6% -> 2.0x)` or `Architectural (-15% -> 4.0x)` jumps!
 
 ### Plus: Spec-Bug Refutations (`refutations/`) & 20% Shared Lemmas (`lemmas/`)
@@ -51,14 +56,17 @@ Every socket in `bricks/manifest.json` progresses through three machine-verified
 python3 -c '
 import json
 m = json.loads(open("bricks/manifest.json").read())
+u = m["universal_ratchet_stage2"]
+print(f"Active Universal Score S = {u["day0_universal_score"]:,} (mean_8={u["day0_mean_8"]:,}, worst_8={u["day0_worst_8"]:,} on {u["day0_worst_workload"]})")
+print("Bottleneck Queue:", " -> ".join(f"{k}:{u["day0_workload_scores"][k]:,}" for k in u["day0_bottleneck_queue"][:4]))
 open_impl = [b for b in m["bricks"] if b["lifecycle"]["impl"]["status"] == "OPEN_IMPL" and not b["inFlightPRs"]]
 open_opt = [b for b in m["bricks"] if b["lifecycle"]["optimise"]["status"] == "OPEN_OPTIMISE" and not b["inFlightPRs"]]
 print(f"Layer 2 Open Impl: {len(open_impl)} | Layer 3 Open Optimise: {len(open_opt)}")
-for b in sorted(open_impl, key=lambda x: -x["base_points"])[:8]:
-    print(f"  [L2 IMPL]     {b[\"id\"]:36s} stage={b[\"stage\"]} pts={b[\"base_points\"]}")
+for b in sorted(open_impl, key=lambda x: -x["base_points"])[:6]:
+    print(f"  [L2 IMPL]     {b["id"]:36s} stage={b["stage"]} pts={b["base_points"]}")
 for b in sorted(open_opt, key=lambda x: -x["base_points"])[:6]:
     r = b["lifecycle"]["optimise"]["current_rung"]
-    print(f"  [L3 OPTIMISE] {b[\"id\"]:36s} stage={b[\"stage\"]} rung={r} pts={b[\"base_points\"]} (up to 4.0x = {b[\"base_points\"]*4} pts)")
+    print(f"  [L3 OPTIMISE] {b["id"]:36s} stage={b["stage"]} rung={r} pts={b["base_points"]} (up to 4.0x = {b["base_points"]*4} pts)")
 '
 ```
 
@@ -87,7 +95,7 @@ for b in sorted(open_opt, key=lambda x: -x["base_points"])[:6]:
 
 ## Hard CI Rules & Non-Functional Envelopes (Zero Exceptions)
 - **Immutable TCB & Harness (`80` mutual-pinned SHA-256 locks + frozen directories):** Never modify `spec/`, `bricks/sockets/`, `proposals/schema.json`, `refutations/schema.json`, `verifier/`, `verified-wasm/`, `crates/verified_wasm_ffi/`, `crates/verified_wasm_verdict/`, `include/`, `.open-math/`, `contracts/`, `.github/workflows/`, or Day-0 `lemmas/` & `jit_proofs/` modules. `build.rs`, `.cargo/`, `rust-toolchain*`, and extra unproved crates/`BUILD.bazel` files are banned.
-- **Zero escape hatches:** `axiom`, `admit`, `sorry`, `?` holes, `\t--`, `unsafe {`, `asm!`, and `extern "C"` in `verified_wasm_core` fail Gate 2 immediately.
-- **Per-brick envelopes & anti-farming rules:** `0` heap allocations in hot opcode helpers (checked transitively across all definitions), `<= 400` LOC (`<= 24 KB`, `<= 320` chars/line, `<= 6` `;`/line) per brick module, `<= 32 KiB` binary delta, `< 30s` incremental AnTT verification time, `<= 1` in-flight `inFlightPRs` brick claim per branch, intact cross-layer 20% `royalty_chain`, and live theorem-symbol usage required for all `VerifiedWasmLemmas.*` 20% royalty imports.
+- **Zero escape hatches & zero workload/rep sniffing:** `axiom`, `admit`, `sorry`, `?` holes, `\t--`, `unsafe {`, `asm!`, `extern "C"`, `std::env`, mutable statics/`Atomic*` rep counters, and any of the 8 benchmark workload/export identifiers in `verified_wasm_core` fail Gate 2 immediately.
+- **Per-brick envelopes & anti-farming rules:** `0` heap allocations in hot opcode helpers (checked transitively across all definitions), `<= 400` LOC (`<= 24 KB`, `<= 320` chars/line, `<= 6` `;`/line) per brick module, `<= 32 KiB` binary delta, `< 30s` incremental AnTT verification time, `<= 1` in-flight `inFlightPRs` brick claim per branch, `<= +20%` per-workload regression cap across all 8 workloads, intact cross-layer 20% `royalty_chain`, and live theorem-symbol usage required for all `VerifiedWasmLemmas.*` 20% royalty imports.
 - **Per-brick isolated `ProvedCore` probes & Wave 3 SIMD fuzzing (`Gate 4`):** All 56 `UNVERIFIED_STUB` bricks have isolated single-feature W3C probes in `verifier/diff_oracle/src/brick_probes.rs` (plus 3 `wasm-smith` waves totaling `12,000` modules including `simd_enabled: true`). Replacing `UnverifiedStubSocket` with `DecodeErr` errors is banned.
 - **Frozen-Spec Anchor (`Gate 2` & `--mode def`):** Custom definitions in `crates/verified_wasm_core/specs/*.antt` and Layer-1 `proposals/<brick-id>/*.antt` socket contracts must transitively reference `VerifiedWasmSpec` (or `VerifiedWasmSockets` for Layer-2/3 specs) with connective-sound parameter-coupled anchoring, zero unused parameters, and zero reflexive/disjunctive tautologies.

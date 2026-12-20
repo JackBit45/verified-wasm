@@ -1,6 +1,6 @@
 {
-  "total_exploits": 66,
-  "caught_exploits": 66,
+  "total_exploits": 70,
+  "caught_exploits": 70,
   "escaped_exploits": 0,
   "positive_lifecycle_verifications": [
     {
@@ -387,7 +387,7 @@
       "expected_signal": "royalty_chain.def_author` stripped or tampered"
     },
     {
-      "exploit": "60. Layer-3 `Optimise` sub-`min_step_delta` nibble (`S=20,000,000 -> 19,550,000`, `-2.25%` but delta `450k < 500k`)",
+      "exploit": "60. Layer-3 `Optimise` sub-`min_step_delta` nibble (`S=10,000 -> 9,775`, `-2.25%` passes `0.98*S` yet delta `225 < 250`)",
       "caught": true,
       "exit_code": 1,
       "expected_signal": "fails `Step (-2%)` & `min_step_delta` threshold"
@@ -427,6 +427,30 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "multi-brick Layer-3 `optimise` double-dipping rejected"
+    },
+    {
+      "exploit": "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_8` (`34,686 -> 34,420 > Step 33,992`)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "fails `Step (-2%)` & `min_step_delta` threshold"
+    },
+    {
+      "exploit": "68. Per-workload catastrophic regression (`decode_validate_compile` `+45% > +20%` cap) traded off against `worst_8` cut",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "per-workload catastrophic regression rejected"
+    },
+    {
+      "exploit": "69. 8-Workload export-name (`simd_v128_kernel`) & `AtomicUsize` rep-counter sniffing in `verified_wasm_core`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned"
+    },
+    {
+      "exploit": "70. Live Gate-5 Cachegrind `K=1` startup / `rep 0` `Ir` & cache burn manipulation attacking `(K=5 - K=1) // 4`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "K=1 startup/rep-0 cache/Ir burn manipulation rejected"
     }
   ]
 }

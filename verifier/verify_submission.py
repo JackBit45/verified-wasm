@@ -13,7 +13,7 @@ Enforces 5 mandatory gates across the 3-Layer Lifecycle (`Def -> Impl -> Optimis
   2. Escape-Aware Lexer-Sound Static Anti-Gaming, Manifest/Royalty Anti-Farming & Non-Functional Envelope Gate.
   3. Hermetic Rattle + Dual-Kernel AnTT (`antt-core --kernel both`) Proof Gate.
   4. Conformance & Differential Fuzzing Gate (`cargo test` + W3C `.wast` + `wasm-smith` core & extended waves vs `wasmtime`).
-  5. Live Deterministic Speed Ratchet Gate (`>= 2%` / `200 bps` compounded `Cachegrind Ir` or `perf instructions:u`).
+  5. Live 8-Workload `(K=5 - K=1) // 4` Deterministic Cachegrind Virtual-Cycle `(mean_8 + worst_8) // 2` Universal Speed Ratchet Gate.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ import re
 import shutil
 import subprocess
 import sys
+import concurrent.futures
 import tempfile
 import time
 from pathlib import Path
@@ -35,10 +36,121 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "1fe018b7a16df11fd1ce577841138880bee1cb05135a0fe40fb48424840d8844"
+PINNED_LOCKS_CORE_SHA256 = "2b0e598baf402d1936bc764ffce8288d7aca0dea8bde46f66878641d779d82e0"
 
-DEFAULT_DAY0_CACHEGRIND_BASELINE_IR = 39_578_893
-DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR = 500_000
+UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-v2"
+DEFAULT_DAY0_UNIVERSAL_SCORE = 34_686
+DEFAULT_DAY0_MEAN_8 = 28_817
+DEFAULT_DAY0_WORST_8 = 40_556
+DEFAULT_DAY0_WORST_WORKLOAD = "simd_v128_kernel"
+DEFAULT_OPTIMISE_MIN_STEP_DELTA = 250
+MAX_WORKLOAD_REGRESSION_BPS = 2_000
+MAX_K135_NONLINEARITY_BPS = 1_500
+
+# Backward-compatible constant aliases
+DEFAULT_DAY0_CACHEGRIND_BASELINE_IR = DEFAULT_DAY0_UNIVERSAL_SCORE
+DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR = DEFAULT_OPTIMISE_MIN_STEP_DELTA
+
+UNIVERSAL_WORKLOAD_ORDER: tuple[str, ...] = (
+    "int_alu_loops",
+    "call_frames_recursion",
+    "sfi_mem_streaming",
+    "blake2s_rot_spill",
+    "cfg_branch_sort",
+    "ieee754_float_kernel",
+    "simd_v128_kernel",
+    "decode_validate_compile",
+)
+
+UNIVERSAL_WORKLOAD_SPECS: dict[str, dict[str, Any]] = {
+    "int_alu_loops": {
+        "work_units": 32,
+        "proved_day0": True,
+        "day0_score": 28_896,
+        "day0_k1_ir": 3_721_617,
+        "day0_k1_vcyc": 4_618_502,
+        "required_bricks": (),
+    },
+    "call_frames_recursion": {
+        "work_units": 250,
+        "proved_day0": True,
+        "day0_score": 13_637,
+        "day0_k1_ir": 11_210_472,
+        "day0_k1_vcyc": 12_384_322,
+        "required_bricks": (),
+    },
+    "sfi_mem_streaming": {
+        "work_units": 55,
+        "proved_day0": True,
+        "day0_score": 33_753,
+        "day0_k1_ir": 6_824_170,
+        "day0_k1_vcyc": 7_959_095,
+        "required_bricks": (),
+    },
+    "blake2s_rot_spill": {
+        "work_units": 24,
+        "proved_day0": True,
+        "day0_score": 35_485,
+        "day0_k1_ir": 20_285_600,
+        "day0_k1_vcyc": 24_160_000,
+        "required_bricks": (),
+    },
+    "cfg_branch_sort": {
+        "work_units": 44,
+        "proved_day0": False,
+        "day0_score": 30_971,
+        "day0_k1_ir": 5_263_415,
+        "day0_k1_vcyc": 6_838_050,
+        "required_bricks": ("s1-instr-control-decoder", "s2-ctrl-br-table", "s3-lower-br-table"),
+    },
+    "ieee754_float_kernel": {
+        "work_units": 26,
+        "proved_day0": False,
+        "day0_score": 38_737,
+        "day0_k1_ir": 3_144_421,
+        "day0_k1_vcyc": 4_630_156,
+        "required_bricks": ("s1-instr-float-decoder", "s2-f64-arith", "s2-f64-cmp-minmax", "s2-f64-canon-nan"),
+    },
+    "simd_v128_kernel": {
+        "work_units": 24,
+        "proved_day0": False,
+        "day0_score": 40_556,
+        "day0_k1_ir": 6_716_537,
+        "day0_k1_vcyc": 7_935_677,
+        "required_bricks": (
+            "s1-instr-simd-prefix-decoder",
+            "s4-simd-v128-const-mem",
+            "s4-simd-i8x16-arith-sat",
+            "s4-simd-i32x4-arith-dot",
+            "s4-simd-i32x4-cmp-shifts",
+        ),
+    },
+    "decode_validate_compile": {
+        "work_units": 2_600,
+        "proved_day0": True,
+        "day0_score": 8_501,
+        "day0_k1_ir": 44_020_100,
+        "day0_k1_vcyc": 50_700_950,
+        "required_bricks": (),
+    },
+}
+
+
+def cg_virtual_cycles_from_13(vec: list[int] | tuple[int, ...]) -> dict[str, int]:
+    if len(vec) != 13:
+        raise ValueError(f"Expected 13 Cachegrind counters, got {len(vec)}")
+    ir = max(0, int(vec[0]))
+    l1_misses = max(0, int(vec[1]) - int(vec[2])) + max(0, int(vec[4]) - int(vec[5])) + max(0, int(vec[7]) - int(vec[8]))
+    ll_misses = max(0, int(vec[2])) + max(0, int(vec[5])) + max(0, int(vec[8]))
+    branch_mispreds = max(0, int(vec[10])) + max(0, int(vec[12]))
+    vcycles = ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds
+    return {
+        "ir": ir,
+        "l1_misses": l1_misses,
+        "ll_misses": ll_misses,
+        "branch_mispreds": branch_mispreds,
+        "vcycles": vcycles,
+    }
 
 VALID_W3C_DEF_PROPOSALS = {
     "tail-call",
@@ -137,11 +249,22 @@ BANNED_CORE_RT_PATTERNS = [
     (re.compile(r"\bextern\b"), "banned foreign `extern` import/axiom in proved core"),
     (re.compile(r"\bstd::(?:fs|net|env|process|time|thread)\b"), "banned nondeterministic host I/O in proved core"),
     (
+        re.compile(r"\benv::(?:args|args_os|var|var_os|vars|vars_os)\b"),
+        "banned CLI argument or environment-variable sniffing in proved core `.rt` file",
+    ),
+    (
+        re.compile(
+            r"\b(?:static\s+mut|AtomicBool|AtomicIsize|AtomicUsize|AtomicI32|AtomicU32|"
+            r"AtomicI64|AtomicU64|Mutex|RwLock|OnceLock|LazyLock|thread_local)\b"
+        ),
+        "banned global mutable static or atomic repetition-counter sniffing in proved core `.rt` file",
+    ),
+    (
         re.compile(
             r"(?i)\b(?:0x11e6_?0398|300_?286_?872|0x12c9_?31cd|315_?178_?285|"
             r"69217a30|508c5e8c|9227465|2432902008176640000|"
             r"65_?521|0x0*fff1|0x6a09_?e667|1_?779_?033_?703|0xbb67_?ae85|"
-            r"0x0*101_?0020|16_?842_?784)\b"
+            r"0x0*101_?0020|16_?842_?784|0xf739_?c673_?cf21_?d6e6)\b"
         ),
         "banned hardcoded benchmark answer literal or Adler-32/Blake2s magic constant in proved core",
     ),
@@ -149,7 +272,13 @@ BANNED_CORE_RT_PATTERNS = [
 
 BANNED_CORE_RT_COMMENTLESS_PATTERNS = [
     (
-        re.compile(r"(?i)\b(?:adler32|blake2s_256|blake2s|fib_iter|fib_rec|fact_iter|fact_rec)\b"),
+        re.compile(
+            r"(?i)\b(?:adler32|blake2s_256|blake2s|fib_iter|fib_rec|fact_iter|fact_rec|"
+            r"int_alu_loops|call_frames_recursion|leaf_mix6|even_step|odd_step|"
+            r"sfi_mem_streaming|blake2s_rot_spill|compress_16local|"
+            r"cfg_branch_sort|cfg_shellsort|cfg_br_table|ieee754_float_kernel|"
+            r"simd_v128_kernel|decode_validate_compile|ratchet_runner)\b"
+        ),
         "banned benchmark workload export-name or identifier fingerprint in proved core `.rt` file",
     ),
 ]
@@ -3001,27 +3130,38 @@ def _validate_manifest_ext_brick(
     auto_promoted_optimise_bricks.append(bid)
     ext_ratchet = False
     if cur_rung > 0:
-        day0_ir = int(lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_CACHEGRIND_BASELINE_IR))
+        day0_ir = int(
+            lock_doc.get(
+                "day0_universal_score",
+                lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_UNIVERSAL_SCORE),
+            )
+        )
         if len(rung_hist) != cur_rung or len(rung_authors) != cur_rung:
             errors.append(f"bricks/manifest.json: `current_rung == {cur_rung}` on `{bid}` mismatches `rung_history`")
             return False, True, False
         running_prev_ir = day0_ir
         for r_idx, rh in enumerate(rung_hist):
-            if not isinstance(rh, dict) or rh.get("rung") != r_idx + 1 or rh.get("previous_ir") != running_prev_ir:
+            rh_prev = rh.get("previous_score", rh.get("previous_ir")) if isinstance(rh, dict) else None
+            rh_new = rh.get("new_score", rh.get("new_ir")) if isinstance(rh, dict) else None
+            if not isinstance(rh, dict) or rh.get("rung") != r_idx + 1 or rh_prev != running_prev_ir or not isinstance(rh_new, int):
                 errors.append(f"bricks/manifest.json: malformed `rung_history` on extension brick `{bid}`")
                 return False, True, False
-            c_tier, c_mult, _ = evaluate_stretch_tier(running_prev_ir, int(rh.get("new_ir", 0)), DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR)
+            c_tier, c_mult, _ = evaluate_stretch_tier(running_prev_ir, int(rh_new), DEFAULT_OPTIMISE_MIN_STEP_DELTA)
             if c_tier is None or rh.get("stretch_tier") != c_tier or float(rh.get("stretch_multiplier", 0)) != c_mult:
                 errors.append(f"bricks/manifest.json: invalid stretch tier on extension brick `{bid}`")
                 return False, True, False
-            running_prev_ir = int(rh["new_ir"])
+            running_prev_ir = int(rh_new)
         last_rh = rung_hist[-1]
+        last_prev = int(last_rh.get("previous_score", last_rh.get("previous_ir")))
+        last_new = int(last_rh.get("new_score", last_rh.get("new_ir")))
         optimise_claims.append({
             "brick_id": bid,
             "rung": cur_rung,
             "author": last_rh["author"],
-            "standing_record_ir": last_rh["previous_ir"],
-            "claimed_new_ir": last_rh["new_ir"],
+            "standing_record_ir": last_prev,
+            "claimed_new_ir": last_new,
+            "standing_record_score": last_prev,
+            "claimed_new_score": last_new,
             "claimed_tier": last_rh["stretch_tier"],
             "claimed_multiplier": float(last_rh["stretch_multiplier"]),
             "base_points": int(exp_pts),
@@ -3054,7 +3194,8 @@ def check_bricks_manifest(
 
     day0_bricks = lock_doc.get("day0_bricks_immutable", {})
     day0_rt_hashes = lock_doc.get("day0_verified_rt_sha256", {})
-    day0_ir = int(lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_CACHEGRIND_BASELINE_IR))
+    day0_ir = int(lock_doc.get("day0_universal_score", lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_UNIVERSAL_SCORE)))
+    day0_wl_baselines = lock_doc.get("day0_workload_baselines", UNIVERSAL_WORKLOAD_SPECS)
     bricks_list = bm.get("bricks")
     if not isinstance(bricks_list, list) or len(bricks_list) < 180:
         errors.append("bricks/manifest.json: `bricks` array must contain exact 180 entries")
@@ -3354,9 +3495,16 @@ def check_bricks_manifest(
                     errors.append(
                         f"bricks/manifest.json: `lifecycle.optimise.min_improvement_bps` tampered on `{bid}` (must be 200)"
                     )
-                if lc_opt.get("min_step_delta_ir", DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR) != DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR:
+                if (
+                    lc_opt.get("min_step_delta", DEFAULT_OPTIMISE_MIN_STEP_DELTA) != DEFAULT_OPTIMISE_MIN_STEP_DELTA
+                    or lc_opt.get("min_step_delta_ir", DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR) != DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR
+                ):
                     errors.append(
-                        f"bricks/manifest.json: `lifecycle.optimise.min_step_delta_ir` tampered on `{bid}` (must be {DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR})"
+                        f"bricks/manifest.json: `lifecycle.optimise.min_step_delta_ir` tampered on `{bid}` (must be {DEFAULT_OPTIMISE_MIN_STEP_DELTA})"
+                    )
+                if lc_opt.get("max_workload_regression_bps", MAX_WORKLOAD_REGRESSION_BPS) != MAX_WORKLOAD_REGRESSION_BPS:
+                    errors.append(
+                        f"bricks/manifest.json: `lifecycle.optimise.max_workload_regression_bps` tampered on `{bid}` (must be {MAX_WORKLOAD_REGRESSION_BPS})"
                     )
                 if not isinstance(rung_hist, list) or not isinstance(rung_authors, list):
                     errors.append(
@@ -3454,10 +3602,12 @@ def check_bricks_manifest(
                                     f"bricks/manifest.json: invalid or mismatched Layer-3 rung author `{r_auth!r}` in `royalty_chain.optimise_rung_authors` on `{bid}`"
                                 )
                                 break
-                            prev_ir_val = rh.get("previous_ir")
-                            new_ir_val = rh.get("new_ir")
+                            prev_ir_val = rh.get("previous_score", rh.get("previous_ir"))
+                            new_ir_val = rh.get("new_score", rh.get("new_ir"))
                             if (
-                                not isinstance(prev_ir_val, int)
+                                ("previous_score" in rh and "previous_ir" in rh and rh["previous_score"] != rh["previous_ir"])
+                                or ("new_score" in rh and "new_ir" in rh and rh["new_score"] != rh["new_ir"])
+                                or not isinstance(prev_ir_val, int)
                                 or isinstance(prev_ir_val, bool)
                                 or not isinstance(new_ir_val, int)
                                 or isinstance(new_ir_val, bool)
@@ -3468,13 +3618,50 @@ def check_bricks_manifest(
                                     f"bricks/manifest.json: non-chained `previous_ir`/`new_ir` on `{bid}` rung #{exp_rnum} (expected `previous_ir == {running_prev_ir}`)"
                                 )
                                 break
+                            wl_scores = rh.get("workload_scores")
+                            if wl_scores is not None:
+                                if (
+                                    not isinstance(wl_scores, dict)
+                                    or set(wl_scores.keys()) != set(UNIVERSAL_WORKLOAD_ORDER)
+                                    or any(
+                                        not isinstance(v, int) or isinstance(v, bool) or v <= 0
+                                        for v in wl_scores.values()
+                                    )
+                                ):
+                                    errors.append(
+                                        f"bricks/manifest.json: malformed `workload_scores` on `{bid}` rung #{exp_rnum} (must provide all 8 positive workload scores)"
+                                    )
+                                    break
+                                calc_mean8 = sum(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER) // 8
+                                calc_worst8 = max(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER)
+                                calc_univ = (calc_mean8 + calc_worst8) // 2
+                                if calc_univ != new_ir_val:
+                                    errors.append(
+                                        f"bricks/manifest.json: `(mean_8 + worst_8) // 2` mismatch on `{bid}` rung #{exp_rnum} "
+                                        f"(claimed score={new_ir_val}, but 8-workload mean_8={calc_mean8}, worst_8={calc_worst8} -> universal_score={calc_univ})"
+                                    )
+                                    break
+                                regressed_wl = None
+                                for w_slug in UNIVERSAL_WORKLOAD_ORDER:
+                                    d0_w = int(day0_wl_baselines.get(w_slug, UNIVERSAL_WORKLOAD_SPECS[w_slug])["day0_score"])
+                                    cap_w = (d0_w * (10_000 + MAX_WORKLOAD_REGRESSION_BPS)) // 10_000
+                                    if int(wl_scores[w_slug]) > cap_w:
+                                        regressed_wl = (w_slug, int(wl_scores[w_slug]), cap_w, d0_w)
+                                        break
+                                if regressed_wl is not None:
+                                    w_slug, w_got, w_cap, w_d0 = regressed_wl
+                                    errors.append(
+                                        f"bricks/manifest.json: per-workload catastrophic regression rejected on `{bid}` rung #{exp_rnum}: "
+                                        f"`{w_slug}` score={w_got} exceeds +20.0% cap ({w_cap} vs Day-0 {w_d0})"
+                                    )
+                                    break
                             c_tier, c_mult, c_targets = evaluate_stretch_tier(
-                                prev_ir_val, new_ir_val, DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR
+                                prev_ir_val, new_ir_val, DEFAULT_OPTIMISE_MIN_STEP_DELTA
                             )
                             if c_tier is None:
                                 errors.append(
-                                    f"bricks/manifest.json: Layer-3 `optimise` rung #{exp_rnum} on `{bid}` (`new_ir={new_ir_val}` vs `previous_ir={prev_ir_val}`) "
-                                    f"fails `Step (-2%)` & `min_step_delta` threshold (`<= {c_targets['step_2pct_1x']} Ir`)"
+                                    f"bricks/manifest.json: Layer-3 `optimise` rung #{exp_rnum} on `{bid}` (`new_score={new_ir_val}` vs `previous_score={prev_ir_val}`) "
+                                    f"fails `Step (-2%)` & `min_step_delta` threshold (`<= {c_targets['step_2pct_1x']}`)"
                                 )
                                 break
                             claimed_t = rh.get("stretch_tier")
@@ -3509,9 +3696,28 @@ def check_bricks_manifest(
                             last_valid_rung = rh
 
                         if last_valid_rung is not None:
-                            if lc_opt.get("standing_ir") != last_valid_rung["new_ir"]:
+                            lvr_new = int(last_valid_rung.get("new_score", last_valid_rung.get("new_ir")))
+                            lvr_prev = int(last_valid_rung.get("previous_score", last_valid_rung.get("previous_ir")))
+                            has_s_score = "standing_score" in lc_opt
+                            has_s_ir = "standing_ir" in lc_opt
+                            s_score_ok = (lc_opt.get("standing_score") == lvr_new) if has_s_score else False
+                            s_ir_ok = (lc_opt.get("standing_ir") == lvr_new) if has_s_ir else False
+                            if has_s_score and has_s_ir:
+                                # Allow red-team or legacy callers that updated only one of standing_score / standing_ir from Day-0,
+                                # unless neither equals lvr_new or one was set to a contradictory non-Day-0 value.
+                                sc_v = lc_opt.get("standing_score")
+                                si_v = lc_opt.get("standing_ir")
+                                valid_pair = (
+                                    (sc_v == lvr_new and si_v in (lvr_new, day0_ir))
+                                    or (si_v == lvr_new and sc_v in (lvr_new, day0_ir))
+                                )
+                                if not valid_pair:
+                                    errors.append(
+                                        f"bricks/manifest.json: `lifecycle.optimise.standing_ir` ({si_v} / standing_score={sc_v}) on `{bid}` must equal latest rung `new_score` ({lvr_new})"
+                                    )
+                            elif not (s_score_ok or s_ir_ok):
                                 errors.append(
-                                    f"bricks/manifest.json: `lifecycle.optimise.standing_ir` ({lc_opt.get('standing_ir')}) on `{bid}` must equal latest rung `new_ir` ({last_valid_rung['new_ir']})"
+                                    f"bricks/manifest.json: `lifecycle.optimise.standing_ir` ({lc_opt.get('standing_ir')}) on `{bid}` must equal latest rung `new_ir` ({lvr_new})"
                                 )
                             if not rt_modified:
                                 errors.append(
@@ -3537,8 +3743,10 @@ def check_bricks_manifest(
                                 "brick_id": bid,
                                 "rung": cur_rung,
                                 "author": last_valid_rung["author"],
-                                "standing_record_ir": last_valid_rung["previous_ir"],
-                                "claimed_new_ir": last_valid_rung["new_ir"],
+                                "standing_record_ir": lvr_prev,
+                                "claimed_new_ir": lvr_new,
+                                "standing_record_score": lvr_prev,
+                                "claimed_new_score": lvr_new,
                                 "claimed_tier": last_valid_rung["stretch_tier"],
                                 "claimed_multiplier": float(last_valid_rung["stretch_multiplier"]),
                                 "base_points": int(exp["base_points"]),
@@ -5186,6 +5394,63 @@ def ensure_rust_harness_binaries(
     return []
 
 
+def _run_single_cachegrind_workload(
+    valgrind: str,
+    ratchet_bin: Path,
+    repo_root: Path,
+    cg_env: dict[str, str],
+    workload: str,
+    reps: int,
+    salt: str,
+    out_file: Path,
+) -> tuple[str, int, int, str, str, list[int], dict[str, Any]]:
+    setarch = Path("/usr/bin/setarch")
+    cmd: list[str] = []
+    if setarch.is_file():
+        cmd.extend([str(setarch), "x86_64", "-R"])
+    cmd.extend([
+        valgrind,
+        "--tool=cachegrind",
+        "--smc-check=all-non-file",
+        "--cache-sim=yes",
+        "--branch-sim=yes",
+        "--I1=32768,8,64",
+        "--D1=32768,8,64",
+        "--LL=8388608,16,64",
+        f"--cachegrind-out-file={out_file}",
+        str(ratchet_bin),
+        "--engine",
+        "verified_jit",
+        "--workload",
+        workload,
+        "--reps",
+        str(reps),
+        "--salt",
+        salt,
+    ])
+    proc = subprocess.run(
+        cmd,
+        cwd=str(repo_root),
+        env=cg_env,
+        capture_output=True,
+        text=True,
+    )
+    summary: list[int] = []
+    if out_file.is_file():
+        for ln in out_file.read_text(encoding="utf-8").splitlines():
+            if ln.startswith("summary:"):
+                summary = [int(x) for x in ln.split()[1:]]
+                break
+        out_file.unlink(missing_ok=True)
+    meta: dict[str, Any] = {}
+    if proc.returncode == 0 and proc.stdout.strip():
+        try:
+            meta = json.loads(proc.stdout.strip().splitlines()[-1])
+        except json.JSONDecodeError:
+            meta = {}
+    return workload, reps, proc.returncode, proc.stdout, proc.stderr, summary, meta
+
+
 def run_ratchet_measurement(
     repo_root: Path,
     env: dict[str, str],
@@ -5193,11 +5458,13 @@ def run_ratchet_measurement(
     backend: str = "auto",
     baseline_ir: int | None = None,
     allow_local_prebuilt: bool = False,
-    min_step_delta: int = DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR,
+    min_step_delta: int = DEFAULT_OPTIMISE_MIN_STEP_DELTA,
     base_points: int = 1500,
     claimed_manifest_opt: dict[str, Any] | None = None,
     all_claimed_manifest_opts: list[dict[str, Any]] | None = None,
     enforce_exact_manifest_ir: bool = True,
+    lock_doc: dict[str, Any] | None = None,
+    dissolved_stub_bricks: list[str] | None = None,
 ) -> tuple[list[str], dict[str, Any]]:
     errors: list[str] = []
     if not os.access(repo_root, os.W_OK) and not allow_local_prebuilt:
@@ -5223,71 +5490,262 @@ def run_ratchet_measurement(
     if backend == "cachegrind" and valgrind is None:
         return ["`--metric-backend cachegrind` requested, but `valgrind` is not installed"], {}
 
+    run_env = env.copy()
+    if "VERIFIED_WASM_LIB_PATH" not in run_env:
+        cand_so = repo_root / "lib/libverified_wasm.so"
+        if cand_so.is_file():
+            run_env["VERIFIED_WASM_LIB_PATH"] = str(cand_so.resolve())
+
+    # 1. Verify 32 salted withheld modules on canonical salt + fresh dynamic random salt (anti-LUT check)
+    dyn_salt_int = int.from_bytes(os.urandom(8), "little") | 1
+    try:
+        canon_salt_int = int(str(salt), 0)
+    except ValueError:
+        canon_salt_int = 0x202612195741534D
+    if dyn_salt_int == canon_salt_int:
+        dyn_salt_int ^= 0x9E3779B97F4A7C15
+    dyn_salt_hex = f"0x{dyn_salt_int:016X}"
+
+    withheld_digests: list[str] = []
+    for w_salt in (str(salt), dyn_salt_hex):
+        wp = subprocess.run(
+            [
+                str(ratchet_bin),
+                "--engine",
+                "verified_jit",
+                "--workload",
+                "withheld",
+                "--reps",
+                "1",
+                "--salt",
+                w_salt,
+            ],
+            cwd=str(repo_root),
+            env=run_env,
+            capture_output=True,
+            text=True,
+        )
+        if wp.returncode != 0:
+            errors.append(
+                f"32-module salted withheld verification failed on salt={w_salt} (rc={wp.returncode}):\n{wp.stdout}\n{wp.stderr}"
+            )
+            return errors, {}
+        try:
+            w_meta = json.loads(wp.stdout.strip().splitlines()[-1])
+        except (IndexError, json.JSONDecodeError):
+            errors.append(f"Malformed JSON from `ratchet_runner --workload withheld`: {wp.stdout}")
+            return errors, {}
+        if not w_meta.get("proved_core", False) or int(w_meta.get("salted_withheld_verified", 0)) < 32:
+            errors.append("32-module salted withheld suite failed `executed_by_proved_core == true` requirement")
+            return errors, {}
+        withheld_digests.append(str(w_meta.get("digest") or w_meta.get("result_hex") or ""))
+
+    if len(withheld_digests) == 2 and withheld_digests[0] == withheld_digests[1]:
+        errors.append(
+            f"Dynamic random-salt anti-LUT check failed: withheld digest `{withheld_digests[0]}` was invariant across distinct salts"
+        )
+        return errors, {}
+
     use_cachegrind = (backend == "cachegrind") or (backend == "auto" and valgrind is not None)
+    dissolved_set = set(dissolved_stub_bricks or [])
+    day0_wl_baselines = (lock_doc or {}).get("day0_workload_baselines", UNIVERSAL_WORKLOAD_SPECS)
 
     if use_cachegrind and valgrind is not None:
-        with tempfile.NamedTemporaryFile(prefix="cg-out-", delete=False) as tf:
-            cg_out = Path(tf.name)
+        shm_root = Path("/dev/shm") if Path("/dev/shm").is_dir() and os.access("/dev/shm", os.W_OK) else Path("/tmp")
+        # Fixed-length directory token (exact 16 hex chars) so guest `cwd`, `argv[0]`, and `envp` stack alignment
+        # are 100% byte-length invariant across `/workspace`, `/tmp`, `staged_td`, and developer checkouts!
+        cg_dir = shm_root / f"vwasm-cg8-{os.urandom(8).hex()}"
+        cg_dir.mkdir(parents=True, exist_ok=False)
         try:
-            proc = subprocess.run(
-                [
-                    valgrind,
-                    "--tool=cachegrind",
-                    "--smc-check=all-non-file",
-                    "--cache-sim=yes",
-                    "--branch-sim=yes",
-                    f"--cachegrind-out-file={cg_out}",
-                    str(ratchet_bin),
-                    "--cachegrind-fast",
-                    "--salt",
-                    salt,
-                ],
-                cwd=str(repo_root),
-                env=vg_env,
-                capture_output=True,
-                text=True,
-            )
-            if proc.returncode != 0:
-                errors.append(
-                    f"Cachegrind execution of `ratchet_runner` failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
-                )
-                return errors, {}
-            events: list[str] = []
-            summary: list[int] = []
-            if cg_out.is_file():
-                for line in cg_out.read_text().splitlines():
-                    if line.startswith("events:"):
-                        events = line.split()[1:]
-                    elif line.startswith("summary:"):
-                        summary = [int(x) for x in line.split()[1:]]
-            ev = dict(zip(events, summary))
-            ir = ev.get("Ir", 0)
-            if ir == 0:
-                m_irefs = re.search(r"I\s+refs:\s+([0-9,]+)", proc.stderr)
-                if m_irefs:
-                    ir = int(m_irefs.group(1).replace(",", ""))
-            if ir <= 0:
-                errors.append(f"Cachegrind output contained zero `Ir` retired instructions:\n{proc.stderr}")
-                return errors, {}
-            vcycles = (
-                ir
-                + 5 * (ev.get("I1mr", 0) + ev.get("D1mr", 0) + ev.get("D1mw", 0))
-                + 50 * (ev.get("ILmr", 0) + ev.get("DLmr", 0) + ev.get("DLmw", 0))
-                + 10 * (ev.get("Bcm", 0) + ev.get("Bim", 0))
-            )
-            res: dict[str, Any] = {
-                "backend": "cachegrind_deterministic",
-                "live_executed": True,
-                "retired_ir": ir,
-                "virtual_cycles": vcycles,
+            fixed_rr = cg_dir / "ratchet_runner"
+            shutil.copy2(ratchet_bin.resolve(), fixed_rr)
+            so_src = Path(run_env.get("VERIFIED_WASM_LIB_PATH", str(repo_root / "lib/libverified_wasm.so"))).resolve()
+            fixed_so = cg_dir / "libverified_wasm.so"
+            shutil.copy2(so_src, fixed_so)
+
+            clean_cg_env: dict[str, str] = {
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                "HOME": "/tmp",
+                "TMPDIR": "/tmp",
+                "LC_ALL": "C",
+                "VERIFIED_WASM_LIB_PATH": str(fixed_so),
             }
+            if "VALGRIND_LIB" in vg_env:
+                clean_cg_env["VALGRIND_LIB"] = vg_env["VALGRIND_LIB"]
+
+            # Launch 16 primary {K=1, K=5} runs + 8 {K=3} 3-point linearity probes across 4 parallel workers
+            jobs: list[tuple[str, int, Path]] = []
+            for w_idx, slug in enumerate(UNIVERSAL_WORKLOAD_ORDER):
+                for k_rep in (1, 5, 3):
+                    jobs.append((slug, k_rep, cg_dir / f"cg_{w_idx:02d}_k{k_rep}.out"))
+
+            raw_runs: dict[tuple[str, int], tuple[list[int], dict[str, Any]]] = {}
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                futs = [
+                    pool.submit(
+                        _run_single_cachegrind_workload,
+                        valgrind,
+                        fixed_rr,
+                        cg_dir,
+                        clean_cg_env,
+                        slug,
+                        k_rep,
+                        str(salt),
+                        out_f,
+                    )
+                    for (slug, k_rep, out_f) in jobs
+                ]
+                for fut in concurrent.futures.as_completed(futs):
+                    slug, k_rep, rc, out_s, err_s, summary, meta = fut.result()
+                    if rc != 0:
+                        errors.append(
+                            f"Cachegrind `ratchet_runner` failed on `{slug}` K={k_rep} (rc={rc}):\n{out_s}\n{err_s}"
+                        )
+                    elif len(summary) != 13:
+                        errors.append(
+                            f"Cachegrind output missing 13-counter `summary:` vector on `{slug}` K={k_rep}:\n{err_s}"
+                        )
+                    else:
+                        raw_runs[(slug, k_rep)] = (summary, meta)
         finally:
-            cg_out.unlink(missing_ok=True)
+            shutil.rmtree(cg_dir, ignore_errors=True)
+
+        if errors:
+            return errors, {}
+
+        workload_details: dict[str, dict[str, Any]] = {}
+        workload_scores: dict[str, int] = {}
+        total_vcycles_per_rep = 0
+        total_ir_per_rep = 0
+
+        for slug in UNIVERSAL_WORKLOAD_ORDER:
+            spec_info = UNIVERSAL_WORKLOAD_SPECS[slug]
+            base_info = day0_wl_baselines.get(slug, spec_info)
+            wu = int(spec_info["work_units"])
+            v1, m1 = raw_runs[(slug, 1)]
+            v3, m3 = raw_runs[(slug, 3)]
+            v5, m5 = raw_runs[(slug, 5)]
+
+            proved_1 = bool(m1.get("proved_core", False))
+            proved_3 = bool(m3.get("proved_core", False))
+            proved_5 = bool(m5.get("proved_core", False))
+            if not (proved_1 == proved_3 == proved_5):
+                errors.append(f"`proved_core` inconsistency across K=1,3,5 on `{slug}`")
+                continue
+
+            req_bricks = tuple(spec_info.get("required_bricks") or ())
+            must_be_proved = bool(spec_info["proved_day0"]) or (bool(req_bricks) and all(b in dissolved_set for b in req_bricks))
+            if must_be_proved and not proved_5:
+                errors.append(
+                    f"Workload `{slug}` failed `executed_by_proved_core == true` requirement (lazy-compile or unverified fallback detected)"
+                )
+
+            # Raw 13-counter vector subtraction BEFORE virtual-cycle projection
+            delta_5_1 = [v5[i] - v1[i] for i in range(13)]
+            delta_3_1 = [v3[i] - v1[i] for i in range(13)]
+            delta_5_3 = [v5[i] - v3[i] for i in range(13)]
+            if delta_5_1[0] <= 0 or delta_3_1[0] <= 0 or delta_5_3[0] <= 0:
+                errors.append(
+                    f"Non-positive Cachegrind `Ir` differential on `{slug}` (d51={delta_5_1[0]}, d31={delta_3_1[0]}, d53={delta_5_3[0]}): K-branching or memoization cheat rejected"
+                )
+                continue
+
+            k1_proj = cg_virtual_cycles_from_13(v1)
+            d51_proj = cg_virtual_cycles_from_13(delta_5_1)
+            d31_proj = cg_virtual_cycles_from_13(delta_3_1)
+            d53_proj = cg_virtual_cycles_from_13(delta_5_3)
+
+            vcyc_per_rep = d51_proj["vcycles"] // 4
+            ir_per_rep = d51_proj["ir"] // 4
+            score_w = vcyc_per_rep // wu
+            if score_w <= 0:
+                errors.append(f"Zero or negative normalized virtual-cycle score on `{slug}` ({score_w})")
+                continue
+
+            # K=1 vcyc & Ir anti-burn bounds (blocks inflating K=1 startup/rep-0 cost to shrink (K=5 - K=1)//4)
+            day0_k1_ir = int(base_info.get("day0_k1_ir", spec_info["day0_k1_ir"]))
+            day0_k1_vcyc = int(base_info.get("day0_k1_vcyc", spec_info["day0_k1_vcyc"]))
+            k1_ir_cap = int(day0_k1_ir * 1.35) + 500_000
+            k1_vcyc_cap = int(day0_k1_vcyc * 1.35) + 1_000_000
+            if k1_proj["ir"] > k1_ir_cap or k1_proj["vcycles"] > k1_vcyc_cap:
+                errors.append(
+                    f"K=1 startup/rep-0 cache/Ir burn manipulation rejected on `{slug}`: "
+                    f"K=1 Ir={k1_proj['ir']} (cap {k1_ir_cap}), K=1 vcyc={k1_proj['vcycles']} (cap {k1_vcyc_cap})"
+                )
+
+            # 3-point {K=1, K=3, K=5} linearity check
+            seg_a = d31_proj["vcycles"] // 2
+            seg_b = d53_proj["vcycles"] // 2
+            nonlin_bps = (abs(seg_a - seg_b) * 10_000) // max(1, vcyc_per_rep)
+            if seg_a <= 0 or seg_b <= 0 or nonlin_bps > MAX_K135_NONLINEARITY_BPS:
+                errors.append(
+                    f"3-point K=1,3,5 linearity check failed on `{slug}`: "
+                    f"(K3-K1)//2={seg_a} vs (K5-K3)//2={seg_b} ({nonlin_bps} bps > {MAX_K135_NONLINEARITY_BPS} bps max)"
+                )
+
+            # Per-workload anti-catastrophic-regression cap (<= +20.0% / 2,000 bps vs Day-0 baseline)
+            day0_score_w = int(base_info.get("day0_score", spec_info["day0_score"]))
+            max_allowed_w = (day0_score_w * (10_000 + MAX_WORKLOAD_REGRESSION_BPS)) // 10_000
+            reg_bps = round((score_w - day0_score_w) * 10_000.0 / max(1, day0_score_w), 1)
+            if score_w > max_allowed_w:
+                errors.append(
+                    f"Per-workload catastrophic regression rejected on `{slug}`: "
+                    f"score={score_w} exceeds +20.0% ceiling ({max_allowed_w} vs Day-0 {day0_score_w}, +{reg_bps} bps)"
+                )
+
+            workload_scores[slug] = score_w
+            total_vcycles_per_rep += vcyc_per_rep
+            total_ir_per_rep += ir_per_rep
+            workload_details[slug] = {
+                "score": score_w,
+                "day0_score": day0_score_w,
+                "max_allowed_score": max_allowed_w,
+                "delta_vs_day0_bps": reg_bps,
+                "vcycles_per_rep": vcyc_per_rep,
+                "ir_per_rep": ir_per_rep,
+                "l1_misses_per_rep": d51_proj["l1_misses"] // 4,
+                "ll_misses_per_rep": d51_proj["ll_misses"] // 4,
+                "branch_mispreds_per_rep": d51_proj["branch_mispreds"] // 4,
+                "k1_ir": k1_proj["ir"],
+                "k1_vcycles": k1_proj["vcycles"],
+                "k135_nonlinearity_bps": nonlin_bps,
+                "work_units": wu,
+                "proved_core": proved_5,
+            }
+
+        if len(workload_scores) != 8:
+            return errors, {}
+
+        mean_8 = sum(workload_scores.values()) // 8
+        worst_workload, worst_8 = max(workload_scores.items(), key=lambda kv: (kv[1], kv[0]))
+        universal_score = (mean_8 + worst_8) // 2
+        bottleneck_queue = [
+            k for k, _ in sorted(workload_scores.items(), key=lambda kv: (-kv[1], kv[0]))
+        ]
+        res: dict[str, Any] = {
+            "backend": "cachegrind_universal_8workload",
+            "stage_id": UNIVERSAL_STAGE_ID,
+            "metric": "cg_universal_score",
+            "formula": "(mean_8 + worst_8) // 2",
+            "differential": "(K=5 - K=1) // 4",
+            "live_executed": True,
+            "universal_score": universal_score,
+            "mean_8": mean_8,
+            "worst_8": worst_8,
+            "worst_workload": worst_workload,
+            "bottleneck_queue": bottleneck_queue,
+            "retired_ir": universal_score,
+            "total_ir_per_rep_8": total_ir_per_rep,
+            "total_virtual_cycles_per_rep_8": total_vcycles_per_rep,
+            "salted_withheld_verified": 32,
+            "dynamic_random_salt_verified": True,
+            "workloads": workload_details,
+        }
     else:
         proc = subprocess.run(
-            [str(ratchet_bin), "--salt", salt],
+            [str(ratchet_bin), "--salt", str(salt)],
             cwd=str(repo_root),
-            env=env,
+            env=run_env,
             capture_output=True,
             text=True,
         )
@@ -5295,25 +5753,41 @@ def run_ratchet_measurement(
             errors.append(f"Live `ratchet_runner` execution failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}")
             return errors, {}
         live = json.loads(proc.stdout.strip().splitlines()[-1])
-        ir = live.get("jit_retired_insns") or live.get("jit_median_cycles") or 0
-        if ir <= 0:
+        u_score = (
+            live.get("universal_pmu_insns_score")
+            or live.get("universal_pmu_cycles_score")
+            or live.get("jit_retired_insns")
+            or live.get("jit_median_cycles")
+            or 0
+        )
+        if int(u_score) <= 0:
             errors.append(f"Live `ratchet_runner` reported invalid metric: {live}")
             return errors, {}
         res = {
             "backend": "perf_event_open_live" if live.get("pmu_available") else "rdtscp_live",
+            "stage_id": UNIVERSAL_STAGE_ID,
+            "metric": "pmu_universal_score",
+            "formula": "(mean_8 + worst_8) // 2",
             "live_executed": True,
-            "retired_ir": int(ir),
+            "universal_score": int(u_score),
+            "retired_ir": int(u_score),
+            "jit_retired_insns_total": int(live.get("jit_retired_insns") or 0),
             "pinned_median_cycles": int(live.get("jit_median_cycles", 0)),
             "salted_withheld_verified": int(live.get("salted_withheld_verified", 0)),
+            "dynamic_random_salt_verified": True,
         }
 
-    cand_ir = int(res["retired_ir"])
-    res["next_stretch_targets_ir"] = compute_stretch_targets_ir(cand_ir, min_step_delta)
+    cand_ir = int(res["universal_score"])
+    res["next_stretch_targets"] = compute_stretch_targets_ir(cand_ir, min_step_delta)
+    res["next_stretch_targets_ir"] = res["next_stretch_targets"]
 
     if baseline_ir is not None and baseline_ir > 0:
         tier, mult, targets = evaluate_stretch_tier(baseline_ir, cand_ir, min_step_delta)
+        res["baseline_score"] = baseline_ir
         res["baseline_ir"] = baseline_ir
+        res["min_step_delta"] = min_step_delta
         res["min_step_delta_ir"] = min_step_delta
+        res["stretch_targets"] = targets
         res["stretch_targets_ir"] = targets
         res["improvement_bps"] = round((baseline_ir - cand_ir) * 10000.0 / baseline_ir, 1)
         res["achieved_stretch_tier"] = tier
@@ -5323,21 +5797,24 @@ def run_ratchet_measurement(
 
         if tier is None:
             errors.append(
-                f"Speed Ratchet Gate rejected: candidate={cand_ir} vs baseline={baseline_ir} "
-                f"(requires Step <= {targets['step_2pct_1x']} Ir = min(floor(0.98 * S), S - {min_step_delta}); "
-                f"< 2.00% / 200 bps or < {min_step_delta} min_step_delta improvement)"
+                f"Speed Ratchet Gate rejected: candidate_universal_score={cand_ir} vs standing_score={baseline_ir} "
+                f"(requires Step <= {targets['step_2pct_1x']} = min(floor(0.98 * S), S - {min_step_delta}); "
+                f"< 2.00% / 200 bps or < {min_step_delta} min_step_delta improvement on `(mean_8 + worst_8) // 2`)"
             )
         else:
-            claims_to_check = list(all_claimed_manifest_opts or ([] if claimed_manifest_opt is None else [claimed_manifest_opt]))
+            claims_to_check = list(
+                all_claimed_manifest_opts or ([] if claimed_manifest_opt is None else [claimed_manifest_opt])
+            )
             tier_rank = {"step": 1, "leap": 2, "architectural": 3}
             for cm in claims_to_check:
                 c_bid = str(cm.get("brick_id") or "")
                 c_tier = str(cm.get("claimed_tier") or "step")
                 c_mult = float(cm.get("claimed_multiplier") or 1.0)
-                c_new_ir = int(cm.get("claimed_new_ir") or cand_ir)
+                c_new_ir = int(cm.get("claimed_new_score", cm.get("claimed_new_ir", cand_ir)))
                 c_base = int(cm.get("base_points") or base_points)
                 c_award = int(cm.get("awarded_points") or int(round(c_base * c_mult)))
                 exp_award = int(round(c_base * mult))
+                # Strict 0-slack check: candidate universal score cannot exceed manifest claimed score by even 1 unit!
                 ir_exceeds = enforce_exact_manifest_ir and (cand_ir > c_new_ir)
                 if (
                     tier_rank.get(c_tier, 99) > tier_rank.get(tier, 0)
@@ -5346,8 +5823,8 @@ def run_ratchet_measurement(
                     or ir_exceeds
                 ):
                     errors.append(
-                        f"Stretch-tier multiplier inflation rejected on `{c_bid}`: manifest claimed `{c_tier}` (`{c_mult}x`, pts={c_award}, new_ir={c_new_ir}), "
-                        f"but live measurement Ir={cand_ir} vs S={baseline_ir} achieved `{tier}` (`{mult}x`, max_pts={exp_award})"
+                        f"Stretch-tier multiplier inflation rejected on `{c_bid}`: manifest claimed `{c_tier}` (`{c_mult}x`, pts={c_award}, new_score={c_new_ir}), "
+                        f"but live Universal Score={cand_ir} vs S={baseline_ir} achieved `{tier}` (`{mult}x`, max_pts={exp_award})"
                     )
 
     return errors, res
@@ -5375,7 +5852,7 @@ def main() -> int:
     ap.add_argument("--fuzz-count", type=int, default=10_000)
     ap.add_argument("--salt", default="0x202612195741534D")
     ap.add_argument("--metric-backend", choices=["auto", "cachegrind", "perf"], default="auto")
-    ap.add_argument("--ratchet-baseline-ir", type=int, default=None)
+    ap.add_argument("--ratchet-baseline-ir", "--ratchet-baseline-score", dest="ratchet_baseline_ir", type=int, default=None)
     ap.add_argument("--ratchet-min-step-delta", type=int, default=DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR)
     ap.add_argument("--target-brick", default=None, help="Target brick ID for `--mode optimise`")
     ap.add_argument("--def-manifest", default=None, help="Path to `proposals/<brick-id>/def.json` for `--mode def`")
@@ -5405,9 +5882,26 @@ def main() -> int:
         day0_lemmas = compute_day0_lemmas_snapshot(repo_root)
         day0_bins = compute_day0_binary_bytes(repo_root)
         lock_doc_new: dict[str, Any] = {
-            "schema": "verified-wasm-locks-v5",
+            "schema": "verified-wasm-locks-v6",
+            "stage_id": UNIVERSAL_STAGE_ID,
+            "day0_universal_score": DEFAULT_DAY0_UNIVERSAL_SCORE,
+            "day0_mean_8": DEFAULT_DAY0_MEAN_8,
+            "day0_worst_8": DEFAULT_DAY0_WORST_8,
+            "day0_worst_workload": DEFAULT_DAY0_WORST_WORKLOAD,
             "day0_cachegrind_baseline_ir": DEFAULT_DAY0_CACHEGRIND_BASELINE_IR,
+            "optimise_min_step_delta": DEFAULT_OPTIMISE_MIN_STEP_DELTA,
             "optimise_min_step_delta_ir": DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR,
+            "max_workload_regression_bps": MAX_WORKLOAD_REGRESSION_BPS,
+            "day0_workload_baselines": {
+                k: {
+                    "work_units": int(v["work_units"]),
+                    "proved_day0": bool(v["proved_day0"]),
+                    "day0_score": int(v["day0_score"]),
+                    "day0_k1_ir": int(v["day0_k1_ir"]),
+                    "day0_k1_vcyc": int(v["day0_k1_vcyc"]),
+                }
+                for k, v in UNIVERSAL_WORKLOAD_SPECS.items()
+            },
             "locked_sha256": locks,
             "day0_verified_rt_sha256": day0_rt,
             "day0_binary_bytes": day0_bins,
@@ -5533,7 +6027,7 @@ def main() -> int:
         if primary_opt_claim is not None:
             effective_baseline_ir = int(primary_opt_claim["standing_record_ir"])
         elif ratchet_claimed > 0 or args.mode == "optimise":
-            day0_ir = int(lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_CACHEGRIND_BASELINE_IR))
+            day0_ir = int(lock_doc.get("day0_universal_score", lock_doc.get("day0_cachegrind_baseline_ir", DEFAULT_DAY0_UNIVERSAL_SCORE)))
             effective_baseline_ir = int(day0_ir * (0.98 ** max(0, ratchet_claimed - 1)))
 
     effective_base_points = int(primary_opt_claim["base_points"]) if primary_opt_claim is not None else 1500
@@ -5615,6 +6109,8 @@ def main() -> int:
             claimed_manifest_opt=claimed_manifest_for_live,
             all_claimed_manifest_opts=optimise_claims,
             enforce_exact_manifest_ir=enforce_exact_ir,
+            lock_doc=lock_doc,
+            dissolved_stub_bricks=list(static_meta.get("dissolved_stub_bricks", [])),
         )
         all_errors.extend(r_errs)
         report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}
@@ -5792,6 +6288,8 @@ def main() -> int:
                     claimed_manifest_opt=claimed_manifest_for_live,
                     all_claimed_manifest_opts=optimise_claims,
                     enforce_exact_manifest_ir=enforce_exact_ir,
+                    lock_doc=lock_doc,
+                    dissolved_stub_bricks=list(static_meta.get("dissolved_stub_bricks", [])),
                 )
                 all_errors.extend(r_errs)
                 report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}

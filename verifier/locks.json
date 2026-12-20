@@ -1,7 +1,72 @@
 {
-  "schema": "verified-wasm-locks-v5",
-  "day0_cachegrind_baseline_ir": 39578893,
-  "optimise_min_step_delta_ir": 500000,
+  "schema": "verified-wasm-locks-v6",
+  "stage_id": "wasm-core20-x86-64-universal-v2",
+  "day0_universal_score": 34686,
+  "day0_mean_8": 28817,
+  "day0_worst_8": 40556,
+  "day0_worst_workload": "simd_v128_kernel",
+  "day0_cachegrind_baseline_ir": 34686,
+  "optimise_min_step_delta": 250,
+  "optimise_min_step_delta_ir": 250,
+  "max_workload_regression_bps": 2000,
+  "day0_workload_baselines": {
+    "int_alu_loops": {
+      "work_units": 32,
+      "proved_day0": true,
+      "day0_score": 28896,
+      "day0_k1_ir": 3721617,
+      "day0_k1_vcyc": 4618502
+    },
+    "call_frames_recursion": {
+      "work_units": 250,
+      "proved_day0": true,
+      "day0_score": 13637,
+      "day0_k1_ir": 11210472,
+      "day0_k1_vcyc": 12384322
+    },
+    "sfi_mem_streaming": {
+      "work_units": 55,
+      "proved_day0": true,
+      "day0_score": 33753,
+      "day0_k1_ir": 6824170,
+      "day0_k1_vcyc": 7959095
+    },
+    "blake2s_rot_spill": {
+      "work_units": 24,
+      "proved_day0": true,
+      "day0_score": 35485,
+      "day0_k1_ir": 20285600,
+      "day0_k1_vcyc": 24160000
+    },
+    "cfg_branch_sort": {
+      "work_units": 44,
+      "proved_day0": false,
+      "day0_score": 30971,
+      "day0_k1_ir": 5263415,
+      "day0_k1_vcyc": 6838050
+    },
+    "ieee754_float_kernel": {
+      "work_units": 26,
+      "proved_day0": false,
+      "day0_score": 38737,
+      "day0_k1_ir": 3144421,
+      "day0_k1_vcyc": 4630156
+    },
+    "simd_v128_kernel": {
+      "work_units": 24,
+      "proved_day0": false,
+      "day0_score": 40556,
+      "day0_k1_ir": 6716537,
+      "day0_k1_vcyc": 7935677
+    },
+    "decode_validate_compile": {
+      "work_units": 2600,
+      "proved_day0": true,
+      "day0_score": 8501,
+      "day0_k1_ir": 44020100,
+      "day0_k1_vcyc": 50700950
+    }
+  },
   "locked_sha256": {
     "MODULE.bazel": "e5111509fcd59169b2bea7c9976ece05451591db1ac789adf708acecb956294e",
     "MODULE.bazel.lock": "d27c0baad0207070a6e24a86d7eca7ea514d02cc7938c37bd2981ca037b10665",
@@ -50,11 +115,11 @@
     "verified-wasm/src/ffi.rs": "ee82cd29b218bccfd92122ae1022d19790dbddde36b619287f69991604d8b9bb",
     "verified-wasm/src/perf_counter.rs": "789c909dc22ff372b93488cae463bcf6d1e032575aa63076536e2cec86207213",
     "verified-wasm/src/theseus_spine.rs": "74944f989683b316d58baa7ea883c15bb72ece61bd6bad034c9cb2c66be67d23",
-    "verified-wasm/src/workloads.rs": "3dbd81247505f40fe309b8b624b89e065818189dabdce39b003ec6a982666d51",
-    "verified-wasm/src/bin/ratchet_runner.rs": "28b16ae25abdb679477e1c2fa24ee1ba7a627df0c4250918622a7a95da524702",
-    "verified-wasm/src/bin/bench_compare.rs": "2610a566b6987bb4da61a18fa090de280db02c3228bebf8e2a2948a0e8f32c8b",
+    "verified-wasm/src/workloads.rs": "47beb5a4c57144eccfc8ba877fe8ce0b793f472efe428d38e77a286e52416c5d",
+    "verified-wasm/src/bin/ratchet_runner.rs": "77fd1a2b2cea9fd27fb95d1b8d1ce59cae64762bef0d064aea397966e6eb45bd",
+    "verified-wasm/src/bin/bench_compare.rs": "c0d410ac7d0b8ead86f7c6f7f25733a1398ca60f275381a5ed009402d4fecd89",
     "verified-wasm/src/bin/gen_corpus.rs": "ff176560917199d3877932d0ace5cbaed47ec8b71cbdfa524b1d37ea08431fac",
-    "verified-wasm/tests/conformance_and_traps.rs": "5fbf09b77bbf298a6dbbe4d2fe1ba4d33710bf93d0f62ec7ed8d2676bc5e7e0c",
+    "verified-wasm/tests/conformance_and_traps.rs": "16eda3142f81050205e7b3356375c5b75cfcbb96032a8c1dbccc3fe784f5aec9",
     "corpus/adler32.wasm": "303417de98d296456f141633ad59b54eb92109179d5a4ea5e5bdc44997d621ce",
     "corpus/blake2s.wasm": "d2d87d07b40052c3200f33d91204b0a0fd7448f406d8dc7d504743c3ab6d00ee",
     "corpus/fib_fact.wasm": "1d575b4570c01f28a197bd4904585780e2b3a93297512e6723ecbc4474e6d07e",
@@ -62,7 +127,7 @@
     "corpus/adversarial/overlong_leb128_6byte.wasm": "9003c9fe9807452cf47d7efc4bc48ad940684d00748b98df9262b5ba4da5d0e1",
     "corpus/adversarial/stack_underflow.wasm": "3900d6fd319bd620511ab66e4498ede45f7a6b603745e8e25e33d1b37229cb37",
     "corpus/adversarial/traps.wasm": "0554d6b853cb46184cce4f79e5fe70056d1fd80497645cd1beba0316c9ecc296",
-    "verifier/verify_submission.py": "e628d445f173aa6da7e08176152a58bdf606afe53bc4fc28f2374de662a79487",
+    "verifier/verify_submission.py": "31c8b3b1145abc47eda0f18df794c463e1a1b276c08fc7201ee0aebda43b1ff2",
     "verifier/Dockerfile": "38a620cf8a466f7f4d49e83ac401d45a6819552381094d8dba99c49124860871",
     "verifier/diff_oracle/Cargo.toml": "a339dfff750144036015638a4b98f741521374a2db048b06b7361a8fd2973ca8",
     "verifier/diff_oracle/src/main.rs": "c9c67837e60dc73e253436765f4cbd3ee639777d4c1d05b755a3739ccaa2a57c",
@@ -71,13 +136,13 @@
     "verifier/spectest/i32.wast": "f95a1c9111836db2119f68dfd2dbf10049c29d15655d0a5ac588e06db951c58d",
     "verifier/spectest/i64.wast": "0f696f6d427e6734467ba6d37742824b8b19541141277ab13cc5a81f0a8ccb0f",
     "verifier/spectest/ship_of_theseus_full_w3c.wast": "9540615b1080a807d991a573baca2580923f56bfc6fd46c907232d53ef9d02d2",
-    "verifier/redteam/run_redteam.py": "86e1267e98b7bc3633100c097e0919f11c5776a475ff636c33e7c0b77c4942d2",
-    ".open-math/open.json": "a631c8a577796ff3bf41e2e0c5ed14a8cc7d13fd843e1be0145f18c39eaa5fcc",
-    ".open-math/open-policy.json": "1df1106bd1dfe38cd1f752b747f6d5a533477d18cae4593d6e3825930a84cbc8",
-    ".open-math/open-deployment.json": "d06d23b0ce52b4256d98c892ca9faf880d3324b3eee010511b63654f2f06743d",
-    "contracts/verified_wasm_merit_rubric.py": "28e64320150de45238024619b5b0878ee81be4fc3ec98435ababc2272f319b52",
-    "scripts/generate_brick_dag.py": "6fe29f42436bfbae6b8dc92ce0e90a3af53328b653ccbdebe2112e008b90d4b3",
-    "scripts/build_site.py": "d984305e41e8bd361e268ba850c1d7650358a8afe4296209f36be7ab07845f5c",
+    "verifier/redteam/run_redteam.py": "d998bb6cccaed7715c734b8b380c88e26cb1714270eb9e0cb345242467dc3250",
+    ".open-math/open.json": "43235eb83aec2b7938f4eeab71ce9c0cde41e7de7a33722468c561387c71821b",
+    ".open-math/open-policy.json": "2a4c5ddd5ae867bc940ba1516586b356f0de89df5cdef32079b1be48137f0c2c",
+    ".open-math/open-deployment.json": "29cf95deb206f605299dd5f42a601d2554b9a50035e328753194243452dd927e",
+    "contracts/verified_wasm_merit_rubric.py": "a16547f40af83f017250fc0f493d065bb25a6564d67dbeb7367c14ad8de31a4f",
+    "scripts/generate_brick_dag.py": "1c7bc7ef012111258df14ef248b924aa576c83db0c054944c7c7270302e4e748",
+    "scripts/build_site.py": "80a0e37ed6477ef965b46795ba1b00532eb147f07c053d1c8de0fa5f1da9a30a",
     "scripts/package_rattle_sdk.sh": "ba9a4cebf2387712b65506b49aebc5f6b01349d81293b9bd0d9ded514a0037b8",
     "scripts/setup_rattle_link.sh": "d32029c19fb55117abddc68376ed86b5d6549fceff92b6337a8b395a427daaa8",
     ".github/workflows/ci.yml": "569e5c011650c756f0c3b804a53858fda3b422afcac3c4e4790ffa03749211e7",

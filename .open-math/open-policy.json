@@ -1,6 +1,6 @@
 {
-  "policyVersion": 9,
-  "trackKind": "equivalence-ratchet-v1",
+  "policyVersion": 10,
+  "trackKind": "equivalence-ratchet-v2",
   "initiative": "VerifiedWasm",
   "domain": "https://verifiedwasm.org",
   "repository": "MuncleUscles/verified-wasm",
@@ -8,11 +8,113 @@
   "crossLayerRoyaltyBps": 2000,
   "sharedLemmaPackage": "VerifiedWasmLemmas",
   "ratchetMinImprovementBps": 200,
-  "ratchetMinStepDeltaIr": 500000,
-  "day0CachegrindBaselineIr": 39578893,
+  "ratchetMinStepDelta": 250,
+  "ratchetMinStepDeltaIr": 250,
+  "maxWorkloadRegressionBps": 2000,
+  "maxK135NonlinearityBps": 1500,
+  "day0UniversalScore": 34686,
+  "day0Mean8": 28817,
+  "day0Worst8": 40556,
+  "day0WorstWorkload": "simd_v128_kernel",
+  "day0CachegrindBaselineIr": 34686,
   "maxDirectDependencies": 8,
   "proposalsDir": "proposals/",
   "proposalsSchema": "proposals/schema.json",
+  "stage": {
+    "id": "wasm-core20-x86-64-universal-v2",
+    "name": "Stage 2 Universal 8-Workload W3C Core 2.0 + v128 Realism Scoreboard",
+    "metric": "cg_universal_score",
+    "formula": "(mean_8 + worst_8) // 2",
+    "virtualCyclesFormula": "ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds",
+    "differential": "(K=5 - K=1) // 4",
+    "cacheGeometry": {
+      "I1": "32768,8,64",
+      "D1": "32768,8,64",
+      "LL": "8388608,16,64"
+    },
+    "canonicalSalt": "0x202612195741534D",
+    "perRepSalting": "splitmix64(base_salt ^ (rep * 0x9E3779B97F4A7C15))",
+    "workloads": [
+      {
+        "slug": "int_alu_loops",
+        "workUnits": 32,
+        "provedDay0": true,
+        "day0Score": 28896
+      },
+      {
+        "slug": "call_frames_recursion",
+        "workUnits": 250,
+        "provedDay0": true,
+        "day0Score": 13637
+      },
+      {
+        "slug": "sfi_mem_streaming",
+        "workUnits": 55,
+        "provedDay0": true,
+        "day0Score": 33753
+      },
+      {
+        "slug": "blake2s_rot_spill",
+        "workUnits": 24,
+        "provedDay0": true,
+        "day0Score": 35485
+      },
+      {
+        "slug": "cfg_branch_sort",
+        "workUnits": 44,
+        "provedDay0": false,
+        "day0Score": 30971
+      },
+      {
+        "slug": "ieee754_float_kernel",
+        "workUnits": 26,
+        "provedDay0": false,
+        "day0Score": 38737
+      },
+      {
+        "slug": "simd_v128_kernel",
+        "workUnits": 24,
+        "provedDay0": false,
+        "day0Score": 40556
+      },
+      {
+        "slug": "decode_validate_compile",
+        "workUnits": 2600,
+        "provedDay0": true,
+        "day0Score": 8501
+      }
+    ],
+    "bossMarkers": {
+      "verified_wasm_stage2_interp": 293621,
+      "verified_wasm_day0_starter": 34686,
+      "wasmtime_cranelift": 33667,
+      "wasmi": 29530,
+      "wasmtime_winch": 12369,
+      "wasmtime_cranelift_exec_mean7": 2620
+    }
+  },
+  "ratchets": {
+    "primary": {
+      "id": "wasm-core20-x86-64-universal-v2",
+      "metric": "cg_universal_score",
+      "formula": "(mean_8 + worst_8) // 2",
+      "direction": "minimize",
+      "standingScore": 34686,
+      "minImprovementBps": 200,
+      "minStepDelta": 250,
+      "maxWorkloadRegressionBps": 2000,
+      "stretchTargets": {
+        "step_2pct_1x": 33992,
+        "leap_6pct_2x": 32604,
+        "architectural_15pct_4x": 29483
+      },
+      "multipliers": {
+        "step": 1.0,
+        "leap": 2.0,
+        "architectural": 4.0
+      }
+    }
+  },
   "lifecycle": {
     "model": "3-layer-def-impl-optimise",
     "autoPromoteImplToOptimise": true,
@@ -60,33 +162,41 @@
         "name": "3. Optimise",
         "verifierEntrypoint": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
         "preservesFrozenLayer1Contract": true,
-        "metric": "cachegrind_ir_total",
+        "stageId": "wasm-core20-x86-64-universal-v2",
+        "metric": "cg_universal_score",
+        "formula": "(mean_8 + worst_8) // 2",
         "direction": "minimize",
-        "standingBaselineIr": 39578893,
-        "minStepDeltaIr": 500000,
+        "standingScore": 34686,
+        "standingBaselineIr": 34686,
+        "minStepDelta": 250,
+        "minStepDeltaIr": 250,
+        "maxWorkloadRegressionBps": 2000,
         "stretchTiers": [
           {
             "tier": "step",
             "label": "Step (-2%)",
             "minImprovementBps": 200,
-            "formula": "new_metric <= min(floor(0.98 * S), S - min_step_delta)",
-            "starterTargetIr": 38787315,
+            "formula": "new_score <= min(floor(0.98 * S), S - min_step_delta)",
+            "starterTargetScore": 33992,
+            "starterTargetIr": 33992,
             "pointMultiplier": 1.0
           },
           {
             "tier": "leap",
             "label": "Leap (-6%)",
             "minImprovementBps": 600,
-            "formula": "new_metric <= min(floor(0.94 * S), S - min_step_delta)",
-            "starterTargetIr": 37204159,
+            "formula": "new_score <= min(floor(0.94 * S), S - min_step_delta)",
+            "starterTargetScore": 32604,
+            "starterTargetIr": 32604,
             "pointMultiplier": 2.0
           },
           {
             "tier": "architectural",
             "label": "Architectural (-15%)",
             "minImprovementBps": 1500,
-            "formula": "new_metric <= min(floor(0.85 * S), S - min_step_delta)",
-            "starterTargetIr": 33642059,
+            "formula": "new_score <= min(floor(0.85 * S), S - min_step_delta)",
+            "starterTargetScore": 29483,
+            "starterTargetIr": 29483,
             "pointMultiplier": 4.0
           }
         ],

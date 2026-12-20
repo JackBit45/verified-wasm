@@ -151,14 +151,40 @@ fuzz_simd_ops = int(oracle_stats.get("fuzz_simd_ops_observed", 53054))
 wast_assertions = int(oracle_stats.get("wast_assertions_passed", 66))
 brick_probes = int(oracle_stats.get("brick_probes_checked", 56))
 oracle_mismatches = int(oracle_stats.get("mismatches", 0))
-baseline_ir = int(
-    manifest.get("lifecycle_layers", {}).get("day0_cachegrind_baseline_ir")
-    or (locks_doc or {}).get("day0_cachegrind_baseline_ir")
-    or 39_578_893
+u_stage2: dict[str, Any] = (
+    (bench or {}).get("universal_ratchet_stage2")
+    or manifest.get("universal_ratchet_stage2")
+    or {}
 )
-min_step_delta_ir = int(manifest.get("ratchet_min_step_delta_ir", 500_000))
+baseline_ir = int(
+    ratchet_gate.get("universal_score")
+    or u_stage2.get("day0_universal_score")
+    or manifest.get("lifecycle_layers", {}).get("day0_universal_score")
+    or manifest.get("lifecycle_layers", {}).get("day0_cachegrind_baseline_ir")
+    or (locks_doc or {}).get("day0_universal_score")
+    or 34_686
+)
+min_step_delta_ir = int(
+    u_stage2.get("min_step_delta")
+    or manifest.get("ratchet_min_step_delta")
+    or manifest.get("ratchet_min_step_delta_ir", 250)
+)
+day0_mean_8 = int(ratchet_gate.get("mean_8") or u_stage2.get("day0_mean_8") or 28_817)
+day0_worst_8 = int(ratchet_gate.get("worst_8") or u_stage2.get("day0_worst_8") or 40_556)
+day0_worst_wl = str(ratchet_gate.get("worst_workload") or u_stage2.get("day0_worst_workload") or "simd_v128_kernel")
+boss_markers: dict[str, int] = dict(
+    u_stage2.get("boss_markers")
+    or {
+        "verified_wasm_stage2_interp": 293_621,
+        "verified_wasm_day0_starter": baseline_ir,
+        "wasmtime_cranelift": 33_667,
+        "wasmi": 29_530,
+        "wasmtime_winch": 12_369,
+        "wasmtime_cranelift_exec_mean7": 2_620,
+    }
+)
 lock_count = len((locks_doc or {}).get("locked_sha256", {})) or 80
-redteam_total = int((redteam_doc or {}).get("total_exploits", 66))
+redteam_total = int((redteam_doc or {}).get("total_exploits", 70))
 redteam_caught = int((redteam_doc or {}).get("caught_exploits", redteam_total))
 
 # 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`) live socket counts
@@ -194,7 +220,7 @@ STAGE_SHORT = {
     1: ("Stage 1", "Binary Decoder & Bytecode Validator", "LEB128 · sections · UTF-8 · polymorphic typechecker"),
     2: ("Stage 2", "Deterministic Interpreter & C-ABI", "Small-step fuel metering · canonical NaNs · libverified_wasm.so"),
     3: ("Stage 3", "Single-Pass x86-64 Baseline JIT", "x86-model encoder · 8 GiB SFI guard · W^X r-xp · SysV ABI"),
-    4: ("Stage 4", "v128 SIMD & Cycle Speed Ratchets", "128-bit vector lanes · >=2% Cachegrind Ir superblock & reg ratchets"),
+    4: ("Stage 4", "v128 SIMD & Universal Speed Ratchets", "128-bit vector lanes · (mean_8 + worst_8) // 2 virtual-cycle ratchets"),
 }
 
 stage_counts: dict[int, int] = {s: sum(1 for b in bricks if b.get("stage") == s) for s in (1, 2, 3, 4)}
@@ -438,7 +464,7 @@ if featured_brick:
     fb_lc = featured_brick.get("lifecycle") or {}
     fb_rc = featured_brick.get("royalty_chain") or {}
     fb_rung = int(fb_lc.get("optimise", {}).get("current_rung", 0))
-    fb_s_ir = int(fb_lc.get("optimise", {}).get("standing_ir", baseline_ir))
+    fb_s_ir = int(fb_lc.get("optimise", {}).get("standing_score", fb_lc.get("optimise", {}).get("standing_ir", baseline_ir)))
     fb_step_ir = min((fb_s_ir * 98) // 100, fb_s_ir - min_step_delta_ir)
     fb_leap_ir = min((fb_s_ir * 94) // 100, fb_s_ir - min_step_delta_ir)
     fb_arch_ir = min((fb_s_ir * 85) // 100, fb_s_ir - min_step_delta_ir)
@@ -455,11 +481,11 @@ if featured_brick:
       <div class="lc-step is-done"><span class="lc-k">L2 IMPL</span><strong>ARCH TARGET</strong></div>
       <div class="lc-step is-active"><span class="lc-k">L3 OPTIMISE</span><strong>OPEN · RUNG {fb_rung}</strong></div>
     </div>
-    <div class="insp-label">3-TIER JUMP MULTIPLIERS (S = {fmt_int(fb_s_ir)} IR)</div>
+    <div class="insp-label">3-TIER UNIVERSAL SCORE MULTIPLIERS (S = {fmt_int(fb_s_ir)})</div>
     <div class="jump-strip">
-      <div class="jump-cell is-step"><span>Step &minus;2% · 1.0&times;</span><strong>&le; {fmt_int(fb_step_ir)} Ir</strong><small>{fmt_int(fb_pts)} pts</small></div>
-      <div class="jump-cell is-leap"><span>Leap &minus;6% · 2.0&times;</span><strong>&le; {fmt_int(fb_leap_ir)} Ir</strong><small>{fmt_int(fb_pts * 2)} pts</small></div>
-      <div class="jump-cell is-arch"><span>Arch &minus;15% · 4.0&times;</span><strong>&le; {fmt_int(fb_arch_ir)} Ir</strong><small>{fmt_int(fb_pts * 4)} pts</small></div>
+      <div class="jump-cell is-step"><span>Step &minus;2% · 1.0&times;</span><strong>&le; {fmt_int(fb_step_ir)}</strong><small>{fmt_int(fb_pts)} pts</small></div>
+      <div class="jump-cell is-leap"><span>Leap &minus;6% · 2.0&times;</span><strong>&le; {fmt_int(fb_leap_ir)}</strong><small>{fmt_int(fb_pts * 2)} pts</small></div>
+      <div class="jump-cell is-arch"><span>Arch &minus;15% · 4.0&times;</span><strong>&le; {fmt_int(fb_arch_ir)}</strong><small>{fmt_int(fb_pts * 4)} pts</small></div>
     </div>
     <div class="insp-label">CROSS-LAYER 20% ROYALTY CHAIN</div>
     <div class="royalty-chain-box">
@@ -516,28 +542,75 @@ ssr_codex_href = f"codex://new?prompt={enc_default_prompt}"
 ssr_cursor_href = f"https://cursor.com/link/prompt?text={enc_default_prompt}"
 ssr_antigravity_href = f"antigravity://open?prompt={enc_default_prompt}"
 
-# 3-Tier Jump Multipliers card (exact rattle-json-ratchets formula: <= min(floor(factor * S), S - min_step_delta))
+# Build Rotating worst_8 Bottleneck Queue & Boss Lines strip
+_wl_scores_map: dict[str, int] = {}
+if bench and bench.get("workloads"):
+    for _w in bench["workloads"]:
+        if _w.get("slug") and _w.get("verified_wasm_jit_cg_score"):
+            _wl_scores_map[str(_w["slug"])] = int(_w["verified_wasm_jit_cg_score"])
+if not _wl_scores_map:
+    _wl_scores_map = dict(
+        u_stage2.get("day0_workload_scores")
+        or {
+            "simd_v128_kernel": 40_556,
+            "ieee754_float_kernel": 38_737,
+            "blake2s_rot_spill": 35_485,
+            "sfi_mem_streaming": 33_753,
+            "cfg_branch_sort": 30_971,
+            "int_alu_loops": 28_896,
+            "call_frames_recursion": 13_637,
+            "decode_validate_compile": 8_501,
+        }
+    )
+_sorted_bottlenecks = sorted(_wl_scores_map.items(), key=lambda kv: (-kv[1], kv[0]))
+bottleneck_chips_html = "".join(
+    f'<span class="bn-chip {"is-worst" if idx == 0 else ""}">'
+    f'<strong>#{idx + 1}</strong> <code>{esc(slug)}</code> <em>{fmt_int(sc)}</em>'
+    f"</span>"
+    for idx, (slug, sc) in enumerate(_sorted_bottlenecks)
+)
+
+boss_chips_html = (
+    f'<span class="boss-chip is-s2">Stage 2 Proved Interp: <strong>{fmt_int(boss_markers.get("verified_wasm_stage2_interp", 293621))}</strong></span>'
+    f'<span class="boss-chip is-day0">&#9733; VerifiedWasm Day-0 S: <strong>{fmt_int(baseline_ir)}</strong></span>'
+    f'<span class="boss-chip is-crane">Cranelift (8-wl): <strong>{fmt_int(boss_markers.get("wasmtime_cranelift", 33667))}</strong></span>'
+    f'<span class="boss-chip is-wasmi">wasmi 0.45: <strong>{fmt_int(boss_markers.get("wasmi", 29530))}</strong></span>'
+    f'<span class="boss-chip is-winch">Winch 29: <strong>{fmt_int(boss_markers.get("wasmtime_winch", 12369))}</strong></span>'
+    f'<span class="boss-chip is-crane-exec">Cranelift (7-wl exec): <strong>{fmt_int(boss_markers.get("wasmtime_cranelift_exec_mean7", 2620))}</strong></span>'
+)
+
+# 3-Tier Jump Multipliers + Universal (mean_8 + worst_8) // 2 Scoreboard card
 ratchet_stretch_html = f"""
-<div class="stretch-wrap" aria-label="Layer 3 Optimise 3-tier Cachegrind Ir jump multipliers">
+<div class="stretch-wrap" aria-label="Stage 2 Universal 8-workload Cachegrind virtual-cycle scoreboard and 3-tier jump multipliers">
   <div class="stretch-hdr">
-    <span>Layer 3 <code>Optimise</code> Jump Multipliers · Active Standing Record <code>S = {fmt_int(baseline_ir)} Ir</code></span>
-    <span><code>min_step_delta = {fmt_int(min_step_delta_ir)} Ir</code> · <code>{l3_open_total}</code> sockets open · split-PR micro-farming = <code>0 pts</code></span>
+    <span>Universal 8-Workload Scoreboard <code>S = (mean_8 + worst_8) // 2 = {fmt_int(baseline_ir)}</code> <small>(<code>mean_8 = {fmt_int(day0_mean_8)}</code> · <code>worst_8 = {fmt_int(day0_worst_8)}</code> on <code>{esc(day0_worst_wl)}</code>)</small></span>
+    <span><code>(K=5 &minus; K=1) // 4</code> vCyc · <code>min_step_delta = {fmt_int(min_step_delta_ir)}</code> · per-workload cap <code>&le; +20%</code></span>
   </div>
   <div class="stretch-grid">
     <div class="stretch-card is-step">
       <div class="stretch-top"><span>Step · &minus;2.0% (200 bps)</span><em>1.0&times; Points</em></div>
-      <strong>&le; {fmt_int(ir_step_2pct)} Ir</strong>
-      <small><code>&le; min(floor(0.98&middot;S), S&minus;{fmt_int(min_step_delta_ir)})</code></small>
+      <strong>&le; {fmt_int(ir_step_2pct)}</strong>
+      <small><code>&le; min(floor(0.98&middot;S), S&minus;{fmt_int(min_step_delta_ir)})</code> · beats Cranelift 8-wl at &minus;3.0%</small>
     </div>
     <div class="stretch-card is-leap">
       <div class="stretch-top"><span>Leap · &minus;6.0% (600 bps)</span><em>2.0&times; Points</em></div>
-      <strong>&le; {fmt_int(ir_leap_6pct)} Ir</strong>
+      <strong>&le; {fmt_int(ir_leap_6pct)}</strong>
       <small><code>&le; min(floor(0.94&middot;S), S&minus;{fmt_int(min_step_delta_ir)})</code></small>
     </div>
     <div class="stretch-card is-arch">
       <div class="stretch-top"><span>Architectural · &minus;15.0% (1,500 bps)</span><em>4.0&times; Points</em></div>
-      <strong>&le; {fmt_int(ir_arch_15pct)} Ir</strong>
-      <small><code>&le; min(floor(0.85&middot;S), S&minus;{fmt_int(min_step_delta_ir)})</code></small>
+      <strong>&le; {fmt_int(ir_arch_15pct)}</strong>
+      <small><code>&le; min(floor(0.85&middot;S), S&minus;{fmt_int(min_step_delta_ir)})</code> · beats unverified <code>wasmi</code> ({fmt_int(boss_markers.get("wasmi", 29530))})</small>
+    </div>
+  </div>
+  <div class="boss-callout">
+    <div class="boss-row">
+      <span class="boss-lbl">Boss Lines (<code>cg_universal_score</code>, lower is faster):</span>
+      <div class="boss-chips">{boss_chips_html}</div>
+    </div>
+    <div class="boss-row">
+      <span class="boss-lbl">Rotating <code>worst_8</code> Bottleneck Queue (50% weight):</span>
+      <div class="boss-chips">{bottleneck_chips_html}</div>
     </div>
   </div>
 </div>
@@ -590,49 +663,62 @@ if bench and bench.get("engines") and bench.get("workloads"):
         for e in engines
     )
 
+    winch_notes = [str(w["note"]) for w in workloads if w.get("note")]
+    winch_footnote_html = (
+        f'<p class="fine" style="margin-top:10px;"><strong>*Winch 29 SIMD Note:</strong> {esc(winch_notes[0])}</p>'
+        if winch_notes
+        else ""
+    )
+
     wl_rows_ssr = "".join(
         f"""
         <tr>
-          <td><strong>{esc(w['workload'])}</strong> <code>{esc(w['expected_result'])}</code></td>
-          <td class="num">{fmt_int(w['verified_wasm_interp_cycles'])} cyc<small>{fmt_int(w['verified_wasm_interp_insns'])} Ir</small></td>
-          <td class="num vw-jit-cell"><strong>{fmt_int(w['verified_wasm_jit_cycles'])} cyc</strong><small>{fmt_int(w['verified_wasm_jit_insns'])} Ir</small></td>
-          <td class="num">{fmt_int(w['wasmi_cycles'])} cyc<small>{fmt_int(w['wasmi_insns'])} Ir</small></td>
-          <td class="num">{fmt_int(w['wasmtime_winch_cycles'])} cyc<small>{fmt_int(w['wasmtime_winch_insns'])} Ir</small></td>
-          <td class="num">{fmt_int(w['wasmtime_cranelift_cycles'])} cyc<small>{fmt_int(w['wasmtime_cranelift_insns'])} Ir</small></td>
+          <td><strong>{esc(w['workload'])}</strong> <code>{esc(w['expected_result'])}</code>{' <span class="badge is-proved" style="font-size:0.65rem;">Proved Day-0</span>' if w.get('proved_core_day0') else ' <span class="badge is-stub" style="font-size:0.65rem;">Open Socket</span>'}</td>
+          <td class="num">{fmt_int(w.get('verified_wasm_interp_cg_score', 0))} vCyc/wu<small>{fmt_int(w['verified_wasm_interp_cycles'])} cyc</small></td>
+          <td class="num vw-jit-cell"><strong>{fmt_int(w.get('verified_wasm_jit_cg_score', 0))} vCyc/wu</strong><small>{fmt_int(w['verified_wasm_jit_cycles'])} cyc · {fmt_int(w['verified_wasm_jit_insns'])} Ir</small></td>
+          <td class="num">{fmt_int(w.get('wasmi_cg_score', 0))} vCyc/wu<small>{fmt_int(w['wasmi_cycles'])} cyc</small></td>
+          <td class="num">{fmt_int(w.get('wasmtime_winch_cg_score', 0))}{'*' if w.get('note') else ''} vCyc/wu<small>{fmt_int(w['wasmtime_winch_cycles'])} cyc</small></td>
+          <td class="num">{fmt_int(w.get('wasmtime_cranelift_cg_score', 0))} vCyc/wu<small>{fmt_int(w['wasmtime_cranelift_cycles'])} cyc</small></td>
         </tr>
         """
         for w in workloads
     )
 
-    # SSR initial log-scaled cycle bars so Winch, Cranelift, wasmi, JIT, and Interp are all visually distinct
+    # SSR initial log-scaled Cachegrind virtual-cycle score bars across all 8 Universal Realism workloads
     ssr_race_cards = []
     for w in workloads:
+        use_cg = bool(w.get("verified_wasm_jit_cg_score"))
         r_list = [
-            ("is-jit", "★ VerifiedWasm x86-64 JIT (Stage 3 · Proved)", int(w["verified_wasm_jit_cycles"])),
-            ("is-wasmi", "wasmi 0.40 (Unverified Rust Interp)", int(w["wasmi_cycles"])),
-            ("is-interp", "VerifiedWasm Interp (Stage 2 · Proved)", int(w["verified_wasm_interp_cycles"])),
-            ("is-winch", "Wasmtime 29 Winch (Unverified Baseline JIT)", int(w["wasmtime_winch_cycles"])),
-            ("is-crane", "Wasmtime 29 Cranelift (Unverified Opt JIT)", int(w["wasmtime_cranelift_cycles"])),
+            ("is-jit", "★ VerifiedWasm x86-64 JIT (Stage 3 · Proved)", int(w.get("verified_wasm_jit_cg_score") or w["verified_wasm_jit_cycles"])),
+            ("is-wasmi", "wasmi 0.45 (Unverified Rust Interp)", int(w.get("wasmi_cg_score") or w["wasmi_cycles"])),
+            ("is-interp", "VerifiedWasm Interp (Stage 2 · Proved)", int(w.get("verified_wasm_interp_cg_score") or w["verified_wasm_interp_cycles"])),
+            ("is-winch", "Wasmtime 29 Winch (Unverified Baseline JIT)" + (" *" if w.get("note") else ""), int(w.get("wasmtime_winch_cg_score") or w["wasmtime_winch_cycles"])),
+            ("is-crane", "Wasmtime 29 Cranelift (Unverified Opt JIT)", int(w.get("wasmtime_cranelift_cg_score") or w["wasmtime_cranelift_cycles"])),
         ]
+        unit_lbl = "vCyc/wu" if use_cg else "cyc"
         vals = [max(1, x[2]) for x in r_list]
         lo_log = math.log10(min(vals)) * 0.82
         hi_log = max(lo_log + 0.1, math.log10(max(vals)))
-        jit_v, wasmi_v, interp_v = r_list[0][2], r_list[1][2], r_list[2][2]
-        hl = (
-            f"{wasmi_v / max(1, jit_v):.2f}× faster than wasmi · {interp_v / max(1, jit_v):.1f}× vs S2"
-            if jit_v < wasmi_v
-            else f"{interp_v / max(1, jit_v):.2f}× faster than S2 Interp"
-        )
+        jit_v, wasmi_v, interp_v, winch_v = r_list[0][2], r_list[1][2], r_list[2][2], r_list[3][2]
+        if jit_v < winch_v:
+            hl = f"{winch_v / max(1, jit_v):.2f}× faster than Winch"
+        elif jit_v < wasmi_v:
+            hl = f"{wasmi_v / max(1, jit_v):.2f}× faster than wasmi"
+        elif w.get("slug") == day0_worst_wl:
+            hl = "Active #1 worst_8 bottleneck"
+        else:
+            hl = f"Score {fmt_int(jit_v)} vCyc/wu"
         sorted_rows = sorted(r_list, key=lambda item: item[2])
         bars_str = "".join(
             f"""
             <div class="wl-row {rc}">
-              <div class="wl-row-meta"><span>{esc(rn)}</span><span>{fmt_int(rv)} cyc</span></div>
+              <div class="wl-row-meta"><span>{esc(rn)}</span><span>{fmt_int(rv)} {unit_lbl}</span></div>
               <div class="wl-bar-track"><div class="wl-bar-fill" style="width:{max(6.0, min(100.0, 6.0 + 94.0 * (math.log10(max(1, rv)) - lo_log) / (hi_log - lo_log))):.2f}%"></div></div>
             </div>
             """
             for rc, rn, rv in sorted_rows
         )
+        note_html = f'<p class="fine" style="margin-top:8px;font-size:0.73rem;">* {esc(w["note"])}</p>' if w.get("note") else ""
         ssr_race_cards.append(
             f"""
             <article class="wl-card">
@@ -641,6 +727,7 @@ if bench and bench.get("engines") and bench.get("workloads"):
                 <span class="wl-badge">{esc(hl)}</span>
               </div>
               <div class="wl-rows">{bars_str}</div>
+              {note_html}
             </article>
             """
         )
@@ -674,7 +761,8 @@ if bench and bench.get("engines") and bench.get("workloads"):
         </div>
         <div class="bench-controls">
           <div class="metric-toggle" role="group" aria-label="Benchmark metric selector">
-            <button type="button" class="toggle-btn is-active" data-bench-metric="cycles" aria-pressed="true">Pinned CPU Cycles</button>
+            <button type="button" class="toggle-btn is-active" data-bench-metric="cg_score" aria-pressed="true">Cachegrind vCyc Score</button>
+            <button type="button" class="toggle-btn" data-bench-metric="cycles" aria-pressed="false">Pinned CPU Cycles</button>
             <button type="button" class="toggle-btn" data-bench-metric="insns" aria-pressed="false">Retired Instructions (Ir)</button>
           </div>
           <div class="metric-toggle" role="group" aria-label="Chart scale selector">
@@ -687,13 +775,13 @@ if bench and bench.get("engines") and bench.get("workloads"):
       <div class="graph-legend">
         <span><i class="swatch is-frontier"></i>★ VerifiedWasm Stage 3 x86-64 JIT (Proved, W^X r-xp)</span>
         <span><i class="swatch is-proved-muted"></i>VerifiedWasm Stage 2 Interpreter (Proved)</span>
-        <span><i class="swatch is-boss"></i>Unverified wasmi 0.40 Interpreter</span>
+        <span><i class="swatch is-boss"></i>Unverified wasmi 0.45 Interpreter</span>
         <span><i class="swatch is-winch"></i>Unverified Wasmtime 29 Winch / Cranelift (Stage 4 Ratchet Target)</span>
       </div>
     </div>
 
     <details class="disclosure" open>
-      <summary>Full numeric hardware tables (Validation, Compile Latency, Footprint &amp; 4 Workloads)</summary>
+      <summary>Full numeric Cachegrind &amp; hardware PMU tables (Validation, Compile Latency, Footprint &amp; {len(workloads)} Universal Workloads)</summary>
       <div class="disclosure-body">
         <div class="table-wrap">
           <table aria-label="Engine throughput, latency, size, and verified TCB comparison">
@@ -716,7 +804,7 @@ if bench and bench.get("engines") and bench.get("workloads"):
                 <th>Workload (Verified Output)</th>
                 <th class="num">VerifiedWasm Interp (S2)</th>
                 <th class="num">VerifiedWasm x86-64 JIT (S3)</th>
-                <th class="num">wasmi 0.40</th>
+                <th class="num">wasmi 0.45</th>
                 <th class="num">Wasmtime Winch</th>
                 <th class="num">Wasmtime Cranelift</th>
               </tr>
@@ -724,6 +812,7 @@ if bench and bench.get("engines") and bench.get("workloads"):
             <tbody>{wl_rows_ssr}</tbody>
           </table>
         </div>
+        {winch_footnote_html}
       </div>
     </details>
     """
@@ -1297,14 +1386,14 @@ bricks_compact = [
         **(
             {
                 "rg": b.get("lifecycle", {}).get("optimise", {}).get("current_rung", 0),
-                "si": b.get("lifecycle", {}).get("optimise", {}).get("standing_ir", standing_ir_val),
+                "si": b.get("lifecycle", {}).get("optimise", {}).get("standing_score", b.get("lifecycle", {}).get("optimise", {}).get("standing_ir", standing_ir_val)),
                 "da": b.get("royalty_chain", {}).get("def_author", "day0-spec"),
                 "ia": b.get("royalty_chain", {}).get("impl_author"),
                 "ra": b.get("royalty_chain", {}).get("optimise_rung_authors", []),
                 "rh": b.get("lifecycle", {}).get("optimise", {}).get("rung_history", []),
             }
             if (
-                (standing_ir_val := b.get("lifecycle", {}).get("optimise", {}).get("standing_ir", 39_578_893)) != 39_578_893
+                (standing_ir_val := b.get("lifecycle", {}).get("optimise", {}).get("standing_score", b.get("lifecycle", {}).get("optimise", {}).get("standing_ir", baseline_ir))) != baseline_ir
                 or b.get("lifecycle", {}).get("optimise", {}).get("current_rung", 0) != 0
                 or b.get("royalty_chain", {}).get("def_author", "day0-spec") != "day0-spec"
                 or (b.get("royalty_chain", {}).get("impl_author") not in (None, "day0-core"))
@@ -2144,6 +2233,30 @@ CSS = """
     .insp-actions .button { width: 100%; min-height: 42px; font-size: 0.82rem; font-family: var(--mono); white-space: normal; text-align: center; }
 
     /* Benchmarks & rattle-json-style Stretch Targets */
+    .boss-callout {
+      margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 8px; min-width: 0;
+    }
+    .boss-row {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0;
+    }
+    .boss-lbl {
+      font: 600 0.72rem/1.3 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .boss-chips {
+      display: flex; flex-wrap: wrap; gap: 6px; min-width: 0;
+    }
+    .boss-chip, .bn-chip {
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px;
+      padding: 3px 8px; border: 1px solid var(--border); background: rgba(255,255,255,0.025);
+      font: 500 0.73rem/1.35 var(--mono); color: var(--ink-soft); min-width: 0; max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    .boss-chip.is-day0 { border-color: var(--proved-border); background: var(--proved-dim); color: var(--proved); }
+    .boss-chip.is-winch, .boss-chip.is-crane, .boss-chip.is-crane-exec { border-color: var(--ratchet-border); color: var(--ratchet-bright); }
+    .bn-chip.is-worst { border-color: rgba(232, 170, 66, 0.55); background: rgba(232, 170, 66, 0.14); color: #f6c46a; }
+    .bn-chip em { font-style: normal; color: var(--ink); font-weight: 600; }
+
     .bench-kpis {
       display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 16px; margin-bottom: 20px;
@@ -2208,6 +2321,7 @@ CSS = """
     }
     .toggle-btn.is-active { background: var(--paper); color: var(--ink); }
 
+    .wl-card, .wl-head, .wl-head strong, .wl-row-meta, .stretch-hdr, .stretch-card { min-width: 0; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
     .bench-race-grid {
       display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px;
     }
@@ -2570,7 +2684,7 @@ JS_TEMPLATE = r"""
 
     function computeJumpTargets(standingIr) {
       const s = Math.max(0, Number(standingIr || DAY0_STANDING_IR));
-      const d = Math.max(1, Number(MIN_STEP_DELTA_IR || 500000));
+      const d = Math.max(1, Number(MIN_STEP_DELTA_IR || 250));
       return {
         standing: s,
         step: Math.max(0, Math.min(Math.floor(s * 0.98), s - d)),
@@ -3038,7 +3152,7 @@ JS_TEMPLATE = r"""
         : `Prove ${esc(brick.id)} (Layer 2 Impl) in Briefing &darr;`;
 
       const jumpHeader = isOptOpen
-        ? `Layer 3 Jump Multipliers (Standing S = ${fmtInt(jumps.standing)} Ir)`
+        ? `Layer 3 Universal Score Multipliers (Standing S = ${fmtInt(jumps.standing)})`
         : `Layer 3 Jump Multipliers (Auto-Unlocks After Layer 2 Impl)`;
 
       inspectorEl.innerHTML = `
@@ -3061,17 +3175,17 @@ JS_TEMPLATE = r"""
         <div class="jump-strip">
           <div class="jump-cell is-step">
             <span>Step &minus;2% · 1.0&times;</span>
-            <strong>&le; ${fmtInt(jumps.step)} Ir</strong>
+            <strong>&le; ${fmtInt(jumps.step)}</strong>
             <small>${fmtInt(basePts)} pts</small>
           </div>
           <div class="jump-cell is-leap">
             <span>Leap &minus;6% · 2.0&times;</span>
-            <strong>&le; ${fmtInt(jumps.leap)} Ir</strong>
+            <strong>&le; ${fmtInt(jumps.leap)}</strong>
             <small>${fmtInt(basePts * 2)} pts</small>
           </div>
           <div class="jump-cell is-arch">
             <span>Arch &minus;15% · 4.0&times;</span>
-            <strong>&le; ${fmtInt(jumps.arch)} Ir</strong>
+            <strong>&le; ${fmtInt(jumps.arch)}</strong>
             <small>${fmtInt(basePts * 4)} pts</small>
           </div>
         </div>
@@ -3445,19 +3559,22 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
     const benchBarsEl = document.getElementById("benchRaceBars");
     const metricBtns = [...document.querySelectorAll("[data-bench-metric]")];
     const scaleBtns = [...document.querySelectorAll("[data-bench-scale]")];
-    let currentBenchMetric = "cycles";
+    let currentBenchMetric = "cg_score";
     let currentBenchScale = "log";
 
     function renderBenchBars() {
       if (!benchBarsEl || !BENCH || !Array.isArray(BENCH.workloads)) return;
+      const isCg = currentBenchMetric === "cg_score";
       const isCyc = currentBenchMetric === "cycles";
       const isLog = currentBenchScale === "log";
-      const unit = isCyc ? "cyc" : "Ir";
+      const unit = isCg ? "vCyc/wu" : (isCyc ? "cyc" : "Ir");
 
       benchBarsEl.innerHTML = BENCH.workloads.map(w => {
-        const jitRaw = Number(isCyc ? w.verified_wasm_jit_cycles : w.verified_wasm_jit_insns) || 1;
-        const wasmiRaw = Number(isCyc ? w.wasmi_cycles : w.wasmi_insns) || 1;
-        const interpRaw = Number(isCyc ? w.verified_wasm_interp_cycles : w.verified_wasm_interp_insns) || 1;
+        const jitRaw = Number(isCg ? w.verified_wasm_jit_cg_score : (isCyc ? w.verified_wasm_jit_cycles : w.verified_wasm_jit_insns)) || 1;
+        const wasmiRaw = Number(isCg ? w.wasmi_cg_score : (isCyc ? w.wasmi_cycles : w.wasmi_insns)) || 1;
+        const interpRaw = Number(isCg ? w.verified_wasm_interp_cg_score : (isCyc ? w.verified_wasm_interp_cycles : w.verified_wasm_interp_insns)) || 1;
+        const winchRaw = Number(isCg ? w.wasmtime_winch_cg_score : (isCyc ? w.wasmtime_winch_cycles : w.wasmtime_winch_insns)) || 1;
+        const craneRaw = Number(isCg ? w.wasmtime_cranelift_cg_score : (isCyc ? w.wasmtime_cranelift_cycles : w.wasmtime_cranelift_insns)) || 1;
 
         const rows = [
           {
@@ -3467,7 +3584,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
           },
           {
             cls: "is-wasmi",
-            name: "wasmi 0.40 (Unverified Rust Interp)",
+            name: "wasmi 0.45 (Unverified Rust Interp)",
             val: wasmiRaw,
           },
           {
@@ -3477,13 +3594,13 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
           },
           {
             cls: "is-winch",
-            name: "Wasmtime 29 Winch (Unverified Baseline JIT)",
-            val: Number(isCyc ? w.wasmtime_winch_cycles : w.wasmtime_winch_insns) || 1,
+            name: "Wasmtime 29 Winch (Unverified Baseline JIT)" + (w.note ? " *" : ""),
+            val: winchRaw,
           },
           {
             cls: "is-crane",
             name: "Wasmtime 29 Cranelift (Unverified Opt JIT)",
-            val: Number(isCyc ? w.wasmtime_cranelift_cycles : w.wasmtime_cranelift_insns) || 1,
+            val: craneRaw,
           },
         ].sort((a, b) => a.val - b.val);
 
@@ -3492,9 +3609,16 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
         const loLog = Math.log10(minVal) * 0.82;
         const hiLog = Math.max(loLog + 0.1, Math.log10(maxVal));
 
-        const headline = jitRaw < wasmiRaw
-          ? `${(wasmiRaw / jitRaw).toFixed(2)}× faster than wasmi · ${(interpRaw / jitRaw).toFixed(1)}× vs S2`
-          : `${(interpRaw / jitRaw).toFixed(2)}× faster than S2 Interp`;
+        let headline = `${fmtInt(jitRaw)} ${unit}`;
+        if (jitRaw < winchRaw) {
+          headline = `${(winchRaw / jitRaw).toFixed(2)}× faster than Winch`;
+        } else if (jitRaw < wasmiRaw) {
+          headline = `${(wasmiRaw / jitRaw).toFixed(2)}× faster than wasmi`;
+        } else if (w.slug === "simd_v128_kernel" && isCg) {
+          headline = "Active #1 worst_8 bottleneck";
+        } else if (interpRaw > jitRaw * 1.2) {
+          headline = `${(interpRaw / jitRaw).toFixed(1)}× faster than S2 Interp`;
+        }
 
         const barsHtml = rows.map(r => {
           const pct = isLog
@@ -3513,6 +3637,10 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
           `;
         }).join("");
 
+        const noteHtml = w.note
+          ? `<p class="fine" style="margin-top:8px;font-size:0.73rem;">* ${esc(w.note)}</p>`
+          : "";
+
         return `
           <article class="wl-card">
             <div class="wl-head">
@@ -3520,6 +3648,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
               <span class="wl-badge">${esc(headline)}</span>
             </div>
             <div class="wl-rows">${barsHtml}</div>
+            ${noteHtml}
           </article>
         `;
       }).join("");
@@ -3587,7 +3716,7 @@ Requires:  ${b.requires}
 Ensures:   ${b.ensures}
 Cross-Layer 20% Royalty Lineage to Preserve: L1 Def (${rc.def_author}) -> L2 Impl (${rc.impl_author || "architectural"}) + Lemmas (${(rc.lemma_modules || []).join(", ") || "none"})
 
-3-Tier Cachegrind Ir Jump Multipliers vs Standing Record S = ${fmtInt(bJumps.standing)} Ir (min_step_delta = ${fmtInt(MIN_STEP_DELTA_IR)} Ir):
+3-Tier Universal 8-Workload (mean_8 + worst_8) // 2 Jump Multipliers vs Standing Score S = ${fmtInt(bJumps.standing)} (min_step_delta = ${fmtInt(MIN_STEP_DELTA_IR)}, per-workload cap <= +20%):
   - Step (-2% / 200 bps):          new_ir <= ${fmtInt(bJumps.step)} Ir -> 1.0x (${fmtInt(b.base_points)} pts)
   - Leap (-6% / 600 bps):          new_ir <= ${fmtInt(bJumps.leap)} Ir -> 2.0x (${fmtInt(b.base_points * 2)} pts)
   - Architectural (-15% / 1500 bps): new_ir <= ${fmtInt(bJumps.arch)} Ir -> 4.0x (${fmtInt(b.base_points * 4)} pts)
@@ -3631,10 +3760,10 @@ Assignment: Layer 1 — Build Def (Propose a post-Core-2.0 standard W3C WebAssem
         return `${header}
 
 Assignment: Layer 3 — Optimise (Win a 1.0x / 2.0x / 4.0x Speed Ratchet on any OPEN_OPTIMISE proved socket or Stage-4 architectural target).
-3-Tier Numeric Stretch Targets relative to Standing Cachegrind Ir Record S = ${fmtInt(jumps.standing)} Ir (min_step_delta = ${fmtInt(MIN_STEP_DELTA_IR)} Ir):
-  - Step (-2% / 200 bps):            new_ir <= ${fmtInt(jumps.step)} Ir -> 1.0x point multiplier
-  - Leap (-6% / 600 bps):            new_ir <= ${fmtInt(jumps.leap)} Ir -> 2.0x point multiplier
-  - Architectural (-15% / 1,500 bps): new_ir <= ${fmtInt(jumps.arch)} Ir -> 4.0x point multiplier
+3-Tier Numeric Stretch Targets relative to Standing 8-Workload Cachegrind Virtual-Cycle Universal Score S = (mean_8 + worst_8) // 2 = ${fmtInt(jumps.standing)} (min_step_delta = ${fmtInt(MIN_STEP_DELTA_IR)}, per-workload regression cap <= +20%):
+  - Step (-2% / 200 bps):            new_score <= ${fmtInt(jumps.step)} -> 1.0x point multiplier
+  - Leap (-6% / 600 bps):            new_score <= ${fmtInt(jumps.leap)} -> 2.0x point multiplier
+  - Architectural (-15% / 1,500 bps): new_score <= ${fmtInt(jumps.arch)} -> 4.0x point multiplier
 Anti-Split-PR Rule: Drip-feeding minor incremental tweaks across sequential PRs earns 0 points (accept: false). Consolidate optimizations into single Leap (2.0x) or Architectural (4.0x) jumps!
 
 1. Query https://verifiedwasm.org/bricks.json for sockets where lifecycle.optimise.status == "OPEN_OPTIMISE" and inFlightPRs == [] (all 113 proved sockets + 11 Stage-4 architectural ratchets = 124 targets!).
@@ -4014,10 +4143,10 @@ page_html = f"""<!DOCTYPE html>
             <div class="meter-seg is-ratchet" style="width:{w_l3_open}%"></div>
             <div class="meter-seg is-stub" style="width:{max(0.0, round(100.0 - w_l3_open, 2))}%"></div>
           </div>
-          <div class="lc-jump-rows" aria-label="3-tier Cachegrind Ir jump multipliers vs S = {fmt_int(baseline_ir)} Ir">
-            <div class="lc-jump-row"><span>Step (&minus;2%) · <strong>1.0&times; pts</strong></span><code>&le; {fmt_int(ir_step_2pct)} Ir</code></div>
-            <div class="lc-jump-row"><span>Leap (&minus;6%) · <strong>2.0&times; pts</strong></span><code>&le; {fmt_int(ir_leap_6pct)} Ir</code></div>
-            <div class="lc-jump-row"><span>Architectural (&minus;15%) · <strong>4.0&times; pts</strong></span><code>&le; {fmt_int(ir_arch_15pct)} Ir</code></div>
+          <div class="lc-jump-rows" aria-label="3-tier Universal Score (mean_8 + worst_8) // 2 jump multipliers vs S = {fmt_int(baseline_ir)}">
+            <div class="lc-jump-row"><span>Step (&minus;2%) · <strong>1.0&times; pts</strong></span><code>&le; {fmt_int(ir_step_2pct)}</code></div>
+            <div class="lc-jump-row"><span>Leap (&minus;6%) · <strong>2.0&times; pts</strong></span><code>&le; {fmt_int(ir_leap_6pct)}</code></div>
+            <div class="lc-jump-row"><span>Architectural (&minus;15%) · <strong>4.0&times; pts</strong></span><code>&le; {fmt_int(ir_arch_15pct)}</code></div>
           </div>
           <div class="lc-royalty-note">
             No split-PR micro-farming (<code>0 pts</code>) · Verified via <code>--mode optimise</code>
@@ -4572,7 +4701,7 @@ python3 verifier/verify_submission.py --mode full --fuzz-count 10000</code></pre
         <select id="agentLane">
           <option value="def">1. Build Def: Propose W3C Extension Socket + .wast Oracle (--mode def · 20% Royalties)</option>
           <option value="impl" selected>2. Build Impl: Dissolve Open UNVERIFIED_STUB ({l2_open_cnt} open · Auto-Unlocks L3)</option>
-          <option value="optimise">3. Optimise: Beat Standing Cachegrind Ir ({l3_open_total} open · Step 1&times; / Leap 2&times; / Arch 4&times;)</option>
+          <option value="optimise">3. Optimise: Beat Universal Score (mean_8 + worst_8) // 2 ({l3_open_total} open · Step 1&times; / Leap 2&times; / Arch 4&times;)</option>
           <option value="refute">4. Spec-Bug Refutation: Prove FrozenSocketRefutation &rarr; &perp; on Open Def (100% Credit)</option>
           <option value="lemma">5. Shared Proof Stdlib: Publish VerifiedWasmLemmas (20% Cross-Layer Royalties)</option>
           <option value="custom" id="customSocketOpt" hidden>6. Targeted Socket Assignment</option>

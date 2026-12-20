@@ -576,3 +576,318 @@ fn test_ship_of_theseus_multivalue_floats_and_c_abi_dirty_bits() {
         assert_eq!((lib.destroy)(h), 0);
     }
 }
+
+#[test]
+fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
+    use verified_wasm::workloads::{
+        WAT_CALL_FRAMES_RECURSION, WAT_CFG_BR_TABLE, WAT_CFG_SHELLSORT, WAT_IEEE754_FLOAT_KERNEL,
+        WAT_INT_ALU_LOOPS, WAT_SFI_MEM_STREAMING, WAT_SIMD_V128_KERNEL,
+        WAT_SIMD_V128_WINCH_SCALAR_LANES, WORKLOAD_SLUGS, build_salted_compile_bundle,
+        build_wat_blake2s_rot_spill, reference_call_frames_recursion, reference_cfg_branch_sort,
+        reference_ieee754_float_kernel, reference_int_alu_loops, reference_sfi_mem_streaming,
+        reference_simd_v128_kernel, rep_salt, splitmix64,
+    };
+
+    assert_eq!(WORKLOAD_SLUGS.len(), 8);
+    let base_salt: u64 = 0x2026_1219_5741_534D;
+    let strict_eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let theseus_eng = Engine::new(Config::ship_of_theseus_full_w3c()).unwrap();
+
+    let make_bytes = |salt: u64, len: usize| -> Vec<u8> {
+        let mut s = salt ^ 0x9E37_79B9_7F4A_7C15;
+        let mut out = vec![0u8; len];
+        for chunk in out.chunks_mut(8) {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let b = splitmix64(s).to_le_bytes();
+            for (i, slot) in chunk.iter_mut().enumerate() {
+                *slot = b[i];
+            }
+        }
+        out
+    };
+
+    // 1. int_alu_loops (Day-0 ProvedCore: Stage 2 == Stage 3 == pure-Rust reference)
+    let m_alu = Module::validate(&strict_eng, &wat::parse_str(WAT_INT_ALU_LOOPS).unwrap()).unwrap();
+    assert!(m_alu.is_proved_core());
+    let mut alu_i = Instance::instantiate(&m_alu).unwrap();
+    let mut alu_j = Instance::instantiate(&m_alu).unwrap();
+    for rep in 0..5usize {
+        let seed = rep_salt(base_salt, rep) ^ 0xA5A5_5A5A_F0F0_0F0F;
+        let exp = reference_int_alu_loops(seed, 1_200);
+        let ri = alu_i
+            .call_metered_with_mode(
+                "int_alu_loops",
+                &[Value::I64(seed as i64), Value::I32(1_200)],
+                5_000_000,
+                ExecMode::Interpreter,
+            )
+            .unwrap();
+        let rj = alu_j
+            .call_metered_with_mode(
+                "int_alu_loops",
+                &[Value::I64(seed as i64), Value::I32(1_200)],
+                5_000_000,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
+        assert_eq!(ri.value, Some(Value::I64(exp)));
+        assert_eq!(ri, rj);
+    }
+
+    // 2. call_frames_recursion (Day-0 ProvedCore: Stage 2 == Stage 3 == pure-Rust reference)
+    let m_rec = Module::validate(
+        &strict_eng,
+        &wat::parse_str(WAT_CALL_FRAMES_RECURSION).unwrap(),
+    )
+    .unwrap();
+    assert!(m_rec.is_proved_core());
+    let mut rec_i = Instance::instantiate(&m_rec).unwrap();
+    let mut rec_j = Instance::instantiate(&m_rec).unwrap();
+    for rep in 0..5usize {
+        let s_lo = (rep_salt(base_salt, rep) as i32) ^ 0x3C6E_F372;
+        let exp = reference_call_frames_recursion(s_lo);
+        let ri = rec_i
+            .call_metered_with_mode(
+                "call_frames_recursion",
+                &[Value::I32(s_lo)],
+                10_000_000,
+                ExecMode::Interpreter,
+            )
+            .unwrap();
+        let rj = rec_j
+            .call_metered_with_mode(
+                "call_frames_recursion",
+                &[Value::I32(s_lo)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
+        assert_eq!(ri.value, Some(Value::I32(exp)));
+        assert_eq!(ri, rj);
+    }
+
+    // 3. sfi_mem_streaming (Day-0 ProvedCore: Stage 2 == Stage 3 == pure-Rust reference + output memory)
+    let m_sfi = Module::validate(&strict_eng, &wat::parse_str(WAT_SFI_MEM_STREAMING).unwrap()).unwrap();
+    assert!(m_sfi.is_proved_core());
+    let mut sfi_i = Instance::instantiate(&m_sfi).unwrap();
+    let mut sfi_j = Instance::instantiate(&m_sfi).unwrap();
+    for rep in 0..5usize {
+        let payload = make_bytes(rep_salt(base_salt, rep) ^ 0x11E6_0398, 4_096);
+        let (exp_val, exp_mem) = reference_sfi_mem_streaming(&payload);
+        sfi_i.write_memory(0, &payload).unwrap();
+        sfi_j.write_memory(0, &payload).unwrap();
+        let ri = sfi_i
+            .call_metered_with_mode(
+                "sfi_mem_streaming",
+                &[Value::I32(0), Value::I32(4_096), Value::I32(4_096)],
+                10_000_000,
+                ExecMode::Interpreter,
+            )
+            .unwrap();
+        let rj = sfi_j
+            .call_metered_with_mode(
+                "sfi_mem_streaming",
+                &[Value::I32(0), Value::I32(4_096), Value::I32(4_096)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
+        assert_eq!(ri.value, Some(Value::I32(exp_val)));
+        assert_eq!(ri, rj);
+        assert_eq!(sfi_i.read_memory(4_096, 4_096).unwrap(), exp_mem.as_slice());
+        assert_eq!(sfi_j.read_memory(4_096, 4_096).unwrap(), exp_mem.as_slice());
+    }
+
+    // 4. blake2s_rot_spill (Day-0 ProvedCore: Stage 2 == Stage 3 + 32-byte guest digest parity)
+    let m_b2 = Module::validate(
+        &strict_eng,
+        &wat::parse_str(build_wat_blake2s_rot_spill()).unwrap(),
+    )
+    .unwrap();
+    assert!(m_b2.is_proved_core());
+    let mut b2_i = Instance::instantiate(&m_b2).unwrap();
+    let mut b2_j = Instance::instantiate(&m_b2).unwrap();
+    for rep in 0..5usize {
+        let payload = make_bytes(rep_salt(base_salt, rep) ^ 0x6A09_E667, 1_024);
+        b2_i.write_memory(256, &payload).unwrap();
+        b2_j.write_memory(256, &payload).unwrap();
+        let ri = b2_i
+            .call_metered_with_mode(
+                "blake2s_256",
+                &[Value::I32(256), Value::I32(1_024), Value::I32(128)],
+                10_000_000,
+                ExecMode::Interpreter,
+            )
+            .unwrap();
+        let rj = b2_j
+            .call_metered_with_mode(
+                "blake2s_256",
+                &[Value::I32(256), Value::I32(1_024), Value::I32(128)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
+        assert_eq!(ri, rj);
+        assert_eq!(
+            b2_i.read_memory(128, 32).unwrap(),
+            b2_j.read_memory(128, 32).unwrap()
+        );
+    }
+
+    // 5. cfg_branch_sort (Shellsort + br_table open socket -> Ship-of-Theseus vs reference)
+    let m_sort = Module::validate(&strict_eng, &wat::parse_str(WAT_CFG_SHELLSORT).unwrap()).unwrap();
+    assert!(m_sort.is_proved_core());
+    assert!(matches!(
+        Module::validate(&strict_eng, &wat::parse_str(WAT_CFG_BR_TABLE).unwrap()),
+        Err(Error::UnverifiedSocketDisabled { .. })
+    ));
+    let m_br = Module::validate(&theseus_eng, &wat::parse_str(WAT_CFG_BR_TABLE).unwrap()).unwrap();
+    let mut sort_j = Instance::instantiate(&m_sort).unwrap();
+    for rep in 0..5usize {
+        let raw = make_bytes(rep_salt(base_salt, rep) ^ 0x517C_C1B7_2722_0A95, 256 * 4);
+        let mut vals = Vec::with_capacity(256);
+        let mut in_bytes = Vec::with_capacity(256 * 4);
+        for ch in raw.chunks_exact(4) {
+            let v = i32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]) >> 2;
+            vals.push(v);
+            in_bytes.extend_from_slice(&v.to_le_bytes());
+        }
+        let (exp_sort, exp_br, sorted_vals) = reference_cfg_branch_sort(&vals);
+        sort_j.write_memory(0, &in_bytes).unwrap();
+        let rs = sort_j
+            .call_metered_with_mode(
+                "cfg_shellsort",
+                &[Value::I32(0), Value::I32(256), Value::I32(2048)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert!(rs.executed_by_proved_core);
+        assert_eq!(rs.value, Some(Value::I32(exp_sort)));
+        let sorted_mem = sort_j.read_memory(2048, 256 * 4).unwrap();
+        for (idx, &sv) in sorted_vals.iter().enumerate() {
+            let got = i32::from_le_bytes(sorted_mem[idx * 4..idx * 4 + 4].try_into().unwrap());
+            assert_eq!(got, sv);
+        }
+
+        let mut br_inst = Instance::instantiate(&m_br).unwrap();
+        br_inst.write_memory(0, &in_bytes).unwrap();
+        let rb = br_inst
+            .call_metered("cfg_br_table", &[Value::I32(0), Value::I32(256)], Some(10_000_000))
+            .unwrap();
+        assert_eq!(rb.value, Some(Value::I32(exp_br)));
+    }
+
+    // 6. ieee754_float_kernel (IEEE-754 f64 relaxation + canonical NaN probe vs reference)
+    assert!(matches!(
+        Module::validate(&strict_eng, &wat::parse_str(WAT_IEEE754_FLOAT_KERNEL).unwrap()),
+        Err(Error::UnverifiedSocketDisabled { .. })
+    ));
+    let m_f64 = Module::validate(
+        &theseus_eng,
+        &wat::parse_str(WAT_IEEE754_FLOAT_KERNEL).unwrap(),
+    )
+    .unwrap();
+    for rep in 0..5usize {
+        let raw = make_bytes(rep_salt(base_salt, rep) ^ 0x27D4_EB2F_1656_67C5, 128 * 8);
+        let mut fvals = Vec::with_capacity(128);
+        let mut in_bytes = Vec::with_capacity(128 * 8);
+        for ch in raw.chunks_exact(8) {
+            let u = u64::from_le_bytes(ch.try_into().unwrap());
+            let x = 0.5 + (((u & 4095) as f64) / 1024.0);
+            fvals.push(x);
+            in_bytes.extend_from_slice(&x.to_bits().to_le_bytes());
+        }
+        let (exp_digest, exp_out) = reference_ieee754_float_kernel(&fvals);
+        let mut fi = Instance::instantiate(&m_f64).unwrap();
+        fi.write_memory(0, &in_bytes).unwrap();
+        let rf = fi
+            .call_metered(
+                "ieee754_float_kernel",
+                &[
+                    Value::I32(0),
+                    Value::I32(128),
+                    Value::I32(1024),
+                    Value::F64Bits(0),
+                ],
+                Some(10_000_000),
+            )
+            .unwrap();
+        assert_eq!(rf.value, Some(Value::I64(exp_digest)));
+        let out_mem = fi.read_memory(1024, 128 * 8).unwrap();
+        for (idx, &ev_bits) in exp_out.iter().enumerate() {
+            let got_bits = u64::from_le_bytes(out_mem[idx * 8..idx * 8 + 8].try_into().unwrap());
+            assert_eq!(got_bits, ev_bits);
+        }
+    }
+
+    // 7. simd_v128_kernel + Winch scalar-lane Wasm fallback bit-exact equivalence!
+    assert!(matches!(
+        Module::validate(&strict_eng, &wat::parse_str(WAT_SIMD_V128_KERNEL).unwrap()),
+        Err(Error::UnverifiedSocketDisabled { .. })
+    ));
+    let m_simd = Module::validate(&theseus_eng, &wat::parse_str(WAT_SIMD_V128_KERNEL).unwrap()).unwrap();
+    let m_winch_fb = Module::validate(
+        &strict_eng,
+        &wat::parse_str(WAT_SIMD_V128_WINCH_SCALAR_LANES).unwrap(),
+    )
+    .unwrap();
+    assert!(m_winch_fb.is_proved_core());
+    let mut winch_fb_jit = Instance::instantiate(&m_winch_fb).unwrap();
+    for rep in 0..5usize {
+        let payload = make_bytes(rep_salt(base_salt, rep) ^ 0xFD00_0128, 2_048);
+        let (exp_digest, exp_last16) = reference_simd_v128_kernel(&payload);
+        let mut si = Instance::instantiate(&m_simd).unwrap();
+        si.write_memory(0, &payload).unwrap();
+        let rs = si
+            .call_metered(
+                "simd_v128_kernel",
+                &[Value::I32(0), Value::I32(2_048), Value::I32(2_048)],
+                Some(10_000_000),
+            )
+            .unwrap();
+        assert_eq!(rs.value, Some(Value::I32(exp_digest)));
+        let simd_out = si.read_memory(2_048, 2_048).unwrap();
+        assert_eq!(&simd_out[2_048 - 16..], exp_last16.as_slice());
+
+        winch_fb_jit.write_memory(0, &payload).unwrap();
+        let rw = winch_fb_jit
+            .call_metered_with_mode(
+                "simd_v128_kernel",
+                &[Value::I32(0), Value::I32(2_048), Value::I32(2_048)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert_eq!(rw.value, Some(Value::I32(exp_digest)));
+        assert_eq!(winch_fb_jit.read_memory(2_048, 2_048).unwrap(), simd_out);
+    }
+
+    // 8. decode_validate_compile (~24 KiB 65-fn Wasm bundle: Stage 2 == Stage 3 + anti-lazy-compile proof)
+    for rep in 0..5usize {
+        let (wasm_bundle, arg, exp) = build_salted_compile_bundle(rep_salt(base_salt, rep));
+        assert!(
+            (20_480..=34_816).contains(&wasm_bundle.len()),
+            "compile bundle size out of 20-34 KiB band: {}",
+            wasm_bundle.len()
+        );
+        let mc = Module::validate(&strict_eng, &wasm_bundle).unwrap();
+        assert!(mc.is_proved_core());
+        let mut ci = Instance::instantiate(&mc).unwrap();
+        let mut cj = Instance::instantiate(&mc).unwrap();
+        assert!(cj.jit_machine_code().unwrap().len() > 8_192);
+        let ri = ci
+            .call_metered_with_mode("entry", &[Value::I32(arg)], 5_000_000, ExecMode::Interpreter)
+            .unwrap();
+        let rj = cj
+            .call_metered_with_mode("entry", &[Value::I32(arg)], 5_000_000, ExecMode::VerifiedJit)
+            .unwrap();
+        assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
+        assert_eq!(ri.value, Some(Value::I32(exp)));
+        assert_eq!(ri, rj);
+    }
+}

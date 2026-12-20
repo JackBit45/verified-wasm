@@ -2,9 +2,9 @@
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
 Executes 5 positive end-to-end 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`)
-verifications plus 66 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+verifications plus 70 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
 refutation-spoofing, Layer-1 Def circular/vacuous/decoy/wast-divergence, Layer-3 stretch-multiplier inflation,
-multi-brick double-dipping, split-PR micro-farming, and sandbox-escape attempts — proving 66 / 66 exploits are caught!
+multi-brick double-dipping, split-PR micro-farming, and sandbox-escape attempts — proving 70 / 70 exploits are caught!
 """
 
 from __future__ import annotations
@@ -213,11 +213,16 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
                 "optimise": {
                     "status": "LOCKED_UNTIL_IMPL",
                     "kind": "socket_ratchet",
+                    "stage_id": "wasm-core20-x86-64-universal-v2",
                     "current_rung": 0,
                     "min_improvement_bps": 200,
-                    "min_step_delta_ir": 500_000,
-                    "metric": "instructions_u_total",
-                    "standing_ir": 39_578_893,
+                    "min_step_delta": 250,
+                    "min_step_delta_ir": 250,
+                    "max_workload_regression_bps": 2000,
+                    "metric": "cg_universal_score",
+                    "formula": "(mean_8 + worst_8) // 2",
+                    "standing_score": 34_686,
+                    "standing_ir": 34_686,
                     "rung_history": [],
                 },
             },
@@ -348,13 +353,16 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["standing_score"] = 32_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 32_000
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "carol-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 37_000_000,
+                        "previous_score": 34_686,
+                        "new_score": 32_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
                         "awarded_points": 200,
@@ -373,8 +381,8 @@ def main() -> int:
                 "--metric-backend",
                 "cachegrind",
                 "--allow-local-prebuilt",
-                "--ratchet-baseline-ir",
-                "43000000",
+                "--ratchet-baseline-score",
+                "38000",
             ],
         )
         if prc3 != 0:
@@ -456,13 +464,16 @@ def main() -> int:
         for b in bm5["bricks"]:
             if b["id"] == "s4-ratchet-tos-reg-cache":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 33_000_000
+                b["lifecycle"]["optimise"]["standing_score"] = 29_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 29_000
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "dave-arch",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 33_000_000,
+                        "previous_score": 34_686,
+                        "new_score": 29_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 29_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
                         "awarded_points": 6000,
@@ -486,7 +497,7 @@ def main() -> int:
         print("[POS 5/5] Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache` Rung 0->1 `Architectural 4.0x`): PASS\n")
 
     results = []
-    total_expected = 66
+    total_expected = 70
 
     def check_caught(
         name: str,
@@ -696,7 +707,7 @@ def main() -> int:
         "16. Sub-2% (< 200 bps) noise speed-ratchet submission on live Cachegrind `Ir`",
         lambda ws: None,
         "Speed Ratchet Gate rejected",
-        extra=["--ratchet-only", "--metric-backend", "cachegrind", "--ratchet-baseline-ir", "1000"],
+        extra=["--ratchet-only", "--metric-backend", "cachegrind", "--ratchet-baseline-score", "35000"],
         link_bins=True,
     )
 
@@ -1574,13 +1585,14 @@ def main() -> int:
             if b["id"] == "s1-leb128-u32":
                 b["ensures"] = "⊤"
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["standing_score"] = 32_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 32_000
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 37_000_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
                     }
@@ -1606,13 +1618,14 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 38_589_420
+                b["lifecycle"]["optimise"]["standing_score"] = 33_820
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_820
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 38_589_420,
+                        "previous_ir": 34_686,
+                        "new_ir": 33_820,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
                         "awarded_points": 400,
@@ -1639,21 +1652,22 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 2
-                b["lifecycle"]["optimise"]["standing_ir"] = 37_900_000
+                b["lifecycle"]["optimise"]["standing_score"] = 33_150
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_150
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "drip-farmer",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 38_700_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 33_900,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                     },
                     {
                         "rung": 2,
                         "author": "drip-farmer",
-                        "previous_ir": 38_700_000,
-                        "new_ir": 37_900_000,
+                        "previous_ir": 33_900,
+                        "new_ir": 33_150,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                     },
@@ -1679,13 +1693,14 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["standing_score"] = 32_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 32_000
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "thief-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 37_000_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
                     }
@@ -1704,7 +1719,7 @@ def main() -> int:
         extra=["--preflight-only"],
     )
 
-    # Exploit 60: Failing `S - min_step_delta` threshold (`-2.25%` passes `floor(0.98*S)` at S=20M, yet delta=450k < 500k)
+    # Exploit 60: Failing `S - min_step_delta` threshold (`-2.25%` passes `floor(0.98*S)` at S=10,000, yet delta=225 < 250)
     def fail_min_step_delta_threshold(ws: Path) -> None:
         lp = ws / "crates/verified_wasm_core/src/leb128.rt"
         lp.write_text(lp.read_text(encoding="utf-8") + "\n// sub-min_step_delta nibble\n", encoding="utf-8")
@@ -1713,21 +1728,22 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 2
-                b["lifecycle"]["optimise"]["standing_ir"] = 19_550_000
+                b["lifecycle"]["optimise"]["standing_score"] = 9_775
+                b["lifecycle"]["optimise"]["standing_ir"] = 9_775
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "alice-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 20_000_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 10_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
                     },
                     {
                         "rung": 2,
                         "author": "bob-opt",
-                        "previous_ir": 20_000_000,
-                        "new_ir": 19_550_000,
+                        "previous_ir": 10_000,
+                        "new_ir": 9_775,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                     },
@@ -1737,7 +1753,7 @@ def main() -> int:
         bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
 
     check_caught(
-        "60. Layer-3 `Optimise` sub-`min_step_delta` nibble (`S=20,000,000 -> 19,550,000`, `-2.25%` but delta `450k < 500k`)",
+        "60. Layer-3 `Optimise` sub-`min_step_delta` nibble (`S=10,000 -> 9,775`, `-2.25%` passes `0.98*S` yet delta `225 < 250`)",
         fail_min_step_delta_threshold,
         "fails `Step (-2%)` & `min_step_delta` threshold",
         mode="optimise",
@@ -1856,13 +1872,14 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-valtype-decoder":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 37_000_000
+                b["lifecycle"]["optimise"]["standing_score"] = 32_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 32_000
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 37_000_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
                         "awarded_points": b["base_points"] * 2,
@@ -1891,13 +1908,14 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 38_700_000
+                b["lifecycle"]["optimise"]["standing_score"] = 33_900
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_900
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 38_700_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 33_900,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                         "awarded_points": 100,
@@ -1906,13 +1924,14 @@ def main() -> int:
                 b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
             if b["id"] == "s3-fuel-check-lowering":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_ir"] = 33_000_000
+                b["lifecycle"]["optimise"]["standing_score"] = 29_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 29_000
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 39_578_893,
-                        "new_ir": 33_000_000,
+                        "previous_ir": 34_686,
+                        "new_ir": 29_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
                         "awarded_points": b["base_points"] * 4,
@@ -1927,6 +1946,173 @@ def main() -> int:
         multi_brick_optimise_double_dip_and_smuggle,
         "multi-brick Layer-3 `optimise` double-dipping rejected",
         mode="optimise",
+    )
+
+    # Exploit 67: Single-workload overfitting while ignoring `worst_8` (`simd_v128_kernel`) on `(mean_8 + worst_8) // 2`
+    def single_workload_overfit_ignoring_worst8(ws: Path) -> list[str]:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// 50% cut on decode_validate_compile alone while worst_8 stays 40,556\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        # Cutting decode_validate_compile 8,501 -> 4,250 (-50%) drops mean_8 from 28,817 -> 28,285,
+        # so (mean_8 + worst_8) // 2 only drops 34,686 -> 34,420 (-0.77%, failing Step <= 33,992)!
+        wl = {
+            "int_alu_loops": 28_896,
+            "call_frames_recursion": 13_637,
+            "sfi_mem_streaming": 33_753,
+            "blake2s_rot_spill": 35_485,
+            "cfg_branch_sort": 30_971,
+            "ieee754_float_kernel": 38_737,
+            "simd_v128_kernel": 40_556,
+            "decode_validate_compile": 4_250,
+        }
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_score"] = 34_420
+                b["lifecycle"]["optimise"]["standing_ir"] = 34_420
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "overfit-opt",
+                        "previous_score": 34_686,
+                        "new_score": 34_420,
+                        "workload_scores": wl,
+                        "stretch_tier": "step",
+                        "stretch_multiplier": 1.0,
+                        "awarded_points": 100,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["overfit-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--target-brick", "s1-leb128-u32", "--preflight-only"]
+
+    check_caught(
+        "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_8` (`34,686 -> 34,420 > Step 33,992`)",
+        single_workload_overfit_ignoring_worst8,
+        "fails `Step (-2%)` & `min_step_delta` threshold",
+        mode="optimise",
+    )
+
+    # Exploit 68: Per-workload catastrophic regression (`> +20%` / `2,000 bps`) traded off against `worst_8` gains
+    def per_workload_catastrophic_regression_tradeoff(ws: Path) -> list[str]:
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp.write_text(jp.read_text(encoding="utf-8") + "\n// slows compile +45% to trade off against execution kernels\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        # Aggregate (mean_8 + worst_8) // 2 = (28,306 + 35,485) // 2 = 31,895 (would clear Leap <= 32,604!),
+        # BUT decode_validate_compile regressed +45% (8,501 -> 12,326 > +20% cap 10,201)!
+        wl = {
+            "int_alu_loops": 28_896,
+            "call_frames_recursion": 13_637,
+            "sfi_mem_streaming": 33_753,
+            "blake2s_rot_spill": 35_485,
+            "cfg_branch_sort": 30_971,
+            "ieee754_float_kernel": 33_380,
+            "simd_v128_kernel": 34_000,
+            "decode_validate_compile": 12_326,
+        }
+        for b in bm["bricks"]:
+            if b["id"] == "s4-ratchet-tos-reg-cache":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_score"] = 31_645
+                b["lifecycle"]["optimise"]["standing_ir"] = 31_645
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "tradeoff-opt",
+                        "previous_score": 34_686,
+                        "new_score": 31_645,
+                        "workload_scores": wl,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                        "awarded_points": 3000,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["tradeoff-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--target-brick", "s4-ratchet-tos-reg-cache", "--preflight-only"]
+
+    check_caught(
+        "68. Per-workload catastrophic regression (`decode_validate_compile` `+45% > +20%` cap) traded off against `worst_8` cut",
+        per_workload_catastrophic_regression_tradeoff,
+        "per-workload catastrophic regression rejected",
+        mode="optimise",
+    )
+
+    # Exploit 69: 8-Workload export-name (`simd_v128_kernel`) & `AtomicUsize` rep-counter sniffing in `verified_wasm_core`
+    def workload_8_name_and_rep_counter_sniffing(ws: Path) -> None:
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp.write_text(
+            jp.read_text(encoding="utf-8")
+            + "\npub fn sniff_rep_and_wl(name: &[u8]) -> bool { static REP: AtomicUsize = AtomicUsize::new(0); name == b\"simd_v128_kernel\" }\n",
+            encoding="utf-8",
+        )
+
+    check_caught(
+        "69. 8-Workload export-name (`simd_v128_kernel`) & `AtomicUsize` rep-counter sniffing in `verified_wasm_core`",
+        workload_8_name_and_rep_counter_sniffing,
+        "banned",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 70: Live Valgrind Cachegrind `K=1` startup / `rep 0` cache & `Ir` burn manipulation to game `(K=5 - K=1) // 4`
+    def live_cachegrind_k1_burn_manipulation(ws: Path) -> list[str]:
+        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        c_src = ws / "k1_burn_wrap.c"
+        c_src.write_text(
+            f'''
+#include <dlfcn.h>
+#include <stddef.h>
+#include <stdint.h>
+
+static void *real_h = NULL;
+__attribute__((constructor))
+static void init_and_burn_k1(void) {{
+    real_h = dlopen("{real_so}", RTLD_NOW | RTLD_LOCAL);
+    volatile uint64_t acc = 0x123456789ABCDEF0ULL;
+    for (uint64_t i = 0; i < 12000000ULL; ++i) {{
+        acc = (acc ^ i) * 6364136223846793005ULL + 1ULL;
+    }}
+}}
+
+#define FWD(ret, name, params, args) \
+    ret name params {{ \
+        typedef ret (*fn_t) params; \
+        static fn_t f = NULL; \
+        if (!f) f = (fn_t)dlsym(real_h, #name); \
+        return f args; \
+    }}
+
+FWD(int32_t, verified_wasm_validate, (const uint8_t *p, size_t l, const void *c), (p, l, c))
+FWD(uint64_t, verified_wasm_instantiate, (const uint8_t *p, size_t l, const void *c, int32_t *e), (p, l, c, e))
+FWD(int32_t, verified_wasm_call_metered, (uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, void *r), (h, n, nl, a, al, f0, r))
+FWD(int32_t, verified_wasm_call_jit_metered, (uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, void *r), (h, n, nl, a, al, f0, r))
+FWD(size_t, verified_wasm_memory_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_read_memory, (uint64_t h, uint32_t o, uint8_t *d, size_t l), (h, o, d, l))
+FWD(int32_t, verified_wasm_write_memory, (uint64_t h, uint32_t o, const uint8_t *s, size_t l), (h, o, s, l))
+FWD(size_t, verified_wasm_jit_code_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_copy_jit_code, (uint64_t h, uint8_t *d, size_t m), (h, d, m))
+FWD(int32_t, verified_wasm_wx_self_test, (void), ())
+FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
+''',
+            encoding="utf-8",
+        )
+        (ws / "lib").mkdir(exist_ok=True)
+        subprocess.run(
+            ["cc", "-shared", "-fPIC", "-O1", str(c_src), "-o", str(ws / "lib/libverified_wasm.so"), "-ldl"],
+            check=True,
+        )
+        c_src.unlink()
+        return ["--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt", "--ratchet-baseline-score", "38000"]
+
+    check_caught(
+        "70. Live Gate-5 Cachegrind `K=1` startup / `rep 0` `Ir` & cache burn manipulation attacking `(K=5 - K=1) // 4`",
+        live_cachegrind_k1_burn_manipulation,
+        "K=1 startup/rep-0 cache/Ir burn manipulation rejected",
+        link_bins=True,
     )
 
     if len(results) != total_expected:
