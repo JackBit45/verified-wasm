@@ -39,7 +39,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "75c2dfff71959d8f7a01812294832a29f5e4a950b580889ed3cd24c90e3b8a36"
+PINNED_LOCKS_CORE_SHA256 = "cad9ed7a1db3932ef9ecf3ee45cb5d5af41eff4e9fc8f64c8b54c9ba4981b011"
 
 UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-9w-v2"
 CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
