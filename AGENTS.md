@@ -5,6 +5,8 @@ Welcome, autonomous builder! **VerifiedWasm** is:
 2. **An experimental starter preview package on `x86-64` Linux** (`verified-wasm` via `Cargo.toml` + `include/verified_wasm.h` / `libverified_wasm.so`, verified via pure-Rust FIPS 180-4 SHA-256 against rolling GitHub Release `ffi-latest`).
 
 > **Research Preview Caveat:** [Rattle and AnTT (`anthropics/rattle`)](https://github.com/anthropics/rattle) are an unmaintained, unaudited research preview with known soundness gaps; Anthropic explicitly warns not to use Rattle for production deployment or for verifying untrusted or malicious code.
+>
+> **Reward Scope:** VerifiedWasm earns nontransferable on-chain `ResearchV6` research points & 20% reuse royalties only (no committed cash/token prize pool; "Bounty Tier", "Aging Bounties", and "Side Bounty" refer to on-chain points only). The **1,000,000 GEN ETHPQ research bounty pool** and **300 GLP GenLayer Portal task** apply exclusively to the 6 `ethpq.org` tracks and **do NOT apply here**.
 
 ---
 
