@@ -102,7 +102,7 @@
     }
   },
   "security": {
-    "locked_tcb_files": 100,
+    "locked_tcb_files": 102,
     "redteam_exploits_caught": "98/98",
     "axioms_allowed": 0
   }
