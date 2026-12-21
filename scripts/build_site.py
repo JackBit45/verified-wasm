@@ -162,15 +162,15 @@ baseline_ir = int(
     or manifest.get("lifecycle_layers", {}).get("day0_universal_score")
     or manifest.get("lifecycle_layers", {}).get("day0_cachegrind_baseline_ir")
     or (locks_doc or {}).get("day0_universal_score")
-    or 34_729
+    or 34_728
 )
 min_step_delta_ir = int(
     u_stage2.get("min_step_delta")
     or manifest.get("ratchet_min_step_delta")
     or manifest.get("ratchet_min_step_delta_ir", 250)
 )
-day0_mean_8 = int(ratchet_gate.get("mean_8") or u_stage2.get("day0_mean_8") or 28_909)
-day0_worst_8 = int(ratchet_gate.get("worst_8") or u_stage2.get("day0_worst_8") or 40_549)
+day0_mean_8 = int(ratchet_gate.get("mean_8") or u_stage2.get("day0_mean_8") or 28_911)
+day0_worst_8 = int(ratchet_gate.get("worst_8") or u_stage2.get("day0_worst_8") or 40_546)
 day0_worst_wl = str(ratchet_gate.get("worst_workload") or u_stage2.get("day0_worst_workload") or "simd_v128_kernel")
 boss_markers: dict[str, int] = dict(
     u_stage2.get("boss_markers")
@@ -184,7 +184,7 @@ boss_markers: dict[str, int] = dict(
     }
 )
 lock_count = len((locks_doc or {}).get("locked_sha256", {})) or 80
-redteam_total = int((redteam_doc or {}).get("total_exploits", 87))
+redteam_total = int((redteam_doc or {}).get("total_exploits", 94))
 redteam_caught = int((redteam_doc or {}).get("caught_exploits", redteam_total))
 
 # 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`) live socket counts
@@ -552,12 +552,12 @@ if not _wl_scores_map:
     _wl_scores_map = dict(
         u_stage2.get("day0_workload_scores")
         or {
-            "simd_v128_kernel": 40_549,
-            "ieee754_float_kernel": 38_733,
-            "blake2s_rot_spill": 35_755,
-            "sfi_mem_streaming": 33_877,
-            "cfg_branch_sort": 31_145,
-            "int_alu_loops": 29_054,
+            "simd_v128_kernel": 40_546,
+            "ieee754_float_kernel": 38_735,
+            "blake2s_rot_spill": 35_763,
+            "sfi_mem_streaming": 33_880,
+            "cfg_branch_sort": 31_150,
+            "int_alu_loops": 29_055,
             "call_frames_recursion": 13_658,
             "decode_validate_compile": 8_504,
         }

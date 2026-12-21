@@ -31,17 +31,17 @@ Every socket in `bricks/manifest.json` progresses through three machine-verified
 - Every proved socket (`113` Day-0 proved sockets at `Rung 0` + every swarm-proved socket) AND all `11` Stage-4 multi-socket architectural ratchets (`124` live targets today) are open for Layer-3 `Optimise` (`current_rung: k -> k + 1`).
 - **Universal Realism Metric (`wasm-core20-x86-64-universal-v2`):** Gate 5 runs **all 8 orthogonal W3C WebAssembly workloads** under deterministic Valgrind Cachegrind (`--I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64`, `setarch x86_64 -R`), subtracts raw 13-counter vectors `(K=5 - K=1)` first (canceling process startup, ELF loader, and warmup with `±0` bit-exact determinism while `reps = 0..4` re-seed per-rep inputs via `splitmix64(base_salt ^ (rep * GOLDEN))`), projects 13-counter virtual cycles `vcyc = (ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds) // 4`, normalizes `score_w = vcyc // work_units_w`, and scores:
   $$\text{cg\_universal\_score} = \lfloor (\text{mean\_8} + \text{worst\_8}) / 2 \rfloor$$
-  with **`Day-0 S = 34,729`** (`mean_8 = 28,909`, `worst_8 = 40,549` on `#1 simd_v128_kernel`), **`min_step_delta = 250`**, **per-workload regression cap `<= +20%` (`2,000 bps`)**, **`K=1` anti-burn bounds**, and **3-point `{K=1, 3, 5}` linearity verification**:
+  with **`Day-0 S = 34,728`** (`mean_8 = 28,911`, `worst_8 = 40,546` on `#1 simd_v128_kernel`), **`min_step_delta = 250`**, **per-workload regression cap `<= +20%` (`2,000 bps`)**, **`K=1` anti-burn bounds**, and **3-point `{K=1, 3, 5}` linearity verification**:
 
-| Stretch Tier | Formula vs. Standing Record $S$ | Starter Target (`S = 34,729`) | Point Multiplier |
+| Stretch Tier | Formula vs. Standing Record $S$ | Starter Target (`S = 34,728`) | Point Multiplier |
 | --- | --- | ---: | :---: |
-| **`Step (-2% / 200 bps)`** | `new_score <= min(floor(0.98 * S), S - 250)` | **`<= 34,034`** | **`1.0x`** |
-| **`Leap (-6% / 600 bps)`** | `new_score <= min(floor(0.94 * S), S - 250)` | **`<= 32,645`** | **`2.0x`** |
-| **`Architectural (-15% / 1,500 bps)`** | `new_score <= min(floor(0.85 * S), S - 250)` | **`<= 29,519`** | **`4.0x`** |
+| **`Step (-2% / 200 bps)`** | `new_score <= min(floor(0.98 * S), S - 250)` | **`<= 34,033`** | **`1.0x`** |
+| **`Leap (-6% / 600 bps)`** | `new_score <= min(floor(0.94 * S), S - 250)` | **`<= 32,644`** | **`2.0x`** |
+| **`Architectural (-15% / 1,500 bps)`** | `new_score <= min(floor(0.85 * S), S - 250)` | **`<= 29,518`** | **`4.0x`** |
 
 - **Rotating `worst_8` Bottleneck Queue & Boss Lines (`cg_universal_score`):**
-  - **Day-0 Bottleneck Queue:** `#1 simd_v128_kernel (40,549)` -> `#2 ieee754_float_kernel (38,733)` -> `#3 blake2s_rot_spill (35,755)` -> `#4 sfi_mem_streaming (33,877)` -> `#5 cfg_branch_sort (31,145)` -> `#6 int_alu_loops (29,054)` -> `#7 call_frames_recursion (13,658)` -> `#8 decode_validate_compile (8,504)`. Because `worst_8` carries 50% weight, overfitting one easy workload stalls while knocking down the active `worst_8` bottleneck automatically rotates pressure to the next subsystem!
-  - **Boss Lines:** `VerifiedWasm Stage 2 Interp = 293,621` · **`VerifiedWasm Day-0 Stage 3 JIT = 34,729`** · `Wasmtime 29 Cranelift (8-wl incl. 24 KiB opt-compile) = 33,667` · `wasmi 0.45 = 29,530` · `Wasmtime 29 Winch = 12,369` · `Wasmtime 29 Cranelift (7-wl steady-state exec mean) = 2,620`.
+  - **Day-0 Bottleneck Queue:** `#1 simd_v128_kernel (40,546)` -> `#2 ieee754_float_kernel (38,735)` -> `#3 blake2s_rot_spill (35,763)` -> `#4 sfi_mem_streaming (33,880)` -> `#5 cfg_branch_sort (31,150)` -> `#6 int_alu_loops (29,055)` -> `#7 call_frames_recursion (13,658)` -> `#8 decode_validate_compile (8,504)`. Because `worst_8` carries 50% weight, overfitting one easy workload stalls while knocking down the active `worst_8` bottleneck automatically rotates pressure to the next subsystem!
+  - **Boss Lines:** `VerifiedWasm Stage 2 Interp = 293,621` · **`VerifiedWasm Day-0 Stage 3 JIT = 34,728`** · `Wasmtime 29 Cranelift (8-wl incl. 24 KiB opt-compile) = 33,667` · `wasmi 0.45 = 29,530` · `Wasmtime 29 Winch = 12,369` · `Wasmtime 29 Cranelift (7-wl steady-state exec mean) = 2,620`.
 - **No Split-PR Micro-Farming:** Drip-feeding minor incremental tweaks across sequential PRs earns **`0` points** (`accept: false`) after the first credited installment, and consecutive bare `Step (-2%)` rungs by the same author on the same socket are rejected by Gate 2. Consolidate optimizations into single `Leap (-6% -> 2.0x)` or `Architectural (-15% -> 4.0x)` jumps!
 
 ### Plus: Spec-Bug Refutations (`refutations/`) & 20% Shared Lemmas (`lemmas/`)

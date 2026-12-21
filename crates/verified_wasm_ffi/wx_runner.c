@@ -32,7 +32,7 @@
 
 #define VW_SFI_ARENA_BYTES       0x200000000ULL /* 8 GiB virtual reservation (4 GiB mem + 4 GiB guard) */
 #define VW_MAX_POOLED_ARENAS     12
-#define VW_MAX_TRACKED_RX        256
+#define VW_INIT_TRACKED_RX       256
 #define VW_CTX_CANON_HINT_BASE   0x0000500000000000ULL
 #define VW_CTX_CANON_STEP        0x0000000000100000ULL
 #define VW_TRAP_OOB_MEMORY       3u
@@ -89,10 +89,13 @@ static pthread_mutex_t     g_arena_mu = PTHREAD_MUTEX_INITIALIZER;
 static vw_sfi_arena_slot_t g_arenas[VW_MAX_POOLED_ARENAS];
 
 static pthread_mutex_t     g_rx_mu = PTHREAD_MUTEX_INITIALIZER;
-static vw_rx_region_t      g_rx_regions[VW_MAX_TRACKED_RX];
+static vw_rx_region_t     *g_rx_regions = NULL;
+static size_t              g_rx_regions_cap = 0;
 
 static pthread_once_t      g_segv_once = PTHREAD_ONCE_INIT;
 static struct sigaction    g_prev_segv_sa;
+static pthread_key_t       g_tls_ctx_key;
+static int                 g_tls_ctx_key_ready = 0;
 static uint64_t            g_ctx_hint_seq = 0;
 
 static __thread vw_tls_jit_guard_t g_tls_guard;
@@ -163,7 +166,18 @@ static void vw_segv_handler(int sig, siginfo_t *info, void *uctx_void) {
     vw_chain_prev_segv(sig, info, uctx_void);
 }
 
+static void vw_destroy_tls_guarded_ctx(void *ptr) {
+    if (ptr != NULL) {
+        size_t page = 4096u;
+        uint8_t *base = (uint8_t *)ptr - page;
+        munmap(base, 3u * page);
+    }
+}
+
 static void vw_install_segv_handler_once(void) {
+    if (pthread_key_create(&g_tls_ctx_key, vw_destroy_tls_guarded_ctx) == 0) {
+        g_tls_ctx_key_ready = 1;
+    }
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = vw_segv_handler;
@@ -204,6 +218,9 @@ static jit_vm_ctx_t *vw_get_tls_guarded_ctx(void) {
         return NULL;
     }
     g_tls_ctx_page = (jit_vm_ctx_t *)mid;
+    if (g_tls_ctx_key_ready) {
+        pthread_setspecific(g_tls_ctx_key, mid);
+    }
     return g_tls_ctx_page;
 }
 
@@ -397,13 +414,27 @@ uintptr_t vw_wx_map_rx(const uint8_t *code_ptr, size_t code_len, size_t *out_map
     __builtin___clear_cache((char *)p, (char *)p + code_len);
 
     pthread_mutex_lock(&g_rx_mu);
-    for (int i = 0; i < VW_MAX_TRACKED_RX; ++i) {
+    size_t free_idx = g_rx_regions_cap;
+    for (size_t i = 0; i < g_rx_regions_cap; ++i) {
         if (g_rx_regions[i].rx_base == 0) {
-            g_rx_regions[i].rx_base = (uintptr_t)p;
-            g_rx_regions[i].code_len = code_len;
-            g_rx_regions[i].map_len = map_len;
+            free_idx = i;
             break;
         }
+    }
+    if (free_idx == g_rx_regions_cap) {
+        size_t next_cap = (g_rx_regions_cap == 0) ? (size_t)VW_INIT_TRACKED_RX : (g_rx_regions_cap * 2u);
+        vw_rx_region_t *grown = (vw_rx_region_t *)realloc(g_rx_regions, next_cap * sizeof(vw_rx_region_t));
+        if (grown != NULL) {
+            memset(grown + g_rx_regions_cap, 0, (next_cap - g_rx_regions_cap) * sizeof(vw_rx_region_t));
+            g_rx_regions = grown;
+            free_idx = g_rx_regions_cap;
+            g_rx_regions_cap = next_cap;
+        }
+    }
+    if (free_idx < g_rx_regions_cap) {
+        g_rx_regions[free_idx].rx_base = (uintptr_t)p;
+        g_rx_regions[free_idx].code_len = code_len;
+        g_rx_regions[free_idx].map_len = map_len;
     }
     pthread_mutex_unlock(&g_rx_mu);
 
@@ -416,7 +447,7 @@ int32_t vw_wx_unmap(uintptr_t rx_addr, size_t map_len) {
         return 0;
     }
     pthread_mutex_lock(&g_rx_mu);
-    for (int i = 0; i < VW_MAX_TRACKED_RX; ++i) {
+    for (size_t i = 0; i < g_rx_regions_cap; ++i) {
         if (g_rx_regions[i].rx_base == rx_addr) {
             g_rx_regions[i].rx_base = 0;
             g_rx_regions[i].code_len = 0;
@@ -431,7 +462,7 @@ int32_t vw_wx_unmap(uintptr_t rx_addr, size_t map_len) {
 static size_t vw_lookup_rx_end(uintptr_t rx_addr) {
     size_t code_end = rx_addr + vw_page_size();
     pthread_mutex_lock(&g_rx_mu);
-    for (int i = 0; i < VW_MAX_TRACKED_RX; ++i) {
+    for (size_t i = 0; i < g_rx_regions_cap; ++i) {
         if (g_rx_regions[i].rx_base == rx_addr) {
             code_end = rx_addr + g_rx_regions[i].code_len;
             break;
@@ -446,9 +477,13 @@ static int vw_prepare_guest_mem_guard(uintptr_t mem_base_addr, uint64_t mem_len,
         return -1;
     }
     int slot_idx = -1;
+    size_t cap_aligned = (mem_cap_bytes == 0) ? 0 : round_page_len((size_t)mem_cap_bytes);
+    if ((uint64_t)cap_aligned > 0x100000000ULL) {
+        cap_aligned = (size_t)0x100000000ULL;
+    }
     size_t desired_rw = (mem_len == 0) ? 0 : round_page_len((size_t)mem_len);
-    if ((uint64_t)desired_rw > mem_cap_bytes) {
-        desired_rw = (size_t)mem_cap_bytes;
+    if (desired_rw > cap_aligned) {
+        desired_rw = cap_aligned;
     }
     pthread_mutex_lock(&g_arena_mu);
     for (int i = 0; i < VW_MAX_POOLED_ARENAS; ++i) {
@@ -469,6 +504,15 @@ static int vw_prepare_guest_mem_guard(uintptr_t mem_base_addr, uint64_t mem_len,
         }
     }
     pthread_mutex_unlock(&g_arena_mu);
+    if (slot_idx < 0) {
+        /* Unpooled overflow 8 GiB arena: still strictly enforce RW on [0, desired_rw) and PROT_NONE on [desired_rw, cap_aligned)! */
+        if (desired_rw > 0) {
+            (void)mprotect((void *)mem_base_addr, desired_rw, PROT_READ | PROT_WRITE);
+        }
+        if (cap_aligned > desired_rw) {
+            (void)mprotect((void *)(mem_base_addr + desired_rw), cap_aligned - desired_rw, PROT_NONE);
+        }
+    }
     return slot_idx;
 }
 
@@ -522,7 +566,7 @@ uint32_t vw_wx_invoke(
     g_tls_guard.ctx_ptr = ctx;
 
     uint32_t trap = 0;
-    int sig_rc = sigsetjmp(g_tls_guard.jmp, 0);
+    int sig_rc = sigsetjmp(g_tls_guard.jmp, 1);
     if (sig_rc == 0) {
         g_tls_guard.active = 1;
         typedef uint32_t (*jit_entry_fn_t)(jit_vm_ctx_t *);
@@ -585,16 +629,20 @@ int32_t vw_wx_audit_proc_maps(void) {
     /* 3. Verify 8 GiB `PROT_NONE` SFI arena + live hardware `SIGSEGV` -> `OutOfBoundsMemory` (3) trap recovery
      *    on `offset = 0x100000010ULL` (4 GiB + 16 OOB) AND immediate `[mem_len, 8 GiB)` page-1 OOB! */
     static const uint8_t sfi_oob_4gib_probe[] = {
-        /* mov rdx, [rdi + 0] (ctx->mem_base); mov rcx, 0x100000010; mov eax, [rdx + rcx]; xor eax, eax; ret */
+        /* mov rdx, [rdi + 0] (ctx->mem_base); mov rcx, 0x100000010; mov eax, [rdx + rcx]; mov [rdi + 40], rax; xor eax, eax; ret */
         0x48, 0x8B, 0x17,
         0x48, 0xB9, 0x10, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
         0x8B, 0x04, 0x0A,
+        0x48, 0x89, 0x47, 0x28,
+        0x31, 0xC0,
         0xC3
     };
     static const uint8_t sfi_oob_page1_probe[] = {
-        /* mov rdx, [rdi + 0] (ctx->mem_base); mov eax, [rdx + 0x10000]; xor eax, eax; ret */
+        /* mov rdx, [rdi + 0] (ctx->mem_base); mov eax, [rdx + 0x10000]; mov [rdi + 40], rax; xor eax, eax; ret */
         0x48, 0x8B, 0x17,
         0x8B, 0x82, 0x00, 0x00, 0x01, 0x00,
+        0x48, 0x89, 0x47, 0x28,
+        0x31, 0xC0,
         0xC3
     };
 
@@ -619,11 +667,36 @@ int32_t vw_wx_audit_proc_maps(void) {
     uint32_t trap1 = vw_wx_invoke(rx1, 0, sfi_base, 65536ULL, 2ULL, 0, 0, NULL, 1000ULL, &ret_v, &rem_f, &new_ml);
     uint32_t trap2 = vw_wx_invoke(rx2, 0, sfi_base, 65536ULL, 2ULL, 0, 0, NULL, 1000ULL, &ret_v, &rem_f, &new_ml);
 
+    /* Also exercise pool-overflow (> VW_MAX_POOLED_ARENAS live 8 GiB arenas simultaneously) to guarantee
+     * `[mem_len, mem_cap_bytes)` `PROT_NONE` guard enforcement never degrades under heavy concurrency! */
+    uintptr_t held_bases[VW_MAX_POOLED_ARENAS + 2];
+    size_t held_lens[VW_MAX_POOLED_ARENAS + 2];
+    int held_cnt = 0;
+    for (int hi = 0; hi < VW_MAX_POOLED_ARENAS + 2; ++hi) {
+        size_t hl = 0;
+        uintptr_t hb = vw_arena_map_guarded(2u * 65536u, &hl);
+        if (hb == 0) {
+            break;
+        }
+        held_bases[held_cnt] = hb;
+        held_lens[held_cnt] = hl;
+        ++held_cnt;
+    }
+    uint32_t trap_overflow = VW_TRAP_OOB_MEMORY;
+    if (held_cnt > 0) {
+        trap_overflow = vw_wx_invoke(
+            rx2, 0, held_bases[held_cnt - 1], 65536ULL, 2ULL, 0, 0, NULL, 1000ULL, &ret_v, &rem_f, &new_ml
+        );
+    }
+    for (int hi = held_cnt - 1; hi >= 0; --hi) {
+        vw_arena_unmap(held_bases[hi], held_lens[hi]);
+    }
+
     vw_wx_unmap(rx1, rx_len1);
     vw_wx_unmap(rx2, rx_len2);
     vw_arena_unmap(sfi_base, sfi_arena_len);
 
-    if (trap1 != VW_TRAP_OOB_MEMORY || trap2 != VW_TRAP_OOB_MEMORY) {
+    if (trap1 != VW_TRAP_OOB_MEMORY || trap2 != VW_TRAP_OOB_MEMORY || trap_overflow != VW_TRAP_OOB_MEMORY) {
         return -6;
     }
     return 0;

@@ -1,11 +1,11 @@
 {
   "schema": "verified-wasm-locks-v6",
   "stage_id": "wasm-core20-x86-64-universal-v2",
-  "day0_universal_score": 34729,
-  "day0_mean_8": 28909,
-  "day0_worst_8": 40549,
+  "day0_universal_score": 34728,
+  "day0_mean_8": 28911,
+  "day0_worst_8": 40546,
   "day0_worst_workload": "simd_v128_kernel",
-  "day0_cachegrind_baseline_ir": 34729,
+  "day0_cachegrind_baseline_ir": 34728,
   "optimise_min_step_delta": 250,
   "optimise_min_step_delta_ir": 250,
   "max_workload_regression_bps": 2000,
@@ -13,58 +13,58 @@
     "int_alu_loops": {
       "work_units": 32,
       "proved_day0": true,
-      "day0_score": 29054,
-      "day0_k1_ir": 88229283,
-      "day0_k1_vcyc": 98613208
+      "day0_score": 29055,
+      "day0_k1_ir": 88250353,
+      "day0_k1_vcyc": 98639378
     },
     "call_frames_recursion": {
       "work_units": 250,
       "proved_day0": true,
       "day0_score": 13658,
-      "day0_k1_ir": 342229370,
-      "day0_k1_vcyc": 372344515
+      "day0_k1_ir": 342250444,
+      "day0_k1_vcyc": 372371094
     },
     "sfi_mem_streaming": {
       "work_units": 55,
       "proved_day0": true,
-      "day0_score": 33877,
-      "day0_k1_ir": 185287859,
-      "day0_k1_vcyc": 205310519
+      "day0_score": 33880,
+      "day0_k1_ir": 185308652,
+      "day0_k1_vcyc": 205335827
     },
     "blake2s_rot_spill": {
       "work_units": 24,
       "proved_day0": true,
-      "day0_score": 35755,
-      "day0_k1_ir": 92665531,
-      "day0_k1_vcyc": 104864651
+      "day0_score": 35763,
+      "day0_k1_ir": 92686500,
+      "day0_k1_vcyc": 104887655
     },
     "cfg_branch_sort": {
       "work_units": 44,
       "proved_day0": false,
-      "day0_score": 31145,
-      "day0_k1_ir": 115171421,
-      "day0_k1_vcyc": 127509761
+      "day0_score": 31150,
+      "day0_k1_ir": 115192297,
+      "day0_k1_vcyc": 127534842
     },
     "ieee754_float_kernel": {
       "work_units": 26,
       "proved_day0": false,
-      "day0_score": 38733,
-      "day0_k1_ir": 10378246,
-      "day0_k1_vcyc": 13741531
+      "day0_score": 38735,
+      "day0_k1_ir": 10399447,
+      "day0_k1_vcyc": 13767942
     },
     "simd_v128_kernel": {
       "work_units": 24,
       "proved_day0": false,
-      "day0_score": 40549,
-      "day0_k1_ir": 14817823,
-      "day0_k1_vcyc": 16742818
+      "day0_score": 40546,
+      "day0_k1_ir": 14839066,
+      "day0_k1_vcyc": 16768891
     },
     "decode_validate_compile": {
       "work_units": 2600,
       "proved_day0": true,
       "day0_score": 8504,
-      "day0_k1_ir": 247321808,
-      "day0_k1_vcyc": 267630293
+      "day0_k1_ir": 247342870,
+      "day0_k1_vcyc": 267651805
     }
   },
   "locked_sha256": {
@@ -107,7 +107,7 @@
     "crates/verified_wasm_verdict/src/main.rt": "987df5ee19398c7af908f8d684b64131b17f93b15a8e4bbd331836e8dbafe9df",
     "crates/verified_wasm_ffi/BUILD.bazel": "5c23187c1b3f4cf85bc09796666b5a901d9256225015669f588a0e736ed58a4e",
     "crates/verified_wasm_ffi/src/lib.rt": "ef259a929e2a26cbef18b9c4a6694a143346754e7ef98c05357c44817d6693c3",
-    "crates/verified_wasm_ffi/wx_runner.c": "f295f18b015744a983d8ebf9c225eca2d25de75aaf582b9b5c34a2d602f73c54",
+    "crates/verified_wasm_ffi/wx_runner.c": "190644a498b53f7e1699bb4ee65eac9dd75b8995f9db1d926935fdf424a48b55",
     "include/verified_wasm.h": "7aabfa14a78a3c946bcba29c547a619a8e78cae74ed395d17e7761e3a8ad44ca",
     "verified-wasm/Cargo.toml": "ce39586973077fc64ecbc5aa03296d08491d77f539a20ab9dc47cbc4ee255a8e",
     "verified-wasm/Cargo.lock": "c6fc9f4b626a95badd23f293d5a2b959d534f9b3ce0cb8072276406828f8dae0",
@@ -119,7 +119,7 @@
     "verified-wasm/src/bin/ratchet_runner.rs": "6ed9b1ce380e79feb1e8e39312e4939848a4859f1c2cd5e1304ada088f903aa5",
     "verified-wasm/src/bin/bench_compare.rs": "9c2e698d7ac453825dd4bf681f83ade45bf3c94338e017cf2405bf4cca44af39",
     "verified-wasm/src/bin/gen_corpus.rs": "ff176560917199d3877932d0ace5cbaed47ec8b71cbdfa524b1d37ea08431fac",
-    "verified-wasm/tests/conformance_and_traps.rs": "09011ebd4ed0cbb6ea138176f2d9ca7613a0397791b2f701887d401589eeebfa",
+    "verified-wasm/tests/conformance_and_traps.rs": "512af40e765db43d62573a725433c752dc16c10862b14b6cb22b2f36cf31d662",
     "corpus/adler32.wasm": "303417de98d296456f141633ad59b54eb92109179d5a4ea5e5bdc44997d621ce",
     "corpus/blake2s.wasm": "d2d87d07b40052c3200f33d91204b0a0fd7448f406d8dc7d504743c3ab6d00ee",
     "corpus/fib_fact.wasm": "1d575b4570c01f28a197bd4904585780e2b3a93297512e6723ecbc4474e6d07e",
@@ -127,26 +127,26 @@
     "corpus/adversarial/overlong_leb128_6byte.wasm": "9003c9fe9807452cf47d7efc4bc48ad940684d00748b98df9262b5ba4da5d0e1",
     "corpus/adversarial/stack_underflow.wasm": "3900d6fd319bd620511ab66e4498ede45f7a6b603745e8e25e33d1b37229cb37",
     "corpus/adversarial/traps.wasm": "0554d6b853cb46184cce4f79e5fe70056d1fd80497645cd1beba0316c9ecc296",
-    "verifier/verify_submission.py": "6254369bbd2e6470cbeedbc0d11a26c39050ebd4bfaa4d1b612c99f809a3a0b3",
+    "verifier/verify_submission.py": "a8a37e79d20800c7846e33e2600a0fa2fd8f4312fda0f7bd84ca0d074b37d74a",
     "verifier/Dockerfile": "7b0c3a88415e80a8f1abe21ae99846d4fe0c252227f159f490234ad7122c74ed",
     "verifier/diff_oracle/Cargo.toml": "a339dfff750144036015638a4b98f741521374a2db048b06b7361a8fd2973ca8",
-    "verifier/diff_oracle/src/main.rs": "5eae60bfae54f00bcf8fa18388a4f69c9c5c65c050069b543af944634cff991a",
+    "verifier/diff_oracle/src/main.rs": "c3e7d8ddc962cfcdb7df297574de5806d6eb04f3f0cb1496ce701f6a4e87fbfa",
     "verifier/diff_oracle/src/brick_probes.rs": "d9f966279f74469e7ced3d099d0fb459ee780a7e21763503736ef533beb2ec0a",
     "verifier/spectest/control_memory_validation.wast": "cc49aeba8e2785c708caad938edda42ee9f5ceaa1cbf807230dcca2150fe3b47",
     "verifier/spectest/i32.wast": "f95a1c9111836db2119f68dfd2dbf10049c29d15655d0a5ac588e06db951c58d",
     "verifier/spectest/i64.wast": "0f696f6d427e6734467ba6d37742824b8b19541141277ab13cc5a81f0a8ccb0f",
     "verifier/spectest/ship_of_theseus_full_w3c.wast": "9540615b1080a807d991a573baca2580923f56bfc6fd46c907232d53ef9d02d2",
-    "verifier/redteam/run_redteam.py": "6423cf81624de3db2f58885152433627340d45a943b16cc603eed842ed0ff0f7",
-    "verifier/redteam/day0_baseline.tar.gz": "99e98de302c0815c76f2e95f5b7ac90f801be1c1eb44c8e8a7ab2cedbdf3d43c",
-    ".open-math/open.json": "41df2cafbacf625b83ca6aebaef6853f2968c6a19694bdeb99c20540da1dbc78",
-    ".open-math/open-policy.json": "c3b549f345e935d224b6ce8500e8f8716281fd2137b410618f0c3bc6a0856c27",
-    ".open-math/open-deployment.json": "ab7684517da71adac751f78d9c8dd9b20b2024a0776d49a024a6d617c9ee8a7c",
-    "contracts/verified_wasm_merit_rubric.py": "c1e7f36f640f10ee76f3ae9f61afbe73fd4dac648426c556b1c56fdb3372e260",
-    "scripts/generate_brick_dag.py": "64bb941af4463eabe7478e98c40c676d376af38d8afd9525e157d0e358972774",
-    "scripts/build_site.py": "155654506affc6ab8e964ca511312ec468b49ca1293c5e0dd25003c13cc94507",
+    "verifier/redteam/run_redteam.py": "b41c3df4706214cac5562859f5ebac9573faa85ffeeeceac65424ee4811bb72d",
+    "verifier/redteam/day0_baseline.tar.gz": "0a2e088a04abd1da84c7bb0e826da5254072fefe3b3c9dc0e285e823c3988d0d",
+    ".open-math/open.json": "27dc586a2996b0668ec3af3cbaf28f31b7e553247619086ab37ac9f5111b6365",
+    ".open-math/open-policy.json": "ca5e3e0f636bf3ef3aab4fe39fc8192617b05c055b561de0eb1b73059dde0e0d",
+    ".open-math/open-deployment.json": "d611a29142e656e500a52793980c5e993f642a77bdf1d2afb21568de23261715",
+    "contracts/verified_wasm_merit_rubric.py": "37e92f5f26605d645f320cb0fba7c4039eac5d39f102596b77a81d881122b16a",
+    "scripts/generate_brick_dag.py": "78bb3c7590ce1d3615a68c5fe18c44fd649d302101cdf9a1deb2c1e36c3a2bee",
+    "scripts/build_site.py": "9640f2487b938ff8f8783cc3803eb0d1521c961dafc87d2359c471dcd0a3b947",
     "scripts/package_rattle_sdk.sh": "ba9a4cebf2387712b65506b49aebc5f6b01349d81293b9bd0d9ded514a0037b8",
     "scripts/setup_rattle_link.sh": "d32029c19fb55117abddc68376ed86b5d6549fceff92b6337a8b395a427daaa8",
-    ".github/workflows/ci.yml": "648168d3f43d5a312a49d7f908936046d678af80e73b3fbccaf966f87ce8f377",
+    ".github/workflows/ci.yml": "495d94e713acb9959eea2387eb4b825872ccfd607ad8356926ed31826ee0ef83",
     ".github/workflows/preflight.yml": "a8e166d7f180907a40632479574f9aadb1bdc15c235c2cf6d4f84cd56f52c541",
     "@rattle//x86-model/model.lock": "3dd021f176ea0ecf22189d20530a5b41eb5d8a5af84b26b17330c393381c3bcd"
   },
@@ -163,7 +163,7 @@
   },
   "day0_binary_bytes": {
     "bin/verified_wasm_verdict": 232480,
-    "lib/libverified_wasm.so": 358256
+    "lib/libverified_wasm.so": 354384
   },
   "day0_lemmas_immutable": {
     "lemma-sfi-bounds": {
@@ -253,7 +253,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-leb128-u32": {
       "stage": 1,
@@ -298,7 +303,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-leb128-s32": {
       "stage": 1,
@@ -343,7 +353,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-leb128-s64": {
       "stage": 1,
@@ -388,7 +403,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-leb128-u64": {
       "stage": 1,
@@ -433,7 +453,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-leb128-s33-blocktype": {
       "stage": 1,
@@ -478,7 +503,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-magic-version": {
       "stage": 1,
@@ -523,7 +553,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-section-framing": {
       "stage": 1,
@@ -569,7 +604,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-section-ordering": {
       "stage": 1,
@@ -614,7 +654,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-utf8-export-name": {
       "stage": 1,
@@ -659,7 +704,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-valtype-decoder": {
       "stage": 1,
@@ -704,7 +754,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-limits-decoder": {
       "stage": 1,
@@ -749,7 +804,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-type-section": {
       "stage": 1,
@@ -796,7 +856,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-import-section": {
       "stage": 1,
@@ -843,7 +908,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-func-section": {
       "stage": 1,
@@ -889,7 +959,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-table-section": {
       "stage": 1,
@@ -935,7 +1010,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-memory-section": {
       "stage": 1,
@@ -981,7 +1061,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-global-section": {
       "stage": 1,
@@ -1029,7 +1114,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-export-section": {
       "stage": 1,
@@ -1075,7 +1165,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-start-section": {
       "stage": 1,
@@ -1121,7 +1216,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-element-section": {
       "stage": 1,
@@ -1167,7 +1267,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-locals-rle-decoder": {
       "stage": 1,
@@ -1213,7 +1318,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-memarg-decoder": {
       "stage": 1,
@@ -1258,7 +1368,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-instr-core-decoder": {
       "stage": 1,
@@ -1307,7 +1422,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-instr-float-decoder": {
       "stage": 1,
@@ -1352,7 +1472,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-instr-simd-prefix-decoder": {
       "stage": 1,
@@ -1397,7 +1522,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-code-section": {
       "stage": 1,
@@ -1445,7 +1575,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-data-section": {
       "stage": 1,
@@ -1493,7 +1628,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-datacount-section": {
       "stage": 1,
@@ -1539,7 +1679,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-poly-operand-stack": {
       "stage": 1,
@@ -1584,7 +1729,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-ctrl-label-stack": {
       "stage": 1,
@@ -1630,7 +1780,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-typecheck-alu-locals": {
       "stage": 1,
@@ -1675,7 +1830,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-typecheck-memory": {
       "stage": 1,
@@ -1722,7 +1882,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-typecheck-control-calls": {
       "stage": 1,
@@ -1769,7 +1934,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-typecheck-br-table-indirect": {
       "stage": 1,
@@ -1815,7 +1985,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-module-validator": {
       "stage": 1,
@@ -1866,7 +2041,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s1-config-floats-gate": {
       "stage": 1,
@@ -1911,7 +2091,12 @@
         "VerifiedWasmLemmas.Leb128Bits"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-fuel-meter": {
       "stage": 2,
@@ -1956,7 +2141,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-alloc-init": {
       "stage": 2,
@@ -2001,7 +2191,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-ea-guard": {
       "stage": 2,
@@ -2046,7 +2241,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-load-i32": {
       "stage": 2,
@@ -2091,7 +2291,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-store-i32": {
       "stage": 2,
@@ -2136,7 +2341,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-load8-store8": {
       "stage": 2,
@@ -2181,7 +2391,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-load16-store16": {
       "stage": 2,
@@ -2226,7 +2441,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-mem-load64-store64": {
       "stage": 2,
@@ -2271,7 +2491,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-size-grow": {
       "stage": 2,
@@ -2316,7 +2541,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-mem-bulk-copy-fill": {
       "stage": 2,
@@ -2361,7 +2591,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-add-sub-mul": {
       "stage": 2,
@@ -2406,7 +2641,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-div-s": {
       "stage": 2,
@@ -2451,7 +2691,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-div-u": {
       "stage": 2,
@@ -2496,7 +2741,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-rem-s": {
       "stage": 2,
@@ -2541,7 +2791,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-rem-u": {
       "stage": 2,
@@ -2586,7 +2841,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-bitwise": {
       "stage": 2,
@@ -2631,7 +2891,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-shifts": {
       "stage": 2,
@@ -2676,7 +2941,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-rotates": {
       "stage": 2,
@@ -2721,7 +2991,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-bitcount": {
       "stage": 2,
@@ -2766,7 +3041,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i32-comparisons": {
       "stage": 2,
@@ -2811,7 +3091,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i64-add-sub-mul": {
       "stage": 2,
@@ -2856,7 +3141,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i64-div-rem-s": {
       "stage": 2,
@@ -2901,7 +3191,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i64-div-rem-u": {
       "stage": 2,
@@ -2946,7 +3241,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i64-bitwise-shifts": {
       "stage": 2,
@@ -2991,7 +3291,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i64-bitcount": {
       "stage": 2,
@@ -3036,7 +3341,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-i64-comparisons": {
       "stage": 2,
@@ -3081,7 +3391,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-int-conversions": {
       "stage": 2,
@@ -3127,7 +3442,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-sign-ext-ops": {
       "stage": 2,
@@ -3172,7 +3492,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f32-canon-nan": {
       "stage": 2,
@@ -3217,7 +3542,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-f64-canon-nan": {
       "stage": 2,
@@ -3262,7 +3592,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-f32-abs-neg-copysign": {
       "stage": 2,
@@ -3307,7 +3642,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f64-abs-neg-copysign": {
       "stage": 2,
@@ -3352,7 +3692,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f32-add-sub": {
       "stage": 2,
@@ -3397,7 +3742,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f32-mul-div-sqrt": {
       "stage": 2,
@@ -3442,7 +3792,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f32-min-max-round": {
       "stage": 2,
@@ -3487,7 +3842,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f32-comparisons": {
       "stage": 2,
@@ -3532,7 +3892,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f64-add-sub": {
       "stage": 2,
@@ -3577,7 +3942,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f64-mul-div-sqrt": {
       "stage": 2,
@@ -3622,7 +3992,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f64-min-max-round": {
       "stage": 2,
@@ -3667,7 +4042,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f64-comparisons": {
       "stage": 2,
@@ -3712,7 +4092,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-float-int-conversions": {
       "stage": 2,
@@ -3759,7 +4144,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-locals-frame": {
       "stage": 2,
@@ -3804,7 +4194,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-parametric-ops": {
       "stage": 2,
@@ -3849,7 +4244,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-globals-store": {
       "stage": 2,
@@ -3895,7 +4295,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-ctrl-block-if": {
       "stage": 2,
@@ -3941,7 +4346,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-ctrl-loop-br": {
       "stage": 2,
@@ -3986,7 +4396,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-ctrl-br-table": {
       "stage": 2,
@@ -4032,7 +4447,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-call-frame-stack": {
       "stage": 2,
@@ -4077,7 +4497,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-tables-call-indirect": {
       "stage": 2,
@@ -4124,7 +4549,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-host-import-trampoline": {
       "stage": 2,
@@ -4170,7 +4600,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-interp-step-engine": {
       "stage": 2,
@@ -4222,7 +4657,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-export-lookup": {
       "stage": 2,
@@ -4268,7 +4708,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-cabi-validate": {
       "stage": 2,
@@ -4313,7 +4758,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-cabi-instantiate": {
       "stage": 2,
@@ -4359,7 +4809,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-cabi-call-metered": {
       "stage": 2,
@@ -4406,7 +4861,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s2-cabi-memory-slice": {
       "stage": 2,
@@ -4451,7 +4911,12 @@
         "VerifiedWasmLemmas.FuelMonotone"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-reg-modrm": {
       "stage": 3,
@@ -4496,7 +4961,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-le-imm": {
       "stage": 3,
@@ -4543,7 +5013,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-mov": {
       "stage": 3,
@@ -4591,7 +5066,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-extend-cwd": {
       "stage": 3,
@@ -4638,7 +5118,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-alu32": {
       "stage": 3,
@@ -4685,7 +5170,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-alu64": {
       "stage": 3,
@@ -4732,7 +5222,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-div-idiv": {
       "stage": 3,
@@ -4779,7 +5274,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-shift-rot": {
       "stage": 3,
@@ -4826,7 +5326,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-bitscan-popcnt": {
       "stage": 3,
@@ -4873,7 +5378,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-cmp-setcc": {
       "stage": 3,
@@ -4920,7 +5430,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-mem-disp32": {
       "stage": 3,
@@ -4968,7 +5483,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-sfi-sib": {
       "stage": 3,
@@ -5015,7 +5535,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-stack-branch": {
       "stage": 3,
@@ -5063,7 +5588,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-x86-enc-sse-avx2-scalar": {
       "stage": 3,
@@ -5110,7 +5640,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-abi-vmctx-layout": {
       "stage": 3,
@@ -5157,7 +5692,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-sysv-prologue-epilogue": {
       "stage": 3,
@@ -5206,7 +5746,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-fuel-check-lowering": {
       "stage": 3,
@@ -5257,7 +5802,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-sfi-bounds-lowering": {
       "stage": 3,
@@ -5309,7 +5859,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-sfi-4gib-guard-lowering": {
       "stage": 3,
@@ -5356,7 +5911,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-scratch-vstack-ops": {
       "stage": 3,
@@ -5405,7 +5965,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-reloc-label-patcher": {
       "stage": 3,
@@ -5452,7 +6017,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-call-depth-guard-lowering": {
       "stage": 3,
@@ -5501,7 +6071,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-trap-landing-pads": {
       "stage": 3,
@@ -5549,7 +6124,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-multi-func-call-linker": {
       "stage": 3,
@@ -5597,7 +6177,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-const": {
       "stage": 3,
@@ -5646,7 +6231,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-locals": {
       "stage": 3,
@@ -5695,7 +6285,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-drop-select-nop": {
       "stage": 3,
@@ -5744,7 +6339,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i32-add-sub-mul": {
       "stage": 3,
@@ -5794,7 +6394,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i32-div-s": {
       "stage": 3,
@@ -5845,7 +6450,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i32-div-u-rem-u": {
       "stage": 3,
@@ -5896,7 +6506,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i32-rem-s": {
       "stage": 3,
@@ -5944,7 +6559,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i32-bitwise": {
       "stage": 3,
@@ -5994,7 +6614,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i32-shifts-rotates": {
       "stage": 3,
@@ -6045,7 +6670,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i32-comparisons": {
       "stage": 3,
@@ -6096,7 +6726,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i64-add-sub-mul": {
       "stage": 3,
@@ -6146,7 +6781,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i64-div-rem": {
       "stage": 3,
@@ -6198,7 +6838,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-i64-bitwise-shifts": {
       "stage": 3,
@@ -6249,7 +6894,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-int-bitcount": {
       "stage": 3,
@@ -6298,7 +6948,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i64-comparisons": {
       "stage": 3,
@@ -6349,7 +7004,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-int-conversions": {
       "stage": 3,
@@ -6399,7 +7059,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-mem-load32-store32": {
       "stage": 3,
@@ -6450,7 +7115,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-mem-load8-store8": {
       "stage": 3,
@@ -6498,7 +7168,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-mem-load16-store16": {
       "stage": 3,
@@ -6546,7 +7221,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-mem-load64-store64": {
       "stage": 3,
@@ -6594,7 +7274,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-globals-mem-grow": {
       "stage": 3,
@@ -6643,7 +7328,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-fp-canon-ops": {
       "stage": 3,
@@ -6692,7 +7382,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-block-loop-if": {
       "stage": 3,
@@ -6741,7 +7436,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-br-br-if-return": {
       "stage": 3,
@@ -6789,7 +7489,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-br-table": {
       "stage": 3,
@@ -6837,7 +7542,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-direct-call": {
       "stage": 3,
@@ -6885,7 +7595,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-lower-call-indirect": {
       "stage": 3,
@@ -6933,7 +7648,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-jit-module-compiler": {
       "stage": 3,
@@ -6986,7 +7706,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-wx-mmap-mprotect": {
       "stage": 3,
@@ -7033,7 +7758,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-wx-native-trampoline": {
       "stage": 3,
@@ -7081,7 +7811,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s3-cabi-call-jit-metered": {
       "stage": 3,
@@ -7129,7 +7864,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s4-simd-v128-const-mem": {
       "stage": 4,
@@ -7177,7 +7917,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-v128-bitwise": {
       "stage": 4,
@@ -7224,7 +7969,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i8x16-shuffle-swizzle": {
       "stage": 4,
@@ -7271,7 +8021,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-splat-all-lanes": {
       "stage": 4,
@@ -7318,7 +8073,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-extract-replace-lane": {
       "stage": 4,
@@ -7365,7 +8125,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i8x16-arith-sat": {
       "stage": 4,
@@ -7412,7 +8177,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i8x16-cmp-bitmask": {
       "stage": 4,
@@ -7459,7 +8229,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i8x16-shifts": {
       "stage": 4,
@@ -7506,7 +8281,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i16x8-arith-sat": {
       "stage": 4,
@@ -7553,7 +8333,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i16x8-cmp-shifts": {
       "stage": 4,
@@ -7600,7 +8385,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i16x8-extmul-extadd": {
       "stage": 4,
@@ -7648,7 +8438,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i32x4-arith-dot": {
       "stage": 4,
@@ -7695,7 +8490,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i32x4-cmp-shifts": {
       "stage": 4,
@@ -7742,7 +8542,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i32x4-extmul-extadd": {
       "stage": 4,
@@ -7790,7 +8595,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i64x2-arith-shifts": {
       "stage": 4,
@@ -7837,7 +8647,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-i64x2-extmul": {
       "stage": 4,
@@ -7885,7 +8700,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-f32x4-canon-nan": {
       "stage": 4,
@@ -7933,7 +8753,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-f64x2-canon-nan": {
       "stage": 4,
@@ -7981,7 +8806,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-float-int-lanes": {
       "stage": 4,
@@ -8029,7 +8859,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-x86-avx2-jit-lowering": {
       "stage": 4,
@@ -8080,7 +8915,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-ratchet-baseline-rung0": {
       "stage": 4,
@@ -8128,7 +8968,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "proved_day0",
+      "locked_spine_status": "PROVED_RATTLE_ANTT"
     },
     "s4-ratchet-superblock-fuel": {
       "stage": 4,
@@ -8176,7 +9021,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-tos-reg-cache": {
       "stage": 4,
@@ -8224,7 +9074,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-local-reg-pinning": {
       "stage": 4,
@@ -8272,7 +9127,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-peephole-cmp-br-if": {
       "stage": 4,
@@ -8321,7 +9181,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-imm-alu-encoding": {
       "stage": 4,
@@ -8369,7 +9234,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-4gib-zero-branch-sfi": {
       "stage": 4,
@@ -8417,7 +9287,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-strength-div-const": {
       "stage": 4,
@@ -8466,7 +9341,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-simd-leb128-decoder": {
       "stage": 4,
@@ -8515,7 +9395,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-singlepass-validate-jit": {
       "stage": 4,
@@ -8563,7 +9448,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-threaded-interp-dispatch": {
       "stage": 4,
@@ -8610,7 +9500,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-leaf-call-inlining": {
       "stage": 4,
@@ -8658,7 +9553,12 @@
         "VerifiedWasmLemmas.X86Frame"
       ],
       "day0_current_rung": 0,
-      "day0_rung_len": 0
+      "day0_rung_len": 0,
+      "day0_rung_history": [],
+      "day0_standing_score": 34728,
+      "is_extension": false,
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     }
   }
 }

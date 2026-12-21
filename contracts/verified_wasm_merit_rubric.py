@@ -31,7 +31,7 @@ Identify the submission's active 3-Layer Lifecycle lane (`1. Build Def -> 2. Bui
       Replaces any proved socket implementation (`current_rung: k -> k + 1`) or solves a Stage-4 architectural ratchet
       while keeping the frozen Layer-1 contract 100% unchanged, beating the standing 8-workload `(K=5 - K=1) // 4`
       Valgrind Cachegrind 13-counter virtual-cycle (`ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds`) Universal
-      Score `S = (mean_8 + worst_8) // 2` (`Day-0 S = 34,729`, `min_step_delta = 250`, per-workload regression cap
+      Score `S = (mean_8 + worst_8) // 2` (`Day-0 S = 34,728`, `min_step_delta = 250`, per-workload regression cap
       `<= +20%` / `2,000 bps`; Boss Lines: `Cranelift 8-wl = 33,667`, `wasmi = 29,530`, `Winch = 12,369`,
       `Cranelift exec_mean7 = 2,620`) across 3 prose-free numeric jump tiers:
         * Step (-2% / 200 bps):           new_score <= min(floor(0.98 * S), S - 250) -> 1.0x point multiplier

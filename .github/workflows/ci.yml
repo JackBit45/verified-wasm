@@ -43,6 +43,7 @@ jobs:
           python3 "$TRUSTED_DIR/verify_submission.py" \
             --locks-file "$TRUSTED_DIR/locks.json" \
             --repo-root "$PWD" \
+            --mode auto \
             --preflight-only
 
       - name: Ensure GitHub Runner Disk Headroom, Bazel JVM Cap & Writable /opt/rattle
@@ -231,12 +232,12 @@ jobs:
           python3 "$TRUSTED_DIR/verify_submission.py" \
             --locks-file "$TRUSTED_DIR/locks.json" \
             --repo-root "$PWD" \
-            --mode full \
+            --mode auto \
             --metric-backend cachegrind \
             --fuzz-count 10000 \
             --salt "$SALT"
 
-      - name: Run 87-Exploit Adversarial Red-Team Self-Test
+      - name: Run 94-Exploit Adversarial Red-Team Self-Test
         run: |
           python3 verifier/redteam/run_redteam.py
 

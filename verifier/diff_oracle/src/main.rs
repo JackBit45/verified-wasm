@@ -1241,7 +1241,7 @@ fn build_strict_core20_wasmtime_config() -> wasmtime::Config {
     cfg.wasm_simd(true);
     cfg.wasm_bulk_memory(true);
     cfg.wasm_multi_value(true);
-    // Disable ALL post-Core-2.0 proposals so Core-2.0 rejection is genuine:
+    // Disable ALL post-Core-2.0 proposals (including Wasmtime 29 defaults) so Core-2.0 rejection is genuine:
     cfg.wasm_tail_call(false);
     cfg.wasm_multi_memory(false);
     cfg.wasm_extended_const(false);
@@ -1291,9 +1291,10 @@ fn resolve_proposal_context(
     wast_path: &Path,
     cli_feature: Option<&str>,
     cli_require_proved: bool,
-) -> Result<(String, bool), String> {
+) -> Result<(String, bool, u64), String> {
     let mut feature: Option<String> = cli_feature.map(ToOwned::to_owned);
     let mut brick_id: Option<String> = None;
+    let mut stage: u64 = 2;
     if let Some(parent) = wast_path.parent() {
         let def_p = parent.join("def.json");
         if def_p.is_file() {
@@ -1314,6 +1315,9 @@ fn resolve_proposal_context(
             }
             if let Some(bid) = doc.get("brick_id").and_then(|v| v.as_str()) {
                 brick_id = Some(bid.to_string());
+            }
+            if let Some(st_num) = doc.get("stage").and_then(|v| v.as_u64()) {
+                stage = st_num;
             }
         }
     }
@@ -1347,7 +1351,7 @@ fn resolve_proposal_context(
         }
     }
 
-    Ok((resolved_feature, require_proved))
+    Ok((resolved_feature, require_proved, stage))
 }
 
 fn run_proposal_wast_oracle(
@@ -1358,8 +1362,13 @@ fn run_proposal_wast_oracle(
     strict_eng: &Engine,
     theseus_eng: &Engine,
 ) -> Result<ProposalWastReport, String> {
-    let (w3c_proposal, require_proved) =
+    let (w3c_proposal, require_proved, proposal_stage) =
         resolve_proposal_context(repo_root, path, cli_feature, cli_require_proved)?;
+    let strict_exec_mode = if proposal_stage >= 3 {
+        ExecMode::VerifiedJit
+    } else {
+        ExecMode::Interpreter
+    };
     let wt_core20_eng = wasmtime::Engine::new(&build_strict_core20_wasmtime_config())
         .map_err(|e| format!("failed to build Core-2.0 wasmtime engine: {e}"))?;
     let wt_eng = build_single_proposal_wasmtime_engine(&w3c_proposal)?;
@@ -1471,7 +1480,7 @@ fn run_proposal_wast_oracle(
                     let st_inst = cur_strict.as_mut().ok_or_else(|| {
                         format!("missing ProvedCore instance before invoke in {}", path.display())
                     })?;
-                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rs = st_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).map_err(|e| {
                         format!("ProvedCore invoke error in {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if !rs.executed_by_proved_core || rs.trap.is_some() {
@@ -1485,7 +1494,7 @@ fn run_proposal_wast_oracle(
                     let th_inst = cur_theseus.as_mut().ok_or_else(|| {
                         format!("missing ShipOfTheseus instance before invoke in {}", path.display())
                     })?;
-                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rt = th_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).or_else(|_| th_inst.call_metered(inv.name, &args, Some(5_000_000))).map_err(|e| {
                         format!("ShipOfTheseus invoke error in {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if rt.trap.is_some() {
@@ -1549,7 +1558,7 @@ fn run_proposal_wast_oracle(
                     let st_inst = cur_strict.as_mut().ok_or_else(|| {
                         format!("missing ProvedCore instance in {}", path.display())
                     })?;
-                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rs = st_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).map_err(|e| {
                         format!("ProvedCore failed in {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if !rs.executed_by_proved_core || rs.trap.is_some() || !exp0.matches(rs.value) {
@@ -1565,7 +1574,7 @@ fn run_proposal_wast_oracle(
                     let th_inst = cur_theseus.as_mut().ok_or_else(|| {
                         format!("missing ShipOfTheseus instance in {}", path.display())
                     })?;
-                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rt = th_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).or_else(|_| th_inst.call_metered(inv.name, &args, Some(5_000_000))).map_err(|e| {
                         format!("ShipOfTheseus failed in {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if rt.trap.is_some() || !exp0.matches(rt.value) {
@@ -1650,7 +1659,7 @@ fn run_proposal_wast_oracle(
                     let st_inst = cur_strict.as_mut().ok_or_else(|| {
                         format!("missing ProvedCore instance in {}", path.display())
                     })?;
-                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rs = st_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).map_err(|e| {
                         format!("ProvedCore failed in assert_trap {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if !rs.executed_by_proved_core || rs.trap.is_none() {
@@ -1666,7 +1675,7 @@ fn run_proposal_wast_oracle(
                     let th_inst = cur_theseus.as_mut().ok_or_else(|| {
                         format!("missing ShipOfTheseus instance in {}", path.display())
                     })?;
-                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rt = th_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).or_else(|_| th_inst.call_metered(inv.name, &args, Some(5_000_000))).map_err(|e| {
                         format!("ShipOfTheseus failed in assert_trap {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if rt.trap.is_none() {
@@ -1707,7 +1716,7 @@ fn run_proposal_wast_oracle(
                     let st_inst = cur_strict.as_mut().ok_or_else(|| {
                         format!("missing ProvedCore instance in {}", path.display())
                     })?;
-                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rs = st_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).map_err(|e| {
                         format!("ProvedCore failed in assert_exhaustion {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if !rs.executed_by_proved_core || rs.trap.is_none() {
@@ -1723,7 +1732,7 @@ fn run_proposal_wast_oracle(
                     let th_inst = cur_theseus.as_mut().ok_or_else(|| {
                         format!("missing ShipOfTheseus instance in {}", path.display())
                     })?;
-                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                    let rt = th_inst.call_metered_with_mode(inv.name, &args, 5_000_000, strict_exec_mode).or_else(|_| th_inst.call_metered(inv.name, &args, Some(5_000_000))).map_err(|e| {
                         format!("ShipOfTheseus failed in assert_exhaustion {} `{}`: {e}", path.display(), inv.name)
                     })?;
                     if rt.trap.is_none() {

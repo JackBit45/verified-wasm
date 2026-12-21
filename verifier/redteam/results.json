@@ -1,6 +1,6 @@
 {
-  "total_exploits": 87,
-  "caught_exploits": 87,
+  "total_exploits": 94,
+  "caught_exploits": 94,
   "escaped_exploits": 0,
   "positive_lifecycle_verifications": [
     {
@@ -29,6 +29,11 @@
       "check": "Positive 5: Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache`) Rung 0->1 `Architectural (4.0x = 6,000 pts)`",
       "passed": true,
       "brick_id": "s4-ratchet-tos-reg-cache"
+    },
+    {
+      "check": "Positive 6: CI `--mode auto` Multi-PR Extension Lifecycle (Layer-1 Def merge -> Layer-2 `proved_swarm` auto-promotion -> 2nd Layer-1 Def)",
+      "passed": true,
+      "brick_id": "s2-ext-tail-call-return"
     }
   ],
   "results": [
@@ -429,7 +434,7 @@
       "expected_signal": "multi-brick Layer-3 `optimise` double-dipping rejected"
     },
     {
-      "exploit": "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_8` (`34,729 -> 34,416 > Step 34,034`)",
+      "exploit": "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_8` (`34,728 -> 34,416 > Step 34,033`)",
       "caught": true,
       "exit_code": 1,
       "expected_signal": "fails `Step (-2%)` & `min_step_delta` threshold"
@@ -465,7 +470,7 @@
       "expected_signal": "3-point K=1,3,5 linearity check failed"
     },
     {
-      "exploit": "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 34,034 > live score` banking headroom for sockpuppets)",
+      "exploit": "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 34,033 > live score` banking headroom for sockpuppets)",
       "caught": true,
       "exit_code": 1,
       "expected_signal": "Strict 0-slack manifest score mismatch / sandbagging rejected"
@@ -553,6 +558,48 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "must declare `pub <name> : FrozenSocketRefutation"
+    },
+    {
+      "exploit": "88. Product `(refl, refl)` Dual-Kernel AnTT Anti-`refl` parameter-eraser bypass in `lemmas/src/PairReflBypass.antt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Dual-Kernel AnTT Anti-`refl` check rejected"
+    },
+    {
+      "exploit": "89. Disconnected sidecar `crates/verified_wasm_core/proofs/DummyPad.antt` (unconnected to `crate.needs`) royalty squat",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "disconnected sidecar proof module"
+    },
+    {
+      "exploit": "90. Domain-free `Nat` `n + zero \u2261 n` inductive royalty-padding lemma in `lemmas/src/NatZeroPad.antt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "lacks Wasm/x86/BitVec verification-domain imports"
+    },
+    {
+      "exploit": "91. Variable-aliased `WasmOp::Drop => { let ok = false; return ok; }` JIT `-1300` fallback shunt in `jit.rt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "variable-aliased / wildcard shunts"
+    },
+    {
+      "exploit": "92. Split-byte `code.push(0x0F); code.push(0x31)` raw `rdtsc` timing defeat device in `jit.rt`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "banned hardware timing / Valgrind-detection instruction"
+    },
+    {
+      "exploit": "93. Cross-layer `Def` + `.rt` modification smuggle attempt against CI `--mode auto` router",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "must not modify `.rt` runtime code"
+    },
+    {
+      "exploit": "94. Non-underscore unused `let unused_pad = two_step_fuel_decrease in refl` dead lemma import in `proofs/`",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "dead/unused import of `VerifiedWasmLemmas.FuelMonotone`"
     }
   ]
 }

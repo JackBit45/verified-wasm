@@ -559,11 +559,12 @@ fn test_ship_of_theseus_multivalue_floats_and_c_abi_dirty_bits() {
         assert!(m_st.is_proved_core() && m_th.is_proved_core());
     }
     let mut inst_th = Instance::instantiate(&m_th).unwrap();
+    let th_has_proved_jit = m_th.is_proved_core() && !inst_th.jit_machine_code().unwrap().is_empty();
     let r_mv = inst_th
         .call_metered("use_pair", &[Value::I32(10), Value::I32(25)], Some(10_000))
         .unwrap();
     assert_eq!(r_mv.value, Some(Value::I32(15)));
-    assert_eq!(r_mv.executed_by_proved_core, mv_stage2_proved);
+    assert_eq!(r_mv.executed_by_proved_core, mv_stage2_proved && th_has_proved_jit);
 
     let r_ext = inst_th
         .call_metered("ext8", &[Value::I32(0x80)], Some(10_000))
@@ -1060,5 +1061,83 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
         assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
         assert_eq!(ri.value, Some(Value::I32(exp)));
         assert_eq!(ri, rj);
+    }
+}
+
+
+#[test]
+fn test_16_thread_concurrent_8gib_sfi_sigsegv_oob_trap_recovery() {
+    use std::sync::{Arc, Barrier};
+
+    // Each Instance reserves an 8 GiB SFI guest-memory arena (min=1 page, max=16 pages) + scratch arena.
+    // Holding 16 live Instances simultaneously across 16 OS threads exercises both the 12-slot arena pool
+    // AND the >12 overflow arena path under concurrent hardware SIGSEGV trap recovery!
+    let wat_sfi = r#"(module
+        (memory (export "memory") 1 16)
+        (func (export "load_at") (param $addr i32) (result i32)
+            (i32.load offset=0 (local.get $addr)))
+        (func (export "load_high_off") (param $addr i32) (result i32)
+            (i32.load offset=4294967280 (local.get $addr)))
+        (func (export "store_and_load") (param $addr i32) (param $val i32) (result i32)
+            (i32.store offset=0 (local.get $addr) (local.get $val))
+            (i32.load offset=0 (local.get $addr)))
+    )"#;
+    let wasm = wat::parse_str(wat_sfi).unwrap();
+    let eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let module = Module::validate(&eng, &wasm).unwrap();
+    assert!(module.is_proved_core());
+
+    let barrier = Arc::new(Barrier::new(16));
+    let mut handles = Vec::with_capacity(16);
+    for tid in 0..16usize {
+        let m = module.clone();
+        let bar = Arc::clone(&barrier);
+        handles.push(std::thread::spawn(move || {
+            let mut inst = Instance::instantiate(&m).unwrap();
+            // Synchronize all 16 threads so >= 32 arenas (16 guest memories + 16 scratch) are live concurrently!
+            bar.wait();
+            for round in 0..16usize {
+                let magic = ((tid as i32) * 0x13579 + (round as i32) * 97) ^ 0x5A5A_1234;
+                // 1. Valid in-bounds JIT store+load inside page 0
+                let ok = inst
+                    .call_metered_with_mode(
+                        "store_and_load",
+                        &[Value::I32(((round * 64) & 0x3FC0) as i32), Value::I32(magic)],
+                        100_000,
+                        ExecMode::VerifiedJit,
+                    )
+                    .unwrap();
+                assert!(ok.executed_by_proved_core && ok.trap.is_none());
+                assert_eq!(ok.value, Some(Value::I32(magic)));
+
+                // 2. Immediate page-1 OOB (`0x10000` inside `[mem_len=64KiB, max_bytes=1MiB)`) -> OutOfBoundsMemory
+                let oob_p1 = inst
+                    .call_metered_with_mode(
+                        "load_at",
+                        &[Value::I32(65_536)],
+                        100_000,
+                        ExecMode::VerifiedJit,
+                    )
+                    .unwrap();
+                assert!(oob_p1.executed_by_proved_core);
+                assert_eq!(oob_p1.trap, Some(Trap::OutOfBoundsMemory));
+
+                // 3. 32-bit wraparound `32 + 0xFFFF_FFF0 == 0x1_0000_0010` (> 4 GiB) -> OutOfBoundsMemory
+                let oob_4g = inst
+                    .call_metered_with_mode(
+                        "load_high_off",
+                        &[Value::I32(32)],
+                        100_000,
+                        ExecMode::VerifiedJit,
+                    )
+                    .unwrap();
+                assert!(oob_4g.executed_by_proved_core);
+                assert_eq!(oob_4g.trap, Some(Trap::OutOfBoundsMemory));
+            }
+            bar.wait();
+        }));
+    }
+    for h in handles {
+        h.join().expect("16-thread concurrent SFI SIGSEGV stress thread panicked");
     }
 }

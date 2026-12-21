@@ -12,11 +12,11 @@
   "ratchetMinStepDeltaIr": 250,
   "maxWorkloadRegressionBps": 2000,
   "maxK135NonlinearityBps": 1500,
-  "day0UniversalScore": 34729,
-  "day0Mean8": 28909,
-  "day0Worst8": 40549,
+  "day0UniversalScore": 34728,
+  "day0Mean8": 28911,
+  "day0Worst8": 40546,
   "day0WorstWorkload": "simd_v128_kernel",
-  "day0CachegrindBaselineIr": 34729,
+  "day0CachegrindBaselineIr": 34728,
   "maxDirectDependencies": 8,
   "proposalsDir": "proposals/",
   "proposalsSchema": "proposals/schema.json",
@@ -39,7 +39,7 @@
         "slug": "int_alu_loops",
         "workUnits": 32,
         "provedDay0": true,
-        "day0Score": 29054
+        "day0Score": 29055
       },
       {
         "slug": "call_frames_recursion",
@@ -51,31 +51,31 @@
         "slug": "sfi_mem_streaming",
         "workUnits": 55,
         "provedDay0": true,
-        "day0Score": 33877
+        "day0Score": 33880
       },
       {
         "slug": "blake2s_rot_spill",
         "workUnits": 24,
         "provedDay0": true,
-        "day0Score": 35755
+        "day0Score": 35763
       },
       {
         "slug": "cfg_branch_sort",
         "workUnits": 44,
         "provedDay0": false,
-        "day0Score": 31145
+        "day0Score": 31150
       },
       {
         "slug": "ieee754_float_kernel",
         "workUnits": 26,
         "provedDay0": false,
-        "day0Score": 38733
+        "day0Score": 38735
       },
       {
         "slug": "simd_v128_kernel",
         "workUnits": 24,
         "provedDay0": false,
-        "day0Score": 40549
+        "day0Score": 40546
       },
       {
         "slug": "decode_validate_compile",
@@ -86,7 +86,7 @@
     ],
     "bossMarkers": {
       "verified_wasm_stage2_interp": 293621,
-      "verified_wasm_day0_starter": 34729,
+      "verified_wasm_day0_starter": 34728,
       "wasmtime_cranelift": 33667,
       "wasmi": 29530,
       "wasmtime_winch": 12369,
@@ -99,14 +99,14 @@
       "metric": "cg_universal_score",
       "formula": "(mean_8 + worst_8) // 2",
       "direction": "minimize",
-      "standingScore": 34729,
+      "standingScore": 34728,
       "minImprovementBps": 200,
       "minStepDelta": 250,
       "maxWorkloadRegressionBps": 2000,
       "stretchTargets": {
-        "step_2pct_1x": 34034,
-        "leap_6pct_2x": 32645,
-        "architectural_15pct_4x": 29519
+        "step_2pct_1x": 34033,
+        "leap_6pct_2x": 32644,
+        "architectural_15pct_4x": 29518
       },
       "multipliers": {
         "step": 1.0,
@@ -166,8 +166,8 @@
         "metric": "cg_universal_score",
         "formula": "(mean_8 + worst_8) // 2",
         "direction": "minimize",
-        "standingScore": 34729,
-        "standingBaselineIr": 34729,
+        "standingScore": 34728,
+        "standingBaselineIr": 34728,
         "minStepDelta": 250,
         "minStepDeltaIr": 250,
         "maxWorkloadRegressionBps": 2000,
@@ -177,8 +177,8 @@
             "label": "Step (-2%)",
             "minImprovementBps": 200,
             "formula": "new_score <= min(floor(0.98 * S), S - min_step_delta)",
-            "starterTargetScore": 34034,
-            "starterTargetIr": 34034,
+            "starterTargetScore": 34033,
+            "starterTargetIr": 34033,
             "pointMultiplier": 1.0
           },
           {
@@ -186,8 +186,8 @@
             "label": "Leap (-6%)",
             "minImprovementBps": 600,
             "formula": "new_score <= min(floor(0.94 * S), S - min_step_delta)",
-            "starterTargetScore": 32645,
-            "starterTargetIr": 32645,
+            "starterTargetScore": 32644,
+            "starterTargetIr": 32644,
             "pointMultiplier": 2.0
           },
           {
@@ -195,8 +195,8 @@
             "label": "Architectural (-15%)",
             "minImprovementBps": 1500,
             "formula": "new_score <= min(floor(0.85 * S), S - min_step_delta)",
-            "starterTargetScore": 29519,
-            "starterTargetIr": 29519,
+            "starterTargetScore": 29518,
+            "starterTargetIr": 29518,
             "pointMultiplier": 4.0
           }
         ],
