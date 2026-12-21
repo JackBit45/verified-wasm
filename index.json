@@ -15,17 +15,19 @@
       "verification": "verified",
       "title": "VerifiedWasm lemma ratchet submission for verified-wasm-lemmas (wasm-lemmas-leb128-wide)",
       "targets": "verified wasm artifact sha256 df669d2cc18113e2035b08b3dcbe2538f10da711a423c3206043b98bc161 proven equivalent the pinned reference c08e0d7723854115081fee1d118863cfb995bd41726f23dcf16dcd1f ratchet lemmas with verified_shared_lemmas maximize",
-      "status": "provisional",
+      "status": "rejected",
       "points": "0",
       "impact": null,
       "dependencies": [],
       "report": "reports/pr-2-3fe250f04c82-da6d5813700d.json",
       "run": "https://github.com/MuncleUscles/verified-wasm/actions/runs/50878924767",
-      "updatedAt": "2026-12-21T19:30:03.138Z",
+      "updatedAt": "2026-12-21T19:30:05.862Z",
       "commentId": 7921901802,
       "githubAuthorId": 354752665,
       "prCreatedAt": "2026-12-21T18:07:38Z",
-      "needsResume": true
+      "failureKind": "jury-rejection",
+      "needsResume": true,
+      "decidedAt": "2026-12-21T19:30:05.862Z"
     }
   ],
   "mode": "live-github-studio",
