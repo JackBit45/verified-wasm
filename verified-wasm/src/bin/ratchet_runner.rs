@@ -13,7 +13,7 @@
 //!      `simd_v128_kernel`, `decode_validate_compile`) verified on EVERY rep `0..K` against
 //!      independent pure-Rust reference implementations (never trusting Stage 2 as a self-oracle).
 //!   4. 32 runtime-salted withheld Wasm modules (`--workload withheld`) verified across both
-//!      Stage 2 Proved Interpreter and Stage 3 Proved `W^X` x86-64 JIT (value + fuel + memory parity).
+//!      Stage 2 Rattle Seed Interpreter and Stage 3 Rattle Seed `W^X` x86-64 JIT (value + fuel + memory parity).
 //!   5. Head-to-head Boss Line engine support (`--engine verified_jit|verified_interp|wasmi|wasmtime_winch|wasmtime_cranelift`)
 //!      inside the exact same binary & harness.
 
@@ -313,7 +313,7 @@ fn make_salted_f64s(salt: u64, count: usize) -> (Vec<f64>, Vec<u8>) {
 }
 
 fn verify_32_salted_withheld_modules(salt: u64) -> usize {
-    let eng = Engine::new(Config::strict_verified_only()).expect("strict VerifiedWasm engine");
+    let eng = Engine::new(Config::rattle_seed_core_no_wasmi()).expect("strict VerifiedWasm engine");
     let mut s = salt ^ 0x9E37_79B9_7F4A_7C15;
     for k in 0..32u64 {
         s = splitmix64(s.wrapping_add(k + 1));
@@ -392,7 +392,7 @@ impl PreparedVerifiedModule {
     fn prepare(wasm_bytes: &[u8], preferred_mode: ExecMode) -> Self {
         let strict_cfg = Config {
             exec_mode: preferred_mode,
-            ..Config::strict_verified_only()
+            ..Config::rattle_seed_core_no_wasmi()
         };
         let strict_eng = Engine::new(strict_cfg).expect("strict VerifiedWasm engine");
         match Module::validate(&strict_eng, wasm_bytes) {
@@ -1589,7 +1589,7 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                     };
                     let eng = Engine::new(Config {
                         exec_mode: mode,
-                        ..Config::strict_verified_only()
+                        ..Config::rattle_seed_core_no_wasmi()
                     })
                     .unwrap();
                     let expected_slot_fuels: Vec<u64> = slots

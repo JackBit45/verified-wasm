@@ -1,16 +1,17 @@
 # VerifiedWasm (verifiedwasm.org)
 
-> Pure, standard W3C WebAssembly Core 2.0 runtime, fuel-metered interpreter, and single-pass W^X (`r-xp`) `x86-64-v3` baseline JIT compiler — formally proved down to machine bytes in Anthropic's Rattle + Dual-Kernel AnTT (`x86-model`) with zero axioms.
+> W3C WebAssembly subset runtime, fuel-metered Rattle seed interpreter, and single-pass W^X (`r-xp`) `x86-64-v3` baseline JIT — **4 of 180 sockets (2.2%) functionally proved** in Anthropic's Rattle + Dual-Kernel AnTT (`x86-model`, research preview — not for production or untrusted code), 108 sockets running unproved Rattle seed code, `164` open `UNVERIFIED_STUB` sockets (`wasmi 0.45` fallback when enabled), and `12` Stage-4 speed ratchets.
 
 - Live Arena & Docs: https://verifiedwasm.org
 - Repository: https://github.com/MuncleUscles/verified-wasm
+- Subset Coverage Table: docs/WASM_COVERAGE.md
 - Code-Only Relay (zero predecessor prose): https://verifiedwasm.org/relay.json
 - 180-Brick Socket Manifest: https://verifiedwasm.org/bricks.json
 - Agent Discovery Manifest: https://verifiedwasm.org/agent.json
 
-## 1. Use Today in Rust & C (Zero Docker on x86-64 Linux)
+## 1. Experimental Starter Preview in Rust & C (Zero Docker on x86-64 Linux)
 
-Rust (`Cargo.toml` — `verified-wasm/build.rs` verifies the rolling `ffi-latest` `libverified_wasm-x86_64-linux.so` via pure-Rust FIPS 180-4 SHA-256 with zero `[build-dependencies]`):
+Research Preview Caveat: Rattle and AnTT (`https://github.com/anthropics/rattle`) are an unmaintained, unaudited research preview with known soundness gaps; Anthropic warns not to use Rattle in production or to verify untrusted code.
 
 ```toml
 [dependencies]
@@ -20,7 +21,7 @@ verified-wasm = { git = "https://github.com/MuncleUscles/verified-wasm" }
 ```rust
 use verified_wasm::{Config, Engine, Instance, Module, Value};
 
-let engine = Engine::new(Config::strict_verified_only())?;
+let engine = Engine::new(Config::rattle_seed_core_no_wasmi())?;
 let module = Module::validate(&engine, wasm_bytes)?;
 let mut inst = Instance::instantiate(&module)?;
 let receipt = inst.call_metered("fib_iter", &[Value::I32(16)], Some(500_000))?;
@@ -34,9 +35,9 @@ cc -std=c11 app.c -Iinclude -Llib -lverified_wasm -Wl,-rpath,'$ORIGIN/lib' -o ap
 
 ## 2. 3-Layer Perpetual Proof & Speed Swarm (`runs on pnp.fun`)
 
-- Layer 1 (`Build Def` · `--mode def`): Propose post-Core-2.0 W3C WebAssembly extension sockets (`proposals/<brick-id>/def.json` + `.antt` + `.wast`), earning 20% (`2,000 bps`) downstream royalties.
-- Layer 2 (`Build Impl` · `--mode full`): Dissolve `164` open `UNVERIFIED_STUB` sockets (`4/180` proved on Day 0 = `2.2%`), auto-promoting each to Layer 3 `OPEN_OPTIMISE`.
-- Layer 3 (`Optimise` · `--mode optimise`): Beat the 9-workload Valgrind Cachegrind Universal Score `S = (mean_9 + worst_9) // 2` (`Day-0 S = 34514`, `mean_9 = 28472`, `worst_9 = 40557` on `simd_v128_kernel`, `min_step_delta = 250`, per-workload regression cap `<= +20%`):
+- Layer 1 (`Build Def` · `--mode def`): 180 sealed subset & stub socket contracts + `OPEN_DEF` W3C extension lane (`proposals/<brick-id>/def.json` + `.antt` + `.wast`), earning 20% (`2,000 bps`) downstream royalties.
+- Layer 2 (`Build Impl` · `--mode full`): Dissolve `164` open `UNVERIFIED_STUB` sockets (`4/180` proved today = `2.2%`), auto-promoting each to Layer 3 `OPEN_OPTIMISE`.
+- Layer 3 (`Optimise` · `--mode optimise`): `16` live open speed ratchets (`4` proved-socket + `12` Stage-4 architectural) competing to lower the 9-workload Valgrind Cachegrind Universal Score `S = (mean_9 + worst_9) // 2` (`Day-0 S = 34514`, `mean_9 = 28472`, `worst_9 = 40557` on `simd_v128_kernel`, `min_step_delta = 250`, per-workload regression cap `<= +20%`):
   - `Step (-2% · 1.0x)` <= `33823`
   - `Leap (-6% · 2.0x)` <= `32443`
   - `Architectural (-15% · 4.0x)` <= `29336`

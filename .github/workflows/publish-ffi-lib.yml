@@ -153,7 +153,7 @@ jobs:
             sha256sum --check --strict libverified_wasm-x86_64-linux.so.sha256
           )
           SO_SHA="$(awk '{print $1}' "$STAGE_DIR/libverified_wasm-x86_64-linux.so.sha256")"
-          NOTES="Prebuilt Rattle + Dual-Kernel AnTT verified libverified_wasm.so (x86-64-v3) built from ${GITHUB_SHA} (SHA-256: ${SO_SHA})."
+          NOTES="Prebuilt Rattle seed core (4/180 sockets functionally proved in Rattle + Dual-Kernel AnTT) libverified_wasm.so (x86-64-v3) built from ${GITHUB_SHA} (SHA-256: ${SO_SHA})."
           if gh release view ffi-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload ffi-latest \
               "$STAGE_DIR/libverified_wasm-x86_64-linux.so" \

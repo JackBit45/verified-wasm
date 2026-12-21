@@ -10,7 +10,7 @@ fn hex_encode(bytes: &[u8]) -> String {
 #[test]
 fn test_fib_and_factorial_interp_and_jit_exact_parity() {
     let wasm = wat::parse_str(WAT_FIB_FACT).unwrap();
-    let engine = Engine::new(Config::strict_verified_only()).unwrap();
+    let engine = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
     let module = Module::validate(&engine, &wasm).unwrap();
     assert!(module.is_proved_core());
 
@@ -67,7 +67,7 @@ fn test_fib_and_factorial_interp_and_jit_exact_parity() {
 
 #[test]
 fn test_adler32_and_rfc7693_blake2s_256_in_guest_linear_memory() {
-    let engine = Engine::new(Config::strict_verified_only()).unwrap();
+    let engine = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
 
     // 1. Adler-32 ("Wikipedia" -> 0x11E60398)
     let adler_wasm = wat::parse_str(WAT_ADLER32).unwrap();
@@ -158,7 +158,7 @@ fn test_adler32_and_rfc7693_blake2s_256_in_guest_linear_memory() {
 
 #[test]
 fn test_adversarial_traps_fuel_cutoffs_and_malformed_rejections() {
-    let engine = Engine::new(Config::strict_verified_only()).unwrap();
+    let engine = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
     let traps_wasm = wat::parse_str(WAT_ADVERSARIAL_TRAPS).unwrap();
     let traps_mod = Module::validate(&engine, &traps_wasm).unwrap();
     let mut ti = Instance::instantiate(&traps_mod).unwrap();
@@ -310,7 +310,7 @@ fn test_adversarial_traps_fuel_cutoffs_and_malformed_rejections() {
     ));
 
     // `wasm_floats_enabled = false` strictly rejects float modules!
-    let mut no_float_cfg = Config::strict_verified_only();
+    let mut no_float_cfg = Config::rattle_seed_core_no_wasmi();
     no_float_cfg.wasm_floats_enabled = false;
     let no_float_eng = Engine::new(no_float_cfg).unwrap();
     let float_wasm = wat::parse_str("(module (func (result f32) f32.const 1.5))").unwrap();
@@ -322,7 +322,7 @@ fn test_adversarial_traps_fuel_cutoffs_and_malformed_rejections() {
 
 #[test]
 fn test_large_memory_above_512_pages_grow_and_access() {
-    let mut cfg = Config::strict_verified_only();
+    let mut cfg = Config::rattle_seed_core_no_wasmi();
     cfg.max_memory_pages = 700;
     let eng = Engine::new(cfg).expect("engine with 700 max pages");
 
@@ -371,7 +371,7 @@ fn test_large_memory_above_512_pages_grow_and_access() {
 
 #[test]
 fn test_large_locals_deep_recursion_and_64_nested_blocks() {
-    let eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let eng = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
 
     // 1. 512 `i64` locals recursively calling up to exact `call_depth = 64` boundary (and trapping at 65)
     let mut locals_decl = String::new();
@@ -445,7 +445,7 @@ fn test_multithreaded_cross_thread_move_and_parallel_jit_execution() {
     use std::sync::{Arc, mpsc};
     use std::thread;
 
-    let eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let eng = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
     let m_a = Module::validate(
         &eng,
         &wat::parse_str(r#"(module (func (export "f") (result i32) (i32.const 10)))"#).unwrap(),
@@ -540,7 +540,7 @@ fn test_ship_of_theseus_multivalue_floats_and_c_abi_dirty_bits() {
         (func (export "fadd") (param f32 f32) (result f32) (f32.add (local.get 0) (local.get 1)))
     )"#;
     let mv_float_bytes = wat::parse_str(wat_mv_float).unwrap();
-    let strict_mv_eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let strict_mv_eng = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
     let mv_stage1_proved = manifest_bricks_all_proved(&[
         "s1-typecheck-br-table-indirect",
         "s1-instr-float-decoder",
@@ -625,7 +625,7 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
 
     assert_eq!(WORKLOAD_SLUGS.len(), 9);
     let base_salt: u64 = 0x2026_1219_5741_534D;
-    let strict_eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let strict_eng = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
     let theseus_eng = Engine::new(Config::ship_of_theseus_full_w3c()).unwrap();
 
     let make_bytes = |salt: u64, len: usize| -> Vec<u8> {
@@ -1135,7 +1135,7 @@ fn test_16_thread_concurrent_8gib_sfi_sigsegv_oob_trap_recovery() {
             (i32.load offset=0 (local.get $addr)))
     )"#;
     let wasm = wat::parse_str(wat_sfi).unwrap();
-    let eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let eng = Engine::new(Config::rattle_seed_core_no_wasmi()).unwrap();
     let module = Module::validate(&eng, &wasm).unwrap();
     assert!(module.is_proved_core());
 

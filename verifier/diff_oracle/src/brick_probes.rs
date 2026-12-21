@@ -1,8 +1,9 @@
-//! Per-Brick Isolated Differential Witness Harness for all 56 `UNVERIFIED_STUB` Bricks.
+//! Per-Brick Isolated Differential Witness Harness for the 56 `wasmi`-Fallback Feature Probes.
 //!
 //! Eliminates monolithic `.wast` stub-shielding and `DecodeErr::UnsupportedOpcode`
-//! stub-deletion grinding across all 56 open `UNVERIFIED_STUB` sockets:
-//! - Maps every one of the 56 `UNVERIFIED_STUB` brick IDs to isolated, minimal W3C `.wasm`
+//! stub-deletion grinding across the 56 `wasmi`-routed feature probes (out of 164 total open
+//! `UNVERIFIED_STUB` sockets; the other 108 open stubs execute unproved Rattle seed code):
+//! - Maps every one of the 56 `wasmi`-fallback `UNVERIFIED_STUB` brick IDs to isolated, minimal W3C `.wasm`
 //!   probes using ONLY Day-0 proved instructions plus that brick's exact W3C section/opcode(s).
 //! - Single-stage PRs never deadlock against coupled stages:
 //!   * Stage 1 (`s1-*`, 9 bricks): `ClaimedTier::Stage1Validate` — verifies salted positive W3C
@@ -2258,7 +2259,7 @@ fn verify_stage1_brick(
     if must_prove && spec.require_floats_disabled_reject {
         let no_fp_eng = Engine::new(Config {
             wasm_floats_enabled: false,
-            ..Config::strict_verified_only()
+            ..Config::rattle_seed_core_no_wasmi()
         })
         .map_err(|e| e.to_string())?;
         match Module::validate(&no_fp_eng, &spec.positive_wasms[0]) {

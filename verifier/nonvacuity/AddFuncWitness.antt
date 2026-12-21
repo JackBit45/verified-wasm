@@ -1,0 +1,1384 @@
+-- Complete, Zero-Axiom, Dual-Kernel Whole-Function Satisfiability Witness (`Stage3CompiledFuncSocket`)
+-- for `(func (param i32 i32) (result i32) local.get 0; local.get 1; i32.add)`.
+--
+-- Proves both `Theorem1_SandboxContainment` and `Theorem2_SemanticEquivalence` universally over ALL
+-- `cpu : CpuModel`, `sb : SandboxRegions`, `fuel : Nat`, `args : List WasmVal`, `init_store : Store`,
+-- `ret_rip : U64`, and `entry : X86MachineState` satisfying `JitEntryState`, stepping concrete 56-byte
+-- x86-64 machine code directly through Anthropic `x86-model`'s `decode` + `dispatch` (`ExecutesOnModel` & `ModelWp`).
+from RattleX86Words.Proofs.Addresses use canonical_of_low, not-lassViolation_of_low
+from RattleX86Words.Proofs.Bits use bit-ofNat, bitwise_rules, msb-eq-bit, msb-eq-leb, same_bits, toNat-splice_low
+from RattleX86Words.Proofs.Words use slice_lowest, toNat-ofNat_of_lt, toNat-sub, zext_self
+from VerifiedWasmJitProofs.LoweringProofs use accesses_contained_append, prove_jit_theorems_1_and_2
+from VerifiedWasmJitProofs.X86EncoderProofs use as_bytes
+from VerifiedWasmSockets.Sockets use Stage3CompiledFuncSocket
+from VerifiedWasmSpec.Semantics use
+    Result, Store, Trap, WasmVal, apply_fuel, default_val, eval_i32_binop, exec_instr,
+    run_metered, run_steps, step
+from VerifiedWasmSpec.Syntax use
+    I32BinOp, Instr, InstrSeq, U32, U64, ValType, WasmModule
+from VerifiedWasmSpec.Validation use
+    check_instr, check_seq, finish_frame, pop_list, pop_one, push_list,
+    resolve_func_sigs, step_sig, validate_func, validate_module
+from VerifiedWasmSpec.X86JitSpec use
+    AllAccessesContained, DecodeJitExit, IsUserState64, JitEntryState, MemoryAccess, ModelWp,
+    ProgWp, SandboxRegions, SysVReturnPreserved, ValidSandbox, X86MachineState, bytes_to_accesses,
+    decode_trap_code, decode_wasm_val64, encode_wasm_val64, fetch_decode_at_rip, flat_translate,
+    func_result_types, loc_to_accesses, read_bytes_mem, read_globals_mem, read_u64_mem,
+    sandbox_allows_access, val_has_type, valid_jit_call_sig, vals_match_types, x86_64_user_dialect
+from X86.Arith.Scalar use AluOp-apply, Cond-holds, addFlags, compareFlags, resultFlags, subFlags
+from X86.Base.Address use
+    Bytes-loc, Contents, Contents-read, Contents-write, Loc-place, Size32Up-wrap
+use X86.Base.Bits
+from X86.Base.Bits use Byte
+from X86.Base.Prelude use compareNat, ◌<ᵇ◌, ◌≤ᵇ◌
+from X86.Base.Size use Size, Size16Up, Size32Up, bytes as Size-bytes
+use X86.Base.Table
+from X86.Base.Table use get, set
+from X86.Config.Config use CpuModel, Vendor
+from X86.Decode.Decoder use decode
+from X86.Init use
+    Bool, List, Nat, Option, [], addBits, addNat, eqBits, eqNat, false, inl, inr, min,
+    modNat, mulNat, none, refl, some, subBits, subNat, suc, true, zero,
+    ~~~◌, ◌#◌, ◌%◌, ◌&&&◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<<<◌, ◌<◌, ◌==◌, ◌>>>◌, ◌^◌, ◌|||◌,
+    ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+use X86.Insn.ExecUnit
+use X86.Insn.General.Arithmetic as ArithSem
+use X86.Insn.General.Branch as BranchSem
+use X86.Insn.General.FlagChange
+use X86.Insn.General.Move as MoveSem
+from X86.Insn.Instr use dispatch, exec
+use X86.Insn.ReadWrite
+use X86.Machine.Prog
+from X86.Proofs.Basics use and_left, and_right, get_set_same, or_true
+from X86.Proofs.Bytes use Contents-get_write, Contents-read_write_place, nodup, written_outside
+use X86.Proofs.Unfold
+from X86.Proofs.Encode.Feed use Parser-feed
+use X86.Sem.Access
+use X86.Sem.Physical
+use X86.Sem.Registers
+use X86.Sem.Segmentation
+use X86.Sem.Sem
+use X86.Sem.Stack
+from X86.State.Control use Flags
+from X86.State.Mode use
+    Regs-addressWidth, Regs-cetControl, Regs-ignoresTags, Regs-in64BitMode, Regs-in8086Mode,
+    Regs-inRealMode, Regs-inUserMode, Regs-inV86Mode, Regs-mode, Regs-shadowActive,
+    Regs-shadowEnabled, Regs-tracking, Regs-trapPending, is64Bit
+from X86.State.Regs use Gpr, Regs, Seg, eqGpr
+from X86.State.Translation use
+    Access-isFetch, Access-isShadow, Access-isUser, AccessKind, Privilege, Translation
+use X86.Std.BitVec
+use X86.Std.List
+from X86.Syntax.General use AluOp, Arithmetic, Branch, FlagEffect, Move
+from X86.Syntax.Instr use Instr as X86Instr
+from X86.Syntax.Operand use
+    AddrOrigin, Address, Cond, Ndd, Reg, RegImm, RegMemImm, RmwOperands, TwoOperands
+from native.Bits use test_bit
+from native.Bool use leb
+from std.Bool use and-false, false≢true
+from std.List use append-nil
+from std.Path use ap, sym, ◌∙◌
+
+-- ============================================================================
+-- 1. Concrete Wasm Module `(func (param i32 i32) (result i32) local.get 0; local.get 1; i32.add)`
+-- ============================================================================
+abbrev pub add_i32_module : WasmModule
+add_i32_module = record {
+  types = [ record { params = [ ValType.i32, ValType.i32 ]; results = [ ValType.i32 ] } ];
+  funcs = [
+    record {
+      type_idx = 0;
+      locals = [];
+      body =
+        InstrSeq.scons (Instr.local_get 0)
+          (InstrSeq.scons (Instr.local_get 1)
+            (InstrSeq.scons (Instr.i32_binop I32BinOp.add) InstrSeq.snil));
+    }
+  ];
+  tables = [];
+  mems = [];
+  globals = [];
+  exports = [];
+  datas = [];
+}
+
+pub add_i32_module_valid : validate_module add_i32_module ≡ true
+unfolding validate_module resolve_func_sigs validate_func check_seq check_instr step_sig
+    pop_list pop_one push_list finish_frame
+add_i32_module_valid = refl
+
+extract_i32_val : (v : WasmVal) → val_has_type v ValType.i32 ≡ true → (x : U32) × (v ≡ WasmVal.v32 x)
+unfolding val_has_type
+extract_i32_val (WasmVal.v32 x) _ = (x, refl)
+extract_i32_val (WasmVal.v64 _) h = absurd (false≢true h)
+extract_i32_val (WasmVal.vf32 _) h = absurd (false≢true h)
+extract_i32_val (WasmVal.vf64 _) h = absurd (false≢true h)
+extract_i32_val (WasmVal.vv128 _) h = absurd (false≢true h)
+
+extract_two_i32_args :
+    (args : List WasmVal)
+    → valid_jit_call_sig add_i32_module 0 args ≡ true
+    → (a : U32) × (b : U32) × (args ≡ [ WasmVal.v32 a, WasmVal.v32 b ])
+unfolding valid_jit_call_sig vals_match_types val_has_type
+extract_two_i32_args [] h = absurd (false≢true h)
+extract_two_i32_args (v0 ∷ []) h =
+    let h_rest = and_right (val_has_type v0 ValType.i32) false (and_left _ true h) in
+    absurd (false≢true h_rest)
+extract_two_i32_args (v0 ∷ v1 ∷ []) h =
+    let m01 = and_left _ true h in
+    let (a, ha) = extract_i32_val v0 (and_left _ _ m01) in
+    let m1 = and_right (val_has_type v0 ValType.i32) _ m01 in
+    let (b, hb) = extract_i32_val v1 (and_left _ true m1) in
+    (a, b, ap (λ x. x ∷ [ v1 ]) ha ∙ ap (λ y. WasmVal.v32 a ∷ [ y ]) hb)
+extract_two_i32_args (v0 ∷ v1 ∷ _ ∷ _) h =
+    let m01 = and_left _ true h in
+    let m1 = and_right (val_has_type v0 ValType.i32) _ m01 in
+    let m2 = and_right (val_has_type v1 ValType.i32) false m1 in
+    absurd (false≢true m2)
+
+extract_empty_globals : (gs : List WasmVal) → vals_match_types gs [] ≡ true → gs ≡ []
+unfolding vals_match_types
+extract_empty_globals [] _ = refl
+extract_empty_globals (_ ∷ _) h = absurd (false≢true h)
+
+add_i32_run_metered_lt3 :
+    (fuel : Nat) (a b : U32) (st : Store)
+    → fuel < 3
+    → run_metered fuel add_i32_module 0 [ WasmVal.v32 a, WasmVal.v32 b ] st
+      ≡ record { result = Result.trap Trap.OutOfFuel; store = st; rem_fuel = 0 }
+unfolding run_metered run_steps step apply_fuel exec_instr eval_i32_binop default_val
+add_i32_run_metered_lt3 zero _ _ _ _ = refl
+add_i32_run_metered_lt3 (suc zero) _ _ _ _ = refl
+add_i32_run_metered_lt3 (suc (suc zero)) _ _ _ _ = refl
+add_i32_run_metered_lt3 (suc (suc (suc _))) _ _ _ h = absurd (omega only h)
+
+add_i32_run_metered_ge3 :
+    (rem : Nat) (a b : U32) (st : Store)
+    → run_metered (suc (suc (suc rem))) add_i32_module 0 [ WasmVal.v32 a, WasmVal.v32 b ] st
+      ≡ record { result = Result.ok [ WasmVal.v32 (a + b) ]; store = st; rem_fuel = rem }
+unfolding run_metered run_steps step apply_fuel exec_instr eval_i32_binop default_val
+add_i32_run_metered_ge3 rem _ _ _ =
+    let budget_eq : 2 * suc (suc (suc rem)) + 256 ≡ suc (suc (suc (suc (suc (2 * rem + 257))))) = omega in
+    rw budget_eq
+
+-- ============================================================================
+-- 2. 64-Bit Aligned Memory Read/Write & Scratch Containment Lemmas
+-- ============================================================================
+range_contained :
+    (sb : SandboxRegions) (addr k : Nat) (is_w : Bool)
+    → sb.scratch_base ≤ addr
+    → addr + k ≤ sb.scratch_base + sb.scratch_cap
+    → AllAccessesContained sb (loc_to_accesses is_w (List.range' addr k))
+unfolding loc_to_accesses
+range_contained _ _ zero _ _ _ = tt
+range_contained sb addr (suc n) is_w lo hi =
+    (inr (lo, omega only hi), range_contained sb (suc addr) n is_w (omega only lo) (omega only hi))
+
+place8_contained :
+    (sb : SandboxRegions) (addr : Nat) (v : U64)
+    → sb.scratch_base ≤ addr
+    → addr + 8 ≤ sb.scratch_base + sb.scratch_cap
+    → AllAccessesContained sb (bytes_to_accesses (Loc-place (List.range' addr 8) v))
+unfolding bytes_to_accesses Loc-place
+place8_contained _ _ _ lo hi =
+    (inr (lo, omega only hi),
+      (inr (omega only lo, omega only hi),
+        (inr (omega only lo, omega only hi),
+          (inr (omega only lo, omega only hi),
+            (inr (omega only lo, omega only hi),
+              (inr (omega only lo, omega only hi),
+                (inr (omega only lo, omega only hi),
+                  (inr (omega only lo, omega only hi), tt))))))))
+
+nodup_range8 : (addr : Nat) → nodup (List.range' addr 8) ≡ true
+nodup_range8 _ = grind_qf
+
+read_u64_write_same :
+    (mem : Contents) (addr : Nat) (v : U64)
+    → read_u64_mem (Contents-write mem (Loc-place (List.range' addr 8) v)) addr ≡ v
+unfolding read_u64_mem
+read_u64_write_same mem addr v =
+    Contents-read_write_place mem (List.range' addr 8) refl (nodup_range8 addr) v
+
+not_in_place8 :
+    (a1 x : Nat) (v : U64)
+    → (x < a1) ⊎ (a1 + 8 ≤ x)
+    → List.contains (Bytes-loc (Loc-place (List.range' a1 8) v)) x ≡ false
+unfolding Bytes-loc Loc-place
+not_in_place8 _ _ _ (inl h) = grind_qf only h
+not_in_place8 _ _ _ (inr h) = grind_qf only h
+
+get_write8_disjoint :
+    (mem : Contents) (a1 x : Nat) (v : U64)
+    → (x < a1) ⊎ (a1 + 8 ≤ x)
+    → Table.get (Contents-write mem (Loc-place (List.range' a1 8) v)) x ≡ Table.get mem x
+get_write8_disjoint mem a1 x v disj =
+    Contents-get_write mem (Loc-place (List.range' a1 8) v) x
+    ∙ written_outside (Loc-place (List.range' a1 8) v) x (Table.get mem x) (not_in_place8 a1 x v disj)
+
+read_bytes_write8_disjoint :
+    (mem : Contents) (a1 a2 len : Nat) (v : U64)
+    → (a2 + len ≤ a1) ⊎ (a1 + 8 ≤ a2)
+    → read_bytes_mem (Contents-write mem (Loc-place (List.range' a1 8) v)) a2 len
+      ≡ read_bytes_mem mem a2 len
+unfolding read_bytes_mem
+read_bytes_write8_disjoint _ _ _ zero _ _ = refl
+read_bytes_write8_disjoint mem a1 a2 (suc k) v disj =
+    let head_disj : (a2 < a1) ⊎ (a1 + 8 ≤ a2) = elim disj [ inl h ↦ inl (omega only h) | inr h ↦ inr h ] in
+    let tail_disj : (suc a2 + k ≤ a1) ⊎ (a1 + 8 ≤ suc a2) =
+      elim disj [ inl h ↦ inl (omega only h) | inr h ↦ inr (omega only h) ] in
+    let ih = read_bytes_write8_disjoint mem a1 (suc a2) k v tail_disj in
+    ap (λ b. b ∷ List.map (get (Contents-write mem (Loc-place (List.range' a1 8) v))) (List.range' (suc a2) k))
+      (get_write8_disjoint mem a1 a2 v head_disj)
+    ∙ ap (get mem a2 ∷◌) ih
+
+read_u64_write8_disjoint :
+    (mem : Contents) (a1 a2 : Nat) (v : U64)
+    → (a2 + 8 ≤ a1) ⊎ (a1 + 8 ≤ a2)
+    → read_u64_mem (Contents-write mem (Loc-place (List.range' a1 8) v)) a2 ≡ read_u64_mem mem a2
+unfolding read_u64_mem Contents-read read_bytes_mem
+read_u64_write8_disjoint mem a1 a2 v disj =
+    ap (Bits.ofBytes 64) (read_bytes_write8_disjoint mem a1 a2 8 v disj)
+
+-- ============================================================================
+-- 3. Concrete 56-Byte x86-64 Lowering & Symbolic `x86-model` Step Primitives
+-- ============================================================================
+abbrev pub add_func_x86_bytes : List Byte
+add_func_x86_bytes = as_bytes [
+  -- [0..4): mov rcx, qword ptr [rdi + 24]
+  0x48, 0x8B, 0x4F, 0x18,
+  -- [4..8): cmp rcx, 3
+  0x48, 0x83, 0xF9, 0x03,
+  -- [8..10): jb +31 (to offset 41)
+  0x72, 0x1F,
+  -- [10..14): sub rcx, 3
+  0x48, 0x83, 0xE9, 0x03,
+  -- [14..18): mov qword ptr [rdi + 24], rcx
+  0x48, 0x89, 0x4F, 0x18,
+  -- [18..22): mov rsi, qword ptr [rdi + 16]
+  0x48, 0x8B, 0x77, 0x10,
+  -- [22..25): mov rax, qword ptr [rsi]
+  0x48, 0x8B, 0x06,
+  -- [25..29): mov rdx, qword ptr [rsi + 8]
+  0x48, 0x8B, 0x56, 0x08,
+  -- [29..31): add eax, edx
+  0x01, 0xD0,
+  -- [31..35): mov qword ptr [rdi + 40], rax
+  0x48, 0x89, 0x47, 0x28,
+  -- [35..40): mov eax, 0
+  0xB8, 0x00, 0x00, 0x00, 0x00,
+  -- [40..41): ret
+  0xC3,
+  -- [41..46): mov eax, 0
+  0xB8, 0x00, 0x00, 0x00, 0x00,
+  -- [46..50): mov qword ptr [rdi + 24], rax
+  0x48, 0x89, 0x47, 0x18,
+  -- [50..55): mov eax, 2
+  0xB8, 0x02, 0x00, 0x00, 0x00,
+  -- [55..56): ret
+  0xC3
+]
+
+user64_preserve :
+    {r : Regs} (u : IsUserState64 r) (new_rip : U64) (new_gpr : Table.Table Gpr U64) (new_flags : Flags)
+    → new_flags.df ≡ false
+    → IsUserState64 (record r { rip = new_rip; gpr = new_gpr; flags = new_flags })
+unfolding Regs-mode Regs-inUserMode Regs-trapPending Regs-shadowActive Regs-shadowEnabled
+    Regs-in8086Mode Regs-cetControl Regs-inRealMode Regs-inV86Mode Regs-tracking Regs-ignoresTags
+user64_preserve u _ _ _ hdf = record {
+  long_mode = u.long_mode;
+  user_mode = u.user_mode;
+  df_clear = hdf;
+  no_tf = u.no_tf;
+  no_ac = u.no_ac;
+  no_breakpoints = u.no_breakpoints;
+  no_trap_pending = u.no_trap_pending;
+  no_shadow = u.no_shadow;
+  no_tracking = u.no_tracking;
+  no_uaie = u.no_uaie;
+  no_ignores_tags = u.no_ignores_tags;
+  no_pvi = u.no_pvi;
+  has_sse = u.has_sse;
+  no_em = u.no_em;
+  no_ts = u.no_ts;
+  default_mxcsr = u.default_mxcsr;
+}
+
+done_at_ret_wp :
+    {cpu : CpuModel} {sb : SandboxRegions} {ret_rip : U64}
+    (st : X86MachineState) (Post : X86MachineState → List MemoryAccess → Type 0)
+    → st.regs.rip ≡ ret_rip
+    → Post st []
+    → ModelWp 0 cpu sb add_func_x86_bytes ret_rip st Post
+unfolding ModelWp
+done_at_ret_wp _ _ h_rip h_post = (h_rip, h_post)
+
+step_at_off_wp :
+    {k : Nat} {sb : SandboxRegions} {ins : X86Instr}
+    (off step_len : Nat) (cpu : CpuModel) (ret_rip : U64) (st : X86MachineState)
+    (Post : X86MachineState → List MemoryAccess → Type 0)
+    → ValidSandbox sb
+    → 56 ≤ sb.code_len
+    → off < 56
+    → off + step_len ≤ 56
+    → List.length (List.drop off add_func_x86_bytes) - List.length (List.drop (off + step_len) add_func_x86_bytes) ≡ step_len
+    → (Bits.toNat ret_rip < sb.code_base) ⊎ (sb.code_base + sb.code_len ≤ Bits.toNat ret_rip)
+    → st.regs.rip ≡ Bits.ofNat 64 (sb.code_base + off)
+    → ((has_apx : Bool) →
+        Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop off add_func_x86_bytes)
+        ≡ some (ins, List.drop (off + step_len) add_func_x86_bytes))
+    → ProgWp sb add_func_x86_bytes
+        (dispatch ins (record { cpu = cpu; start = st.regs })
+          (record st.regs { rip = Bits.ofNat 64 (sb.code_base + (off + step_len)) }))
+        st.mem
+        (λ next_r next_m a1.
+          ModelWp k cpu sb add_func_x86_bytes ret_rip (record { regs = next_r; mem = next_m })
+            (λ final a2. Post final (a1 ++ a2)))
+    → ModelWp (suc k) cpu sb add_func_x86_bytes ret_rip st Post
+unfolding ModelWp fetch_decode_at_rip BitVec.add BitVec.ofNat BitVec.toNat
+step_at_off_wp {sb = sb} off step_len cpu ret_rip st _ vsb fits off_lt end_le sub_len ret_out h_rip h_dec h_prog =
+    let l56 : List.length add_func_x86_bytes ≡ 56 = refl in
+    let bound : sb.code_base + 56 < 2 ^ 64 = omega only (vsb.code_canonical, fits) in
+    let rip_nat : Bits.toNat st.regs.rip ≡ sb.code_base + off =
+      ap Bits.toNat h_rip ∙ omega only (bound, off_lt) in
+    let neq_ret : (st.regs.rip == ret_rip) ≡ false =
+      elim ret_out [
+        | inl h_lo ↦ grind_qf only (rip_nat, h_lo)
+        | inr h_hi ↦ grind_qf only (rip_nat, h_hi, fits, off_lt)
+      ] in
+    let in_code : ((sb.code_base ≤ᵇ Bits.toNat st.regs.rip) && (Bits.toNat st.regs.rip <ᵇ sb.code_base + List.length add_func_x86_bytes)) ≡ true =
+      rw (rip_nat, l56) (grind_qf only off_lt) in
+    let sub_off : Bits.toNat st.regs.rip - sb.code_base ≡ off = omega only rip_nat in
+    let next_rip_eq : st.regs.rip + Bits.ofNat 64 step_len ≡ Bits.ofNat 64 (sb.code_base + (off + step_len)) =
+      rw h_rip (BitVec.ext _ _ (omega only (bound, end_le))) in
+    rw (neq_ret, in_code, sub_off, h_dec (st.regs.cr4.osxsave && st.regs.xcr0.apx), sub_len, next_rip_eq)
+      h_prog
+
+-- Unfolding bundle for general integer / memory / branch instruction execution on `x86-model`.
+-- Keeps `Bits.zext`, `Bits.slice`, `Bits.splice`, and `Segmentation.canonical` folded so word lemmas rewrite cleanly!
+unfoldable x86_step_unfold : Unit {0}
+unfolding dispatch exec ExecUnit.Instr-unit ExecUnit.enter MoveSem.run ArithSem.run
+    ArithSem.comparePair ArithSem.AluOp-flags BranchSem.run BranchSem.taken BranchSem.jumpIf
+    BranchSem.jumpTo BranchSem.relativeTarget BranchSem.popReturn FlagChange.FlagEffect-write
+    FlagChange.write ReadWrite.TwoOperands-left ReadWrite.TwoOperands-readRight
+    ReadWrite.RegMem-read ReadWrite.RegMem-write ReadWrite.RegMemImm-read ReadWrite.RegImm-read
+    ReadWrite.Ndd-readSource
+    ReadWrite.Ndd-dest ReadWrite.Ndd-flagsFirst ReadWrite.RmwDest-flagsFirst ReadWrite.Ndd-modify
+    ReadWrite.RmwDest-modify ReadWrite.readReg ReadWrite.writeReg ReadWrite.readGpr
+    ReadWrite.writeGpr ReadWrite.writeGprZx ReadWrite.readMem ReadWrite.locateMem
+    ReadWrite.effectiveAddress ReadWrite.AddrOrigin-value
+    Access.locate Access.linearAligned Access.linearAddress Access.checkLass
+    Access.checkAlignment Access.programAccess Access.load Access.loadAs
+    Access.store Access.storeAs Access.fence Access.baseCheck
+    Segmentation.linear Segmentation.flat Segmentation.checked Segmentation.canonicalRange
+    Segmentation.start Segmentation.longModeBase Segmentation.fault Segmentation.canonicalBase
+    Segmentation.wrapsUp
+    Physical.locate Physical.locateLines Physical.locateInPage Physical.translate Physical.load
+    Physical.loadPieces Physical.loadPiece Physical.store Physical.storePieces Physical.storePiece
+    Physical.mayRepeat Physical.split Physical.tears Physical.tearing Physical.within
+    Physical.Atomicity-isMove
+    Stack.popValue Stack.stackOffset Stack.stackBits Stack.moveStack Stack.setStack Stack.jump
+    Stack.checkTarget
+    Registers.gpr Registers.setGpr Registers.setFlags
+    Sem.pure Sem.◌>>=◌ Sem.regs Sem.cpu Sem.modifyRegs Sem.lift Sem.detach Sem.when Sem.void
+    Sem.attempt Sem.raiseIf Sem.raise Sem.ask Sem.usuallyIf Sem.whenShown
+    Prog.bind Prog.request Prog.attempt Prog.mapM Prog.forM Prog.shows
+    Regs-in64BitMode is64Bit Regs-addressWidth Size32Up-wrap
+    Size-bytes Access-isUser Access-isShadow Access-isFetch
+    AluOp-apply Cond-holds addFlags subFlags resultFlags
+x86_step_unfold = tt
+
+wrap64_id : (x : U64) → Size32Up-wrap Size32Up.b64 x ≡ x
+unfolding Size32Up-wrap
+wrap64_id x = ap (Bits.zext 64) (zext_self x) ∙ zext_self x
+
+zero_add64 : (x : U64) → (0 # 64) + x ≡ x
+unfolding BitVec.add BitVec.ofNat BitVec.toNat
+zero_add64 x = BitVec.ext _ _ (omega (BitVec.toNat_lt x))
+
+add_zero64 : (x : U64) → x + (0 # 64) ≡ x
+unfolding BitVec.add BitVec.ofNat BitVec.toNat
+add_zero64 x = BitVec.ext _ _ (omega (BitVec.toNat_lt x))
+
+shift_left_zero64 : (x : U64) → (x <<< 0) ≡ x
+unfolding BitVec.◌<<<◌ BitVec.ofNat BitVec.toNat
+shift_left_zero64 x = BitVec.ext _ _ (omega (BitVec.toNat_lt x))
+
+shift_right_zero64 : (x : U64) → (x >>> 0) ≡ x
+unfolding BitVec.◌>>>◌ BitVec.ofNat BitVec.toNat
+shift_right_zero64 x = BitVec.ext _ _ (omega (BitVec.toNat_lt x))
+
+or_zero_left64 : (x : U64) → ((0 # 64) ||| x) ≡ x
+or_zero_left64 _ = same_bits _ _ λ _ _. simp bitwise_rules
+
+splice_all64 : (old new : U64) → Bits.splice old 0 (Bits.slice new 0 64) ≡ new
+unfolding BitVec.ofNat BitVec.toNat
+splice_all64 old new =
+    let sl_eq : Bits.slice new 0 64 ≡ new = slice_lowest new 64 ∙ zext_self new in
+    rw sl_eq (BitVec.ext _ _ (omega (toNat-splice_low old new omega, BitVec.toNat_lt old)))
+
+flat_translate_scratch_read :
+    (sb : SandboxRegions) (la : U64) (addr : Nat)
+    → Bits.toNat la ≡ addr
+    → sb.scratch_base ≤ addr
+    → addr + 8 ≤ sb.scratch_base + sb.scratch_cap
+    → flat_translate sb 56 la (record { kind = AccessKind.read; privilege = Privilege.user; width = Size32Up.b64 })
+      ≡ Translation.ok addr
+unfolding flat_translate sandbox_allows_access Access-isUser Access-isShadow
+flat_translate_scratch_read sb la addr h_la lo hi =
+    let in_sc : ((sb.scratch_base ≤ᵇ addr) && (addr <ᵇ sb.scratch_base + sb.scratch_cap)) ≡ true =
+      grind_qf only (lo, hi) in
+    rw (h_la, in_sc, or_true ((sb.mem_base ≤ᵇ addr) && (addr <ᵇ sb.mem_base + sb.mem_cap)))
+
+flat_translate_scratch_write :
+    (sb : SandboxRegions) (la : U64) (addr : Nat)
+    → Bits.toNat la ≡ addr
+    → sb.scratch_base ≤ addr
+    → addr + 8 ≤ sb.scratch_base + sb.scratch_cap
+    → flat_translate sb 56 la (record { kind = AccessKind.write; privilege = Privilege.user; width = Size32Up.b64 })
+      ≡ Translation.ok addr
+unfolding flat_translate sandbox_allows_access Access-isUser Access-isShadow
+flat_translate_scratch_write sb la addr h_la lo hi =
+    let in_sc : ((sb.scratch_base ≤ᵇ addr) && (addr <ᵇ sb.scratch_base + sb.scratch_cap)) ≡ true =
+      grind_qf only (lo, hi) in
+    rw (h_la, in_sc, or_true ((sb.mem_base ≤ᵇ addr) && (addr <ᵇ sb.mem_base + sb.mem_cap)))
+
+abbrev x86_addr_disp : Gpr → U64 → Address
+x86_addr_disp base disp = record {
+  seg = Seg.ds;
+  origin = AddrOrigin.regs (some base) none;
+  disp = disp;
+  addressSize = Size16Up.b64;
+}
+
+abbrev x86_load64_disp : Gpr → Gpr → U64 → X86Instr
+x86_load64_disp dst base disp =
+    X86Instr.move (Move.mov Size.b64 (TwoOperands.reg (Reg.low dst) (RegMemImm.mem (x86_addr_disp base disp))))
+
+abbrev x86_store64_disp : Gpr → U64 → Gpr → X86Instr
+x86_store64_disp base disp src =
+    X86Instr.move (Move.mov Size.b64 (TwoOperands.mem (x86_addr_disp base disp) (RegImm.reg (Reg.low src))))
+
+abbrev x86_cmp64_imm : Gpr → U64 → X86Instr
+x86_cmp64_imm reg imm =
+    X86Instr.arithmetic (Arithmetic.cmp Size.b64 (TwoOperands.reg (Reg.low reg) (RegMemImm.imm imm)))
+
+abbrev x86_sub64_imm : Gpr → U64 → X86Instr
+x86_sub64_imm reg imm =
+    X86Instr.arithmetic (Arithmetic.alu AluOp.sub Size.b64 (Ndd.inPlace (RmwOperands.reg (Reg.low reg) (RegMemImm.imm imm))) FlagEffect.set)
+
+abbrev x86_jb_rel : U64 → X86Instr
+x86_jb_rel off = X86Instr.branch (Branch.jcc Cond.below Size16Up.b64 off)
+
+abbrev x86_add32_rr : Gpr → Gpr → X86Instr
+x86_add32_rr dst src =
+    X86Instr.arithmetic (Arithmetic.alu AluOp.add Size.b32 (Ndd.inPlace (RmwOperands.reg (Reg.low dst) (RegMemImm.reg (Reg.low src)))) FlagEffect.set)
+
+abbrev x86_mov32_imm : Gpr → U32 → X86Instr
+x86_mov32_imm dst imm =
+    X86Instr.move (Move.mov Size.b32 (TwoOperands.reg (Reg.low dst) (RegMemImm.imm imm)))
+
+abbrev x86_ret64 : X86Instr
+x86_ret64 = X86Instr.branch (Branch.ret Size16Up.b64 (0 # 16))
+
+-- Aligned 8-byte scratch load `ProgWp` reduction
+prog_wp_load64_disp :
+    {st_r : Regs} (sb : SandboxRegions) (cpu : CpuModel) (r : Regs) (mem : Contents)
+    (dst base : Gpr) (disp : U64) (addr : Nat)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → ValidSandbox sb
+    → IsUserState64 r
+    → Bits.toNat ((get r.gpr base + (0 # 64)) + disp) ≡ addr
+    → addr % 8 ≡ 0
+    → sb.scratch_base ≤ addr
+    → addr + 8 ≤ sb.scratch_base + sb.scratch_cap
+    → Post (record r { gpr = set r.gpr dst (read_u64_mem mem addr) }) mem
+        (loc_to_accesses false (List.range' addr 8))
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_load64_disp dst base disp) (record { cpu = cpu; start = st_r }) r)
+        mem Post
+unfolding ProgWp x86_step_unfold read_u64_mem
+prog_wp_load64_disp sb cpu r mem dst base disp addr _ vsb u h_addr h_align lo hi h_post =
+    let la = (get r.gpr base + (0 # 64)) + disp in
+    let low_end : Bits.toNat la + (8 - 1) < 2 ^ 47 = omega only (h_addr, hi, vsb.scratch_canonical) in
+    let low_start : Bits.toNat la < 2 ^ 47 = omega only low_end in
+    let low_last : Bits.toNat (Segmentation.lastByte la 8) < 2 ^ 47 =
+      unfold BitVec.add BitVec.ofNat BitVec.toNat in omega only low_end in
+    let z_la : Bits.zext 64 (Bits.zext 64 la) ≡ la = wrap64_id la in
+    let can0 = canonical_of_low la low_start r in
+    let can1 = canonical_of_low (Segmentation.lastByte la 8) low_last r in
+    let no_lass =
+      not-lassViolation_of_low r la 8 low_end
+        (record { kind = AccessKind.read; privilege = Privilege.user; width = Size32Up.b64 }) refl in
+    let align_off : Access.checksAlignment r ≡ false =
+      unfold Access.checksAlignment in rw (u.no_ac, and-false r.cr0.am) in
+    let page_ok : (min 8 (4096 - Bits.toNat la % 4096) == 8) ≡ true = grind_qf only (h_addr, h_align) in
+    let line_ok : (8 ≤ᵇ 64 - Bits.toNat la % 64) ≡ true = grind_qf only (h_addr, h_align) in
+    let align_ok : (addr % 8 + 8 ≤ᵇ 8) ≡ true = grind_qf only h_align in
+    let tr_ok = flat_translate_scratch_read sb la addr h_addr lo hi in
+    let l56 : List.length add_func_x86_bytes ≡ 56 = refl in
+    let raw = Contents-read mem 64 (List.range' addr 8) in
+    let val_simp : ((0 # 64) ||| (Bits.zext 64 raw <<< 0)) ≡ raw =
+      ap (λ x. (0 # 64) ||| (x <<< 0)) (zext_self raw)
+      ∙ ap (λ x. (0 # 64) ||| x) (shift_left_zero64 raw)
+      ∙ or_zero_left64 raw in
+    let z_raw : Bits.zext 64 raw ≡ raw = zext_self raw in
+    rw (u.long_mode, u.no_ignores_tags, z_la, zero_add64 la, z_la,
+        can0, can1, u.user_mode, u.long_mode, no_lass, align_off,
+        page_ok, line_ok, u.user_mode, u.long_mode, z_la, l56, tr_ok, align_ok,
+        val_simp, z_raw, append-nil (loc_to_accesses false (List.range' addr 8)))
+      h_post
+
+-- Aligned 8-byte scratch store `ProgWp` reduction
+prog_wp_store64_disp :
+    {st_r : Regs} (sb : SandboxRegions) (cpu : CpuModel) (r : Regs) (mem : Contents)
+    (base : Gpr) (disp : U64) (src : Gpr) (addr : Nat)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → ValidSandbox sb
+    → IsUserState64 r
+    → Bits.toNat ((get r.gpr base + (0 # 64)) + disp) ≡ addr
+    → addr % 8 ≡ 0
+    → sb.scratch_base ≤ addr
+    → addr + 8 ≤ sb.scratch_base + sb.scratch_cap
+    → Post r (Contents-write mem (Loc-place (List.range' addr 8) (get r.gpr src)))
+        (bytes_to_accesses (Loc-place (List.range' addr 8) (get r.gpr src)))
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_store64_disp base disp src) (record { cpu = cpu; start = st_r }) r)
+        mem Post
+unfolding ProgWp x86_step_unfold
+prog_wp_store64_disp sb cpu r mem base disp src addr _ vsb u h_addr h_align lo hi h_post =
+    let la = (get r.gpr base + (0 # 64)) + disp in
+    let val = get r.gpr src in
+    let low_end : Bits.toNat la + (8 - 1) < 2 ^ 47 = omega only (h_addr, hi, vsb.scratch_canonical) in
+    let low_start : Bits.toNat la < 2 ^ 47 = omega only low_end in
+    let low_last : Bits.toNat (Segmentation.lastByte la 8) < 2 ^ 47 =
+      unfold BitVec.add BitVec.ofNat BitVec.toNat in omega only low_end in
+    let z_la : Bits.zext 64 (Bits.zext 64 la) ≡ la = wrap64_id la in
+    let can0 = canonical_of_low la low_start r in
+    let can1 = canonical_of_low (Segmentation.lastByte la 8) low_last r in
+    let no_lass =
+      not-lassViolation_of_low r la 8 low_end
+        (record { kind = AccessKind.write; privilege = Privilege.user; width = Size32Up.b64 }) refl in
+    let align_off : Access.checksAlignment r ≡ false =
+      unfold Access.checksAlignment in rw (u.no_ac, and-false r.cr0.am) in
+    let page_ok : (min 8 (4096 - Bits.toNat la % 4096) == 8) ≡ true = grind_qf only (h_addr, h_align) in
+    let line_ok : (8 ≤ᵇ 64 - Bits.toNat la % 64) ≡ true = grind_qf only (h_addr, h_align) in
+    let align_ok : (addr % 8 + 8 ≤ᵇ 8) ≡ true = grind_qf only h_align in
+    let tr_ok = flat_translate_scratch_write sb la addr h_addr lo hi in
+    let l56 : List.length add_func_x86_bytes ≡ 56 = refl in
+    let z_val : Bits.zext 64 val ≡ val = zext_self val in
+    let sr_val : (val >>> 0) ≡ val = shift_right_zero64 val in
+    rw (u.long_mode, u.no_ignores_tags, z_la, zero_add64 la, z_la,
+        can0, can1, u.user_mode, u.long_mode, no_lass, align_off,
+        page_ok, line_ok, u.user_mode, u.long_mode, z_la, l56, tr_ok, align_ok,
+        z_val, sr_val, append-nil (bytes_to_accesses (Loc-place (List.range' addr 8) val)))
+      (tt, h_post)
+
+-- Aligned 8-byte `ret` `ProgWp` reduction
+prog_wp_ret64 :
+    {st_r : Regs} (sb : SandboxRegions) (cpu : CpuModel) (r : Regs) (mem : Contents)
+    (rsp0_nat : Nat) (ret_rip : U64)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → ValidSandbox sb
+    → IsUserState64 r
+    → get r.gpr Gpr.rsp ≡ Bits.ofNat 64 rsp0_nat
+    → rsp0_nat % 8 ≡ 0
+    → sb.scratch_base ≤ rsp0_nat
+    → rsp0_nat + 8 ≤ sb.scratch_base + sb.scratch_cap
+    → read_u64_mem mem rsp0_nat ≡ ret_rip
+    → Bits.toNat ret_rip < 2 ^ 47
+    → Post (record r { rip = ret_rip; gpr = set r.gpr Gpr.rsp (Bits.ofNat 64 rsp0_nat + 8 # 64) })
+        mem (loc_to_accesses false (List.range' rsp0_nat 8))
+    → ProgWp sb add_func_x86_bytes
+        (dispatch x86_ret64 (record { cpu = cpu; start = st_r }) r)
+        mem Post
+unfolding ProgWp x86_step_unfold read_u64_mem
+prog_wp_ret64 sb cpu r mem rsp0_nat ret_rip _ vsb u h_rsp h_align lo hi h_slot h_ret_can h_post =
+    let rsp0 = Bits.ofNat 64 rsp0_nat in
+    let h_rsp_nat : Bits.toNat rsp0 ≡ rsp0_nat =
+      unfold BitVec.ofNat BitVec.toNat in omega only (hi, vsb.scratch_canonical) in
+    let low_end : Bits.toNat rsp0 + (8 - 1) < 2 ^ 47 = omega only (h_rsp_nat, hi, vsb.scratch_canonical) in
+    let low_start : Bits.toNat rsp0 < 2 ^ 47 = omega only low_end in
+    let low_last : Bits.toNat (Segmentation.lastByte rsp0 8) < 2 ^ 47 =
+      unfold BitVec.add BitVec.ofNat BitVec.toNat in omega only low_end in
+    let sp0_slice : Bits.zext 64 (Bits.slice (rsp0 + (0 # 64)) 0 64) ≡ rsp0 =
+      ap (λ x. Bits.zext 64 (Bits.slice x 0 64)) (add_zero64 rsp0)
+      ∙ ap (Bits.zext 64) (slice_lowest rsp0 64)
+      ∙ wrap64_id rsp0 in
+    let z_rsp0 : Bits.zext 64 (Bits.zext 64 rsp0) ≡ rsp0 = wrap64_id rsp0 in
+    let can0 = canonical_of_low rsp0 low_start r in
+    let can1 = canonical_of_low (Segmentation.lastByte rsp0 8) low_last r in
+    let no_lass =
+      not-lassViolation_of_low r rsp0 8 low_end
+        (record { kind = AccessKind.read; privilege = Privilege.user; width = Size32Up.b64 }) refl in
+    let align_off : Access.checksAlignment r ≡ false =
+      unfold Access.checksAlignment in rw (u.no_ac, and-false r.cr0.am) in
+    let page_ok : (min 8 (4096 - Bits.toNat rsp0 % 4096) == 8) ≡ true = grind_qf only (h_rsp_nat, h_align) in
+    let line_ok : (8 ≤ᵇ 64 - Bits.toNat rsp0 % 64) ≡ true = grind_qf only (h_rsp_nat, h_align) in
+    let align_ok : (rsp0_nat % 8 + 8 ≤ᵇ 8) ≡ true = grind_qf only h_align in
+    let tr_ok = flat_translate_scratch_read sb rsp0 rsp0_nat h_rsp_nat lo hi in
+    let l56 : List.length add_func_x86_bytes ≡ 56 = refl in
+    let val_simp : ((0 # 64) ||| (Bits.zext 64 ret_rip <<< 0)) ≡ ret_rip =
+      ap (λ x. (0 # 64) ||| (x <<< 0)) (zext_self ret_rip)
+      ∙ ap (λ x. (0 # 64) ||| x) (shift_left_zero64 ret_rip)
+      ∙ or_zero_left64 ret_rip in
+    let z_ret : Bits.zext 64 ret_rip ≡ ret_rip = zext_self ret_rip in
+    let zz_ret : Bits.zext 64 (Bits.zext 64 ret_rip) ≡ ret_rip = wrap64_id ret_rip in
+    let last1 : Segmentation.lastByte ret_rip 1 ≡ ret_rip = add_zero64 ret_rip in
+    let r_sp1 = record r { gpr = set r.gpr Gpr.rsp (rsp0 + 8 # 64) } in
+    let can_ret = canonical_of_low ret_rip h_ret_can r_sp1 in
+    let u_sp1 : IsUserState64 r_sp1 = user64_preserve u r.rip (set r.gpr Gpr.rsp (rsp0 + 8 # 64)) r.flags u.df_clear in
+    let r_ret = record r_sp1 { rip = ret_rip } in
+    let u_ret : IsUserState64 r_ret = user64_preserve u ret_rip (set r.gpr Gpr.rsp (rsp0 + 8 # 64)) r.flags u.df_clear in
+    let z16_0 : Bits.zext 64 (0 # 16) ≡ 0 # 64 =
+      unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in refl in
+    let set_set_rsp :
+      set (set r.gpr Gpr.rsp (rsp0 + 8 # 64)) Gpr.rsp ((rsp0 + 8 # 64) + 0 # 64)
+      ≡ set r.gpr Gpr.rsp (rsp0 + 8 # 64) =
+      rw (add_zero64 (rsp0 + 8 # 64)) (Table.ext _ _ λ _. unfold get set in grind_qf) in
+    rw (u.no_shadow, u.long_mode, h_rsp, sp0_slice, u.no_ignores_tags, zero_add64 rsp0, z_rsp0,
+        can0, can1, u.user_mode, u.long_mode, no_lass, align_off,
+        page_ok, line_ok, u.user_mode, u.long_mode, z_rsp0, l56, tr_ok, align_ok, h_slot, val_simp,
+        u.long_mode, h_rsp, splice_all64 rsp0 (rsp0 + 8 # 64), z_ret,
+        u_sp1.long_mode, zero_add64 ret_rip, zz_ret, last1, can_ret,
+        u_ret.long_mode, get_set_same r.gpr Gpr.rsp (rsp0 + 8 # 64), z16_0,
+        splice_all64 (rsp0 + 8 # 64) ((rsp0 + 8 # 64) + 0 # 64),
+        set_set_rsp,
+        append-nil (loc_to_accesses false (List.range' rsp0_nat 8)))
+      h_post
+
+-- ============================================================================
+-- 4. Universal Decoding, Pure ALU/Branch Steps & End-to-End Function Witness
+-- ============================================================================
+
+unfoldable decode_pair_at :
+    Nat → CpuModel → Bool → Option (X86Instr × List Byte) × Option (X86Instr × List Byte)
+decode_pair_at off cpu has_apx =
+    let rem = List.drop off add_func_x86_bytes in
+    let run = λ (v : Vendor).
+      Parser-feed (decode (x86_64_user_dialect (record cpu { vendor = v }) has_apx)) rem in
+    (run Vendor.intel, run Vendor.amd)
+
+decode_at_universal :
+    (off next_off : Nat) {ins : X86Instr}
+    → (decode_pair_at off ≡ λ _ _.
+        (some (ins, List.drop next_off add_func_x86_bytes),
+         some (ins, List.drop next_off add_func_x86_bytes)))
+    → (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop off add_func_x86_bytes)
+      ≡ some (ins, List.drop next_off add_func_x86_bytes)
+unfolding decode_pair_at
+decode_at_universal off next_off {ins} both cpu =
+    elim cpu.vendor as (λ v. (has_apx : Bool) →
+      Parser-feed (decode (x86_64_user_dialect (record cpu { vendor = v }) has_apx)) (List.drop off add_func_x86_bytes)
+      ≡ some (ins, List.drop next_off add_func_x86_bytes)) [
+      | Vendor.intel ↦ λ has_apx. ap (λ it. (it cpu has_apx).0) both
+      | Vendor.amd ↦ λ has_apx. ap (λ it. (it cpu has_apx).1) both
+    ]
+
+dec_00 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 0 add_func_x86_bytes)
+      ≡ some (x86_load64_disp Gpr.rcx Gpr.rdi (24 # 64), List.drop 4 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_00 = decode_at_universal 0 4 refl
+
+dec_04 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 4 add_func_x86_bytes)
+      ≡ some (x86_cmp64_imm Gpr.rcx (3 # 64), List.drop 8 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_04 = decode_at_universal 4 8 refl
+
+dec_08 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 8 add_func_x86_bytes)
+      ≡ some (x86_jb_rel (31 # 64), List.drop 10 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_08 = decode_at_universal 8 10 refl
+
+dec_10 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 10 add_func_x86_bytes)
+      ≡ some (x86_sub64_imm Gpr.rcx (3 # 64), List.drop 14 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_10 = decode_at_universal 10 14 refl
+
+dec_14 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 14 add_func_x86_bytes)
+      ≡ some (x86_store64_disp Gpr.rdi (24 # 64) Gpr.rcx, List.drop 18 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_14 = decode_at_universal 14 18 refl
+
+dec_18 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 18 add_func_x86_bytes)
+      ≡ some (x86_load64_disp Gpr.rsi Gpr.rdi (16 # 64), List.drop 22 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_18 = decode_at_universal 18 22 refl
+
+dec_22 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 22 add_func_x86_bytes)
+      ≡ some (x86_load64_disp Gpr.rax Gpr.rsi (0 # 64), List.drop 25 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_22 = decode_at_universal 22 25 refl
+
+dec_25 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 25 add_func_x86_bytes)
+      ≡ some (x86_load64_disp Gpr.rdx Gpr.rsi (8 # 64), List.drop 29 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_25 = decode_at_universal 25 29 refl
+
+dec_29 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 29 add_func_x86_bytes)
+      ≡ some (x86_add32_rr Gpr.rax Gpr.rdx, List.drop 31 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_29 = decode_at_universal 29 31 refl
+
+dec_31 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 31 add_func_x86_bytes)
+      ≡ some (x86_store64_disp Gpr.rdi (40 # 64) Gpr.rax, List.drop 35 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_31 = decode_at_universal 31 35 refl
+
+dec_35 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 35 add_func_x86_bytes)
+      ≡ some (x86_mov32_imm Gpr.rax (0 # 32), List.drop 40 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_35 = decode_at_universal 35 40 refl
+
+dec_40 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 40 add_func_x86_bytes)
+      ≡ some (x86_ret64, List.drop 41 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_40 = decode_at_universal 40 41 refl
+
+dec_41 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 41 add_func_x86_bytes)
+      ≡ some (x86_mov32_imm Gpr.rax (0 # 32), List.drop 46 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_41 = decode_at_universal 41 46 refl
+
+dec_46 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 46 add_func_x86_bytes)
+      ≡ some (x86_store64_disp Gpr.rdi (24 # 64) Gpr.rax, List.drop 50 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_46 = decode_at_universal 46 50 refl
+
+dec_50 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 50 add_func_x86_bytes)
+      ≡ some (x86_mov32_imm Gpr.rax (2 # 32), List.drop 55 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_50 = decode_at_universal 50 55 refl
+
+dec_55 : (cpu : CpuModel) (has_apx : Bool)
+    → Parser-feed (decode (x86_64_user_dialect cpu has_apx)) (List.drop 55 add_func_x86_bytes)
+      ≡ some (x86_ret64, List.drop 56 add_func_x86_bytes)
+unfolding decode_pair_at Unfold.all Parser-feed
+dec_55 = decode_at_universal 55 56 refl
+
+-- Exact carry-flag characterization of `cmp rcx, 3` (`subFlags (Bits.ofNat 64 fuel) (3 # 64) ...`)
+cmp64_3_cf :
+    (fuel : Nat) (f : Flags)
+    → fuel < 2 ^ 64
+    → (compareFlags (Bits.ofNat 64 fuel) (3 # 64) f).cf ≡ (fuel <ᵇ 3)
+unfolding subFlags resultFlags BitVec.toNat BitVec.ofNat test_bit
+cmp64_3_cf fuel _ h_u64 =
+    let a = Bits.ofNat 64 fuel in
+    let ha : Bits.toNat a ≡ fuel = toNat-ofNat_of_lt 64 fuel h_u64 in
+    let h3 : Bits.toNat (3 # 64) ≡ 3 = refl in
+    let bit3_63 : Bits.bit (3 # 64) 63 ≡ false = bit-ofNat 64 3 63 in
+    let hsub : Bits.toNat (a - (3 # 64)) ≡ (fuel + 2 ^ 64 - 3) % 2 ^ 64 =
+      toNat-sub a (3 # 64) ∙ ap (λ x. (x + 2 ^ 64 - Bits.toNat (3 # 64)) % 2 ^ 64) ha
+      ∙ ap (λ y. (fuel + 2 ^ 64 - y) % 2 ^ 64) h3 in
+    let msb_a : Bits.bit a 63 ≡ leb (2 ^ 63) fuel =
+      sym (msb-eq-bit a) ∙ msb-eq-leb a ∙ ap (leb (2 ^ 63)) ha in
+    let msb_d : Bits.bit (a - (3 # 64)) 63 ≡ leb (2 ^ 63) ((fuel + 2 ^ 64 - 3) % 2 ^ 64) =
+      sym (msb-eq-bit (a - (3 # 64))) ∙ msb-eq-leb (a - (3 # 64)) ∙ ap (leb (2 ^ 63)) hsub in
+    rw (msb-eq-bit ((~~~ a &&& (3 # 64)) ||| ((~~~ a ||| (3 # 64)) &&& (a - (3 # 64)))))
+      (simp (bitwise_rules, bit3_63, msb_a, msb_d) (grind_qf only h_u64))
+
+prog_wp_cmp64_3 :
+    {st_r : Regs} (sb : SandboxRegions) (cpu : CpuModel) (r : Regs) (mem : Contents)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → Post (record r { flags = compareFlags (get r.gpr Gpr.rcx) (3 # 64) r.flags }) mem []
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_cmp64_imm Gpr.rcx (3 # 64)) (record { cpu = cpu; start = st_r }) r)
+        mem Post
+unfolding ProgWp x86_step_unfold
+prog_wp_cmp64_3 _ _ r _ _ h_post =
+    rw (zext_self (get r.gpr Gpr.rcx)) h_post
+
+prog_wp_jb_not_taken :
+    (sb : SandboxRegions) (cpu : CpuModel) (st_r next_r : Regs) (mem : Contents)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → next_r.flags.cf ≡ false
+    → Post next_r mem []
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_jb_rel (31 # 64)) (record { cpu = cpu; start = st_r }) next_r)
+        mem Post
+unfolding ProgWp x86_step_unfold
+prog_wp_jb_not_taken _ _ _ _ _ _ h_cf h_post =
+    simp h_cf h_post
+
+prog_wp_jb_taken :
+    (sb : SandboxRegions) (cpu : CpuModel) (st_r next_r : Regs) (mem : Contents)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → ValidSandbox sb
+    → 56 ≤ sb.code_len
+    → IsUserState64 next_r
+    → next_r.rip ≡ Bits.ofNat 64 (sb.code_base + 10)
+    → next_r.flags.cf ≡ true
+    → Post (record next_r { rip = Bits.ofNat 64 (sb.code_base + 41) }) mem []
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_jb_rel (31 # 64)) (record { cpu = cpu; start = st_r }) next_r)
+        mem Post
+unfolding ProgWp x86_step_unfold
+prog_wp_jb_taken sb _ _ next_r _ _ vsb fits u h_rip h_cf h_post =
+    let tgt = Bits.ofNat 64 (sb.code_base + 41) in
+    let bound41 : sb.code_base + 41 < 2 ^ 47 = omega only (vsb.code_canonical, fits) in
+    let add_tgt : next_r.rip + (31 # 64) ≡ tgt =
+      unfold BitVec.add BitVec.ofNat BitVec.toNat in
+      rw h_rip (BitVec.ext _ _ (omega only bound41)) in
+    let h_tgt_low : Bits.toNat tgt < 2 ^ 47 =
+      unfold BitVec.ofNat BitVec.toNat in omega only bound41 in
+    let z_tgt : Bits.zext 64 tgt ≡ tgt = zext_self tgt in
+    let zz_tgt : Bits.zext 64 (Bits.zext 64 tgt) ≡ tgt = wrap64_id tgt in
+    let last1 : Segmentation.lastByte tgt 1 ≡ tgt = add_zero64 tgt in
+    let can_tgt = canonical_of_low tgt h_tgt_low next_r in
+    simp h_cf
+      (rw (u.long_mode, add_tgt, z_tgt, z_tgt, u.long_mode, zero_add64 tgt, zz_tgt, last1, can_tgt)
+        h_post)
+
+prog_wp_sub64_3 :
+    {st_r : Regs} (sb : SandboxRegions) (cpu : CpuModel) (r : Regs) (mem : Contents) (rem : Nat)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → suc (suc (suc rem)) < 2 ^ 64
+    → get r.gpr Gpr.rcx ≡ Bits.ofNat 64 (suc (suc (suc rem)))
+    → Post
+        (record r {
+          gpr = set r.gpr Gpr.rcx (Bits.ofNat 64 rem);
+          flags = subFlags (Bits.ofNat 64 (suc (suc (suc rem)))) (3 # 64) (Bits.ofNat 64 rem) r.flags;
+        })
+        mem []
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_sub64_imm Gpr.rcx (3 # 64)) (record { cpu = cpu; start = st_r }) r)
+        mem Post
+unfolding ProgWp x86_step_unfold
+prog_wp_sub64_3 _ _ r _ rem _ h_lt h_rcx h_post =
+    let f3 = Bits.ofNat 64 (suc (suc (suc rem))) in
+    let sub_eq : f3 - (3 # 64) ≡ Bits.ofNat 64 rem =
+      unfold BitVec.sub BitVec.ofNat BitVec.toNat in
+      BitVec.ext _ _ (omega only h_lt) in
+    rw (zext_self (get r.gpr Gpr.rcx), h_rcx, zext_self (f3 - (3 # 64)), sub_eq)
+      h_post
+
+prog_wp_add32_rax_rdx :
+    {st_r : Regs} (sb : SandboxRegions) (cpu : CpuModel) (r : Regs) (mem : Contents) (a b : U32)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → get r.gpr Gpr.rax ≡ Bits.zext 64 a
+    → get r.gpr Gpr.rdx ≡ Bits.zext 64 b
+    → Post
+        (record r {
+          gpr = set r.gpr Gpr.rax (Bits.zext 64 (a + b));
+          flags = addFlags a b (a + b) r.flags;
+        })
+        mem []
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_add32_rr Gpr.rax Gpr.rdx) (record { cpu = cpu; start = st_r }) r)
+        mem Post
+unfolding ProgWp x86_step_unfold
+prog_wp_add32_rax_rdx _ _ r _ a b _ ha hd h_post =
+    let low_a : Bits.zext 32 (Bits.zext 64 a) ≡ a =
+      unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in
+      BitVec.ext _ _ (omega (BitVec.toNat_lt a)) in
+    let low_b : Bits.zext 32 (Bits.zext 64 b) ≡ b =
+      unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in
+      BitVec.ext _ _ (omega (BitVec.toNat_lt b)) in
+    rw (ha, hd, low_a, low_b) h_post
+
+prog_wp_mov32_imm_rax :
+    {st_r : Regs} (sb : SandboxRegions) (cpu : CpuModel) (r : Regs) (mem : Contents) (imm : U32)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → Post (record r { gpr = set r.gpr Gpr.rax (Bits.zext 64 imm) }) mem []
+    → ProgWp sb add_func_x86_bytes
+        (dispatch (x86_mov32_imm Gpr.rax imm) (record { cpu = cpu; start = st_r }) r)
+        mem Post
+unfolding ProgWp x86_step_unfold
+prog_wp_mov32_imm_rax _ _ _ _ _ _ h_post = h_post
+
+disp_addr_nat :
+    (base_val : U64) (base_nat off : Nat)
+    → base_val ≡ Bits.ofNat 64 base_nat
+    → base_nat + off < 2 ^ 47
+    → Bits.toNat ((base_val + (0 # 64)) + Bits.ofNat 64 off) ≡ base_nat + off
+unfolding BitVec.add BitVec.ofNat BitVec.toNat
+disp_addr_nat _ _ _ h_eq h_bound = rw h_eq (omega only h_bound)
+
+decode_exit_lt3 :
+    (sb : SandboxRegions) (ret_rip : U64) (fuel : Nat) (a b : U32)
+    (init_store : Store) (entry final : X86MachineState)
+    (jent : JitEntryState add_i32_module 0 sb add_func_x86_bytes ret_rip fuel [ WasmVal.v32 a, WasmVal.v32 b ] init_store entry)
+    → final.mem ≡ Contents-write entry.mem (Loc-place (List.range' (jent.ctx_addr + 24) 8) (0 # 64))
+    → get final.regs.gpr Gpr.rax ≡ 2 # 64
+    → DecodeJitExit add_i32_module 0 sb entry final
+      ≡ record { result = Result.trap Trap.OutOfFuel; store = init_store; rem_fuel = 0 }
+unfolding DecodeJitExit decode_trap_code func_result_types read_globals_mem BitVec.ofNat BitVec.toNat Bits.zext BitVec.setWidth
+decode_exit_lt3 sb _ _ _ _ init_store entry final jent h_mem h_rax =
+    let vsb = jent.valid_sandbox in
+    let ctx = jent.ctx_addr in
+    let ctx_lt : ctx + 80 < 2 ^ 47 =
+      omega only (jent.layout_ctx_before_globals, jent.layout_globals_before_frames,
+        jent.layout_frames_min, jent.layout_frames_before_stack, jent.layout_stack_reserve,
+        jent.layout_rsp_in_scratch, vsb.scratch_canonical) in
+    let h_ctx_nat : Bits.toNat (get entry.regs.gpr Gpr.rdi) ≡ ctx =
+      rw jent.rdi_is_ctx (omega only ctx_lt) in
+    let m1 = Contents-write entry.mem (Loc-place (List.range' (ctx + 24) 8) (0 # 64)) in
+    let r_len : read_u64_mem m1 (ctx + 8) ≡ Bits.ofNat 64 sb.mem_len =
+      read_u64_write8_disjoint entry.mem (ctx + 24) (ctx + 8) (0 # 64) (inl omega) ∙ jent.vmctx_mem_len in
+    let h_len_nat : Bits.toNat (Bits.ofNat 64 sb.mem_len) ≡ sb.mem_len =
+      omega only (vsb.mem_bounded, vsb.mem_canonical) in
+    let r_fuel : read_u64_mem m1 (ctx + 24) ≡ 0 # 64 =
+      read_u64_write_same entry.mem (ctx + 24) (0 # 64) in
+    let r_max : read_u64_mem m1 (ctx + 72) ≡ Bits.ofNat 64 init_store.max_pages =
+      read_u64_write8_disjoint entry.mem (ctx + 24) (ctx + 72) (0 # 64) (inr omega) ∙ jent.vmctx_mem_cap_pages in
+    let h_max_nat : Bits.toNat (Bits.ofNat 64 init_store.max_pages) ≡ init_store.max_pages =
+      omega only (jent.mem_cap_pages_ok, vsb.mem_canonical) in
+    let mem_disj : (sb.mem_base + sb.mem_len ≤ ctx + 24) ⊎ ((ctx + 24) + 8 ≤ sb.mem_base) =
+      elim vsb.mem_scratch_disjoint [
+        | inl h ↦ inl (omega only (vsb.mem_bounded, h, jent.layout_ctx_in_scratch))
+        | inr h ↦ inr (omega only (jent.layout_ctx_before_globals, jent.layout_globals_before_frames,
+            jent.layout_frames_min, jent.layout_frames_before_stack, jent.layout_stack_reserve,
+            jent.layout_rsp_in_scratch, h))
+      ] in
+    let r_bytes : read_bytes_mem m1 sb.mem_base sb.mem_len ≡ init_store.mem =
+      read_bytes_write8_disjoint entry.mem (ctx + 24) sb.mem_base sb.mem_len (0 # 64) mem_disj
+      ∙ jent.linear_mem_holds_store in
+    let h_glob_empty : init_store.globals ≡ [] =
+      extract_empty_globals init_store.globals jent.globals_typed in
+    let store_eq : record { mem = init_store.mem; max_pages = init_store.max_pages; globals = [] } ≡ init_store =
+      ap (λ gs. record { mem = init_store.mem; max_pages = init_store.max_pages; globals = gs }) (sym h_glob_empty) in
+    rw (h_ctx_nat, h_mem, h_rax, r_len, h_len_nat, r_fuel, r_max, h_max_nat, r_bytes)
+      (ap (λ s. record { result = Result.trap Trap.OutOfFuel; store = s; rem_fuel = 0 }) store_eq)
+
+decode_exit_ge3 :
+    (sb : SandboxRegions) (ret_rip : U64) (rem : Nat) (a b : U32)
+    (init_store : Store) (entry final : X86MachineState)
+    (jent : JitEntryState add_i32_module 0 sb add_func_x86_bytes ret_rip (suc (suc (suc rem))) [ WasmVal.v32 a, WasmVal.v32 b ] init_store entry)
+    → final.mem ≡
+        Contents-write
+          (Contents-write entry.mem (Loc-place (List.range' (jent.ctx_addr + 24) 8) (Bits.ofNat 64 rem)))
+          (Loc-place (List.range' (jent.ctx_addr + 40) 8) (Bits.zext 64 (a + b)))
+    → get final.regs.gpr Gpr.rax ≡ 0 # 64
+    → DecodeJitExit add_i32_module 0 sb entry final
+      ≡ record { result = Result.ok [ WasmVal.v32 (a + b) ]; store = init_store; rem_fuel = rem }
+unfolding DecodeJitExit decode_trap_code func_result_types decode_wasm_val64 read_globals_mem BitVec.ofNat BitVec.toNat Bits.zext BitVec.setWidth
+decode_exit_ge3 sb _ rem a b init_store entry final jent h_mem h_rax =
+    let vsb = jent.valid_sandbox in
+    let ctx = jent.ctx_addr in
+    let ctx_lt : ctx + 80 < 2 ^ 47 =
+      omega only (jent.layout_ctx_before_globals, jent.layout_globals_before_frames,
+        jent.layout_frames_min, jent.layout_frames_before_stack, jent.layout_stack_reserve,
+        jent.layout_rsp_in_scratch, vsb.scratch_canonical) in
+    let h_ctx_nat : Bits.toNat (get entry.regs.gpr Gpr.rdi) ≡ ctx =
+      rw jent.rdi_is_ctx (omega only ctx_lt) in
+    let v_rem = Bits.ofNat 64 rem in
+    let v_ret = Bits.zext 64 (a + b) in
+    let m1 = Contents-write entry.mem (Loc-place (List.range' (ctx + 24) 8) v_rem) in
+    let m2 = Contents-write m1 (Loc-place (List.range' (ctx + 40) 8) v_ret) in
+    let r_len : read_u64_mem m2 (ctx + 8) ≡ Bits.ofNat 64 sb.mem_len =
+      read_u64_write8_disjoint m1 (ctx + 40) (ctx + 8) v_ret (inl omega)
+      ∙ read_u64_write8_disjoint entry.mem (ctx + 24) (ctx + 8) v_rem (inl omega)
+      ∙ jent.vmctx_mem_len in
+    let h_len_nat : Bits.toNat (Bits.ofNat 64 sb.mem_len) ≡ sb.mem_len =
+      omega only (vsb.mem_bounded, vsb.mem_canonical) in
+    let r_fuel : read_u64_mem m2 (ctx + 24) ≡ v_rem =
+      read_u64_write8_disjoint m1 (ctx + 40) (ctx + 24) v_ret (inl omega)
+      ∙ read_u64_write_same entry.mem (ctx + 24) v_rem in
+    let h_rem_nat : Bits.toNat v_rem ≡ rem = omega only jent.fuel_u64 in
+    let r_ret : read_u64_mem m2 (ctx + 40) ≡ v_ret =
+      read_u64_write_same m1 (ctx + 40) v_ret in
+    let low_sum : Bits.zext 32 v_ret ≡ a + b =
+      BitVec.ext _ _ (omega (BitVec.toNat_lt (a + b))) in
+    let r_trap : read_u64_mem m2 (ctx + 48) ≡ 0 # 64 =
+      read_u64_write8_disjoint m1 (ctx + 40) (ctx + 48) v_ret (inr omega)
+      ∙ read_u64_write8_disjoint entry.mem (ctx + 24) (ctx + 48) v_rem (inr omega)
+      ∙ jent.vmctx_trap_code in
+    let r_max : read_u64_mem m2 (ctx + 72) ≡ Bits.ofNat 64 init_store.max_pages =
+      read_u64_write8_disjoint m1 (ctx + 40) (ctx + 72) v_ret (inr omega)
+      ∙ read_u64_write8_disjoint entry.mem (ctx + 24) (ctx + 72) v_rem (inr omega)
+      ∙ jent.vmctx_mem_cap_pages in
+    let h_max_nat : Bits.toNat (Bits.ofNat 64 init_store.max_pages) ≡ init_store.max_pages =
+      omega only (jent.mem_cap_pages_ok, vsb.mem_canonical) in
+    let mem_disj24 : (sb.mem_base + sb.mem_len ≤ ctx + 24) ⊎ ((ctx + 24) + 8 ≤ sb.mem_base) =
+      elim vsb.mem_scratch_disjoint [
+        | inl h ↦ inl (omega only (vsb.mem_bounded, h, jent.layout_ctx_in_scratch))
+        | inr h ↦ inr (omega only (jent.layout_ctx_before_globals, jent.layout_globals_before_frames,
+            jent.layout_frames_min, jent.layout_frames_before_stack, jent.layout_stack_reserve,
+            jent.layout_rsp_in_scratch, h))
+      ] in
+    let mem_disj40 : (sb.mem_base + sb.mem_len ≤ ctx + 40) ⊎ ((ctx + 40) + 8 ≤ sb.mem_base) =
+      elim vsb.mem_scratch_disjoint [
+        | inl h ↦ inl (omega only (vsb.mem_bounded, h, jent.layout_ctx_in_scratch))
+        | inr h ↦ inr (omega only (jent.layout_ctx_before_globals, jent.layout_globals_before_frames,
+            jent.layout_frames_min, jent.layout_frames_before_stack, jent.layout_stack_reserve,
+            jent.layout_rsp_in_scratch, h))
+      ] in
+    let r_bytes : read_bytes_mem m2 sb.mem_base sb.mem_len ≡ init_store.mem =
+      read_bytes_write8_disjoint m1 (ctx + 40) sb.mem_base sb.mem_len v_ret mem_disj40
+      ∙ read_bytes_write8_disjoint entry.mem (ctx + 24) sb.mem_base sb.mem_len v_rem mem_disj24
+      ∙ jent.linear_mem_holds_store in
+    let h_glob_empty : init_store.globals ≡ [] =
+      extract_empty_globals init_store.globals jent.globals_typed in
+    let store_eq : record { mem = init_store.mem; max_pages = init_store.max_pages; globals = [] } ≡ init_store =
+      ap (λ gs. record { mem = init_store.mem; max_pages = init_store.max_pages; globals = gs }) (sym h_glob_empty) in
+    rw (h_ctx_nat, h_mem, h_rax, r_len, h_len_nat, r_fuel, h_rem_nat, r_ret, low_sum, r_trap, r_max, h_max_nat, r_bytes)
+      (ap (λ s. record { result = Result.ok [ WasmVal.v32 (a + b) ]; store = s; rem_fuel = rem }) store_eq)
+
+-- 7-step slow-path execution (`fuel < 3`): `[0]->[4]->[8]->[41]->[46]->[50]->[55]->ret_rip`
+exec_lt3 :
+    (sb : SandboxRegions) (cpu : CpuModel) (ret_rip : U64) (fuel : Nat) (a b : U32)
+    (init_store : Store) (entry : X86MachineState)
+    (jent : JitEntryState add_i32_module 0 sb add_func_x86_bytes ret_rip fuel [ WasmVal.v32 a, WasmVal.v32 b ] init_store entry)
+    → (fuel <ᵇ 3) ≡ true
+    → ModelWp 7 cpu sb add_func_x86_bytes ret_rip entry
+        (λ final accesses.
+          AllAccessesContained sb accesses
+          × SysVReturnPreserved entry.regs.gpr final.regs.gpr
+          × (DecodeJitExit add_i32_module 0 sb entry final
+              ≡ run_metered fuel add_i32_module 0 [ WasmVal.v32 a, WasmVal.v32 b ] init_store))
+unfolding get set subFlags resultFlags
+exec_lt3 sb cpu ret_rip fuel a b init_store entry jent h_ltb =
+    let vsb = jent.valid_sandbox in
+    let fits = jent.code_fits in
+    let ret_out = jent.ret_rip_outside_code in
+    let ctx = jent.ctx_addr in
+    let rsp0 = jent.rsp0_nat in
+    let h_lt3 : fuel < 3 = grind_qf only h_ltb in
+    let sc_hi : rsp0 + 8 ≤ sb.scratch_base + sb.scratch_cap = jent.layout_rsp_in_scratch in
+    let ctx_hi : ctx + 80 ≤ rsp0 =
+      omega only (jent.layout_ctx_before_globals, jent.layout_globals_before_frames,
+        jent.layout_frames_min, jent.layout_frames_before_stack, jent.layout_stack_reserve) in
+    let c24_lt : ctx + 24 < 2 ^ 47 = omega only (ctx_hi, sc_hi, vsb.scratch_canonical) in
+    let c24_lo : sb.scratch_base ≤ ctx + 24 = omega only jent.layout_ctx_in_scratch in
+    let c24_hi : (ctx + 24) + 8 ≤ sb.scratch_base + sb.scratch_cap = omega only (ctx_hi, sc_hi) in
+    let c24_al : (ctx + 24) % 8 ≡ 0 = omega only jent.ctx_aligned in
+    let rsp_lo : sb.scratch_base ≤ rsp0 = omega only (jent.layout_ctx_in_scratch, ctx_hi) in
+    let u0 = jent.user_mode64 in
+    let r0_next = record entry.regs { rip = Bits.ofNat 64 (sb.code_base + 4) } in
+    let u0_next = user64_preserve u0 (Bits.ofNat 64 (sb.code_base + 4)) entry.regs.gpr entry.regs.flags u0.df_clear in
+    -- Step 1 [0..4): mov rcx, [rdi + 24]
+    step_at_off_wp 0 4 cpu ret_rip entry _ vsb fits omega omega refl ret_out
+      (jent.entry_rip ∙ ap (Bits.ofNat 64) omega) (dec_00 cpu)
+      (prog_wp_load64_disp sb cpu r0_next entry.mem Gpr.rcx Gpr.rdi (24 # 64) (ctx + 24) _
+        vsb u0_next (disp_addr_nat (get entry.regs.gpr Gpr.rdi) ctx 24 jent.rdi_is_ctx c24_lt)
+        c24_al c24_lo c24_hi
+        (let r1 = record r0_next { gpr = set entry.regs.gpr Gpr.rcx (read_u64_mem entry.mem (ctx + 24)) } in
+         let u1 = user64_preserve u0 r1.rip r1.gpr r1.flags u0.df_clear in
+         let r1_next = record r1 { rip = Bits.ofNat 64 (sb.code_base + 8) } in
+         -- Step 2 [4..8): cmp rcx, 3
+         step_at_off_wp 4 4 cpu ret_rip (record { regs = r1; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+           refl (dec_04 cpu)
+           (prog_wp_cmp64_3 sb cpu r1_next entry.mem _
+             (let r2 = record r1_next { flags = compareFlags (get r1.gpr Gpr.rcx) (3 # 64) r1.flags } in
+              let u2 = user64_preserve u1 r2.rip r2.gpr r2.flags u0.df_clear in
+              let r2_next = record r2 { rip = Bits.ofNat 64 (sb.code_base + 10) } in
+              let u2_next = user64_preserve u2 r2_next.rip r2.gpr r2.flags u0.df_clear in
+              let h_cf : r2_next.flags.cf ≡ true =
+                ap (λ v. (compareFlags v (3 # 64) r1.flags).cf) jent.vmctx_fuel
+                ∙ cmp64_3_cf fuel r1.flags jent.fuel_u64
+                ∙ h_ltb in
+              -- Step 3 [8..10): jb +31 -> 41
+              step_at_off_wp 8 2 cpu ret_rip (record { regs = r2; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+                refl (dec_08 cpu)
+                (prog_wp_jb_taken sb cpu r2 r2_next entry.mem _ vsb fits u2_next refl h_cf
+                  (let r3 = record r2_next { rip = Bits.ofNat 64 (sb.code_base + 41) } in
+                   let r3_next = record r3 { rip = Bits.ofNat 64 (sb.code_base + 46) } in
+                   -- Step 4 [41..46): mov eax, 0
+                   step_at_off_wp 41 5 cpu ret_rip (record { regs = r3; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+                     refl (dec_41 cpu)
+                     (prog_wp_mov32_imm_rax sb cpu r3_next entry.mem (0 # 32) _
+                       (let r4 = record r3_next { gpr = set r3_next.gpr Gpr.rax (Bits.zext 64 (0 # 32)) } in
+                        let r4_next = record r4 { rip = Bits.ofNat 64 (sb.code_base + 50) } in
+                        let u4_next = user64_preserve u2_next r4_next.rip r4.gpr r4.flags u0.df_clear in
+                        -- Step 5 [46..50): mov [rdi + 24], rax
+                        step_at_off_wp 46 4 cpu ret_rip (record { regs = r4; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+                          refl (dec_46 cpu)
+                          (prog_wp_store64_disp sb cpu r4_next entry.mem Gpr.rdi (24 # 64) Gpr.rax (ctx + 24) _
+                            vsb u4_next (disp_addr_nat (get entry.regs.gpr Gpr.rdi) ctx 24 jent.rdi_is_ctx c24_lt)
+                            c24_al c24_lo c24_hi
+                            (let z0 : Bits.zext 64 (0 # 32) ≡ 0 # 64 =
+                               unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in refl in
+                             let m5 = Contents-write entry.mem (Loc-place (List.range' (ctx + 24) 8) (get r4_next.gpr Gpr.rax)) in
+                             let r5_next = record r4_next { rip = Bits.ofNat 64 (sb.code_base + 55) } in
+                             -- Step 6 [50..55): mov eax, 2
+                             step_at_off_wp 50 5 cpu ret_rip (record { regs = r4_next; mem = m5 }) _ vsb fits omega omega refl ret_out
+                               refl (dec_50 cpu)
+                               (prog_wp_mov32_imm_rax sb cpu r5_next m5 (2 # 32) _
+                                 (let r6 = record r5_next { gpr = set r5_next.gpr Gpr.rax (Bits.zext 64 (2 # 32)) } in
+                                  let r6_next = record r6 { rip = Bits.ofNat 64 (sb.code_base + 56) } in
+                                  let u6_next = user64_preserve u4_next r6_next.rip r6.gpr r6.flags u0.df_clear in
+                                  let slot_ok : read_u64_mem m5 rsp0 ≡ ret_rip =
+                                    read_u64_write8_disjoint entry.mem (ctx + 24) rsp0 (get r4_next.gpr Gpr.rax) (inr (omega only ctx_hi))
+                                    ∙ jent.ret_slot_holds_ret_rip in
+                                  -- Step 7 [55..56): ret
+                                  step_at_off_wp 55 1 cpu ret_rip (record { regs = r6; mem = m5 }) _ vsb fits omega omega refl ret_out
+                                    refl (dec_55 cpu)
+                                    (prog_wp_ret64 sb cpu r6_next m5 rsp0 ret_rip _
+                                      vsb u6_next jent.rsp_is_rsp0 jent.rsp0_aligned rsp_lo sc_hi slot_ok jent.ret_rip_canonical
+                                      (let fin : X86MachineState = record {
+                                         regs = record r6_next { rip = ret_rip; gpr = set r6.gpr Gpr.rsp (Bits.ofNat 64 rsp0 + 8 # 64) };
+                                         mem = m5;
+                                       } in
+                                       let c_all =
+                                         accesses_contained_append sb _ _
+                                           (range_contained sb (ctx + 24) 8 false c24_lo c24_hi)
+                                           (accesses_contained_append sb _ _
+                                             (place8_contained sb (ctx + 24) (get r4_next.gpr Gpr.rax) c24_lo c24_hi)
+                                             (accesses_contained_append sb _ []
+                                               (range_contained sb rsp0 8 false rsp_lo sc_hi) tt)) in
+                                       let sysv : SysVReturnPreserved entry.regs.gpr fin.regs.gpr = record {
+                                         rbx_eq = refl; rbp_eq = refl; r12_eq = refl;
+                                         r13_eq = refl; r14_eq = refl; r15_eq = refl;
+                                         rsp_popped = ap (◌+ (8 # 64)) (sym jent.rsp_is_rsp0);
+                                       } in
+                                       let h_m5 : m5 ≡ Contents-write entry.mem (Loc-place (List.range' (ctx + 24) 8) (0 # 64)) =
+                                         ap (λ v. Contents-write entry.mem (Loc-place (List.range' (ctx + 24) 8) v)) z0 in
+                                       let h_rax2 : get fin.regs.gpr Gpr.rax ≡ 2 # 64 =
+                                         unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in refl in
+                                       let eq_out =
+                                         decode_exit_lt3 sb ret_rip fuel a b init_store entry fin jent h_m5 h_rax2
+                                         ∙ sym (add_i32_run_metered_lt3 fuel a b init_store h_lt3) in
+                                       done_at_ret_wp fin _ refl (c_all, sysv, eq_out)))))))))))))))
+
+-- 12-step fast-path execution (`3 ≤ fuel`): `[0]->[4]->[8]->[10]->[14]->[18]->[22]->[25]->[29]->[31]->[35]->[40]->ret_rip`
+exec_ge3 :
+    (sb : SandboxRegions) (cpu : CpuModel) (ret_rip : U64) (rem : Nat) (a b : U32)
+    (init_store : Store) (entry : X86MachineState)
+    (jent : JitEntryState add_i32_module 0 sb add_func_x86_bytes ret_rip (suc (suc (suc rem))) [ WasmVal.v32 a, WasmVal.v32 b ] init_store entry)
+    → ModelWp 12 cpu sb add_func_x86_bytes ret_rip entry
+        (λ final accesses.
+          AllAccessesContained sb accesses
+          × SysVReturnPreserved entry.regs.gpr final.regs.gpr
+          × (DecodeJitExit add_i32_module 0 sb entry final
+              ≡ run_metered (suc (suc (suc rem))) add_i32_module 0 [ WasmVal.v32 a, WasmVal.v32 b ] init_store))
+unfolding get set encode_wasm_val64 subFlags resultFlags addFlags
+exec_ge3 sb cpu ret_rip rem a b init_store entry jent =
+    let fuel = suc (suc (suc rem)) in
+    let vsb = jent.valid_sandbox in
+    let fits = jent.code_fits in
+    let ret_out = jent.ret_rip_outside_code in
+    let ctx = jent.ctx_addr in
+    let fr = jent.frames_addr in
+    let rsp0 = jent.rsp0_nat in
+    let sc_hi : rsp0 + 8 ≤ sb.scratch_base + sb.scratch_cap = jent.layout_rsp_in_scratch in
+    let ctx_fr : ctx + 80 ≤ fr =
+      omega only (jent.layout_ctx_before_globals, jent.layout_globals_before_frames) in
+    let fr_rsp : fr + 4096 ≤ rsp0 =
+      omega only (jent.layout_frames_min, jent.layout_frames_before_stack, jent.layout_stack_reserve) in
+    let ctx_hi : ctx + 80 ≤ rsp0 = omega only (ctx_fr, fr_rsp) in
+    let c16_lt : ctx + 16 < 2 ^ 47 = omega only (ctx_hi, sc_hi, vsb.scratch_canonical) in
+    let c16_lo : sb.scratch_base ≤ ctx + 16 = omega only jent.layout_ctx_in_scratch in
+    let c16_hi : (ctx + 16) + 8 ≤ sb.scratch_base + sb.scratch_cap = omega only (ctx_hi, sc_hi) in
+    let c16_al : (ctx + 16) % 8 ≡ 0 = omega only jent.ctx_aligned in
+    let c24_lt : ctx + 24 < 2 ^ 47 = omega only (ctx_hi, sc_hi, vsb.scratch_canonical) in
+    let c24_lo : sb.scratch_base ≤ ctx + 24 = omega only jent.layout_ctx_in_scratch in
+    let c24_hi : (ctx + 24) + 8 ≤ sb.scratch_base + sb.scratch_cap = omega only (ctx_hi, sc_hi) in
+    let c24_al : (ctx + 24) % 8 ≡ 0 = omega only jent.ctx_aligned in
+    let c40_lt : ctx + 40 < 2 ^ 47 = omega only (ctx_hi, sc_hi, vsb.scratch_canonical) in
+    let c40_lo : sb.scratch_base ≤ ctx + 40 = omega only jent.layout_ctx_in_scratch in
+    let c40_hi : (ctx + 40) + 8 ≤ sb.scratch_base + sb.scratch_cap = omega only (ctx_hi, sc_hi) in
+    let c40_al : (ctx + 40) % 8 ≡ 0 = omega only jent.ctx_aligned in
+    let fr0_lt : fr + 0 < 2 ^ 47 = omega only (fr_rsp, sc_hi, vsb.scratch_canonical) in
+    let fr0_lo : sb.scratch_base ≤ fr = omega only (jent.layout_ctx_in_scratch, ctx_fr) in
+    let fr0_hi : fr + 8 ≤ sb.scratch_base + sb.scratch_cap = omega only (fr_rsp, sc_hi) in
+    let fr8_lt : fr + 8 < 2 ^ 47 = omega only (fr_rsp, sc_hi, vsb.scratch_canonical) in
+    let fr8_lo : sb.scratch_base ≤ fr + 8 = omega only fr0_lo in
+    let fr8_hi : (fr + 8) + 8 ≤ sb.scratch_base + sb.scratch_cap = omega only (fr_rsp, sc_hi) in
+    let fr8_al : (fr + 8) % 8 ≡ 0 = omega only jent.frames_aligned in
+    let rsp_lo : sb.scratch_base ≤ rsp0 = omega only (fr0_lo, fr_rsp) in
+    let (h_arg0, (h_arg1, _)) = jent.args_in_frame0 in
+    let u0 = jent.user_mode64 in
+    let r0_next = record entry.regs { rip = Bits.ofNat 64 (sb.code_base + 4) } in
+    let u0_next = user64_preserve u0 r0_next.rip entry.regs.gpr entry.regs.flags u0.df_clear in
+    -- Step 1 [0..4): mov rcx, [rdi + 24]
+    step_at_off_wp 0 4 cpu ret_rip entry _ vsb fits omega omega refl ret_out
+      (jent.entry_rip ∙ ap (Bits.ofNat 64) omega) (dec_00 cpu)
+      (prog_wp_load64_disp sb cpu r0_next entry.mem Gpr.rcx Gpr.rdi (24 # 64) (ctx + 24) _
+        vsb u0_next (disp_addr_nat (get entry.regs.gpr Gpr.rdi) ctx 24 jent.rdi_is_ctx c24_lt)
+        c24_al c24_lo c24_hi
+        (let r1 = record r0_next { gpr = set entry.regs.gpr Gpr.rcx (read_u64_mem entry.mem (ctx + 24)) } in
+         let r1_next = record r1 { rip = Bits.ofNat 64 (sb.code_base + 8) } in
+         -- Step 2 [4..8): cmp rcx, 3
+         step_at_off_wp 4 4 cpu ret_rip (record { regs = r1; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+           refl (dec_04 cpu)
+           (prog_wp_cmp64_3 sb cpu r1_next entry.mem _
+             (let r2 = record r1_next { flags = compareFlags (get r1.gpr Gpr.rcx) (3 # 64) r1.flags } in
+              let r2_next = record r2 { rip = Bits.ofNat 64 (sb.code_base + 10) } in
+              let h_not_lt : (fuel <ᵇ 3) ≡ false = grind_qf in
+              let h_cf : r2_next.flags.cf ≡ false =
+                ap (λ v. (compareFlags v (3 # 64) r1.flags).cf) jent.vmctx_fuel
+                ∙ cmp64_3_cf fuel r1.flags jent.fuel_u64
+                ∙ h_not_lt in
+              -- Step 3 [8..10): jb +31 (not taken)
+              step_at_off_wp 8 2 cpu ret_rip (record { regs = r2; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+                refl (dec_08 cpu)
+                (prog_wp_jb_not_taken sb cpu r2 r2_next entry.mem _ h_cf
+                  (let r3_next = record r2_next { rip = Bits.ofNat 64 (sb.code_base + 14) } in
+                   -- Step 4 [10..14): sub rcx, 3
+                   step_at_off_wp 10 4 cpu ret_rip (record { regs = r2_next; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+                     refl (dec_10 cpu)
+                     (prog_wp_sub64_3 sb cpu r3_next entry.mem rem _ jent.fuel_u64 jent.vmctx_fuel
+                       (let r4 = record r3_next {
+                          gpr = set r3_next.gpr Gpr.rcx (Bits.ofNat 64 rem);
+                          flags = subFlags (Bits.ofNat 64 fuel) (3 # 64) (Bits.ofNat 64 rem) r3_next.flags;
+                        } in
+                        let r4_next = record r4 { rip = Bits.ofNat 64 (sb.code_base + 18) } in
+                        let u4_next = user64_preserve u0 r4_next.rip r4.gpr r4.flags u0.df_clear in
+                        -- Step 5 [14..18): mov [rdi + 24], rcx
+                        step_at_off_wp 14 4 cpu ret_rip (record { regs = r4; mem = entry.mem }) _ vsb fits omega omega refl ret_out
+                          refl (dec_14 cpu)
+                          (prog_wp_store64_disp sb cpu r4_next entry.mem Gpr.rdi (24 # 64) Gpr.rcx (ctx + 24) _
+                            vsb u4_next (disp_addr_nat (get entry.regs.gpr Gpr.rdi) ctx 24 jent.rdi_is_ctx c24_lt)
+                            c24_al c24_lo c24_hi
+                            (let m5 = Contents-write entry.mem (Loc-place (List.range' (ctx + 24) 8) (Bits.ofNat 64 rem)) in
+                             let r5_next = record r4_next { rip = Bits.ofNat 64 (sb.code_base + 22) } in
+                             let u5_next = user64_preserve u0 r5_next.rip r5_next.gpr r5_next.flags u0.df_clear in
+                             -- Step 6 [18..22): mov rsi, [rdi + 16]
+                             step_at_off_wp 18 4 cpu ret_rip (record { regs = r4_next; mem = m5 }) _ vsb fits omega omega refl ret_out
+                               refl (dec_18 cpu)
+                               (prog_wp_load64_disp sb cpu r5_next m5 Gpr.rsi Gpr.rdi (16 # 64) (ctx + 16) _
+                                 vsb u5_next (disp_addr_nat (get entry.regs.gpr Gpr.rdi) ctx 16 jent.rdi_is_ctx c16_lt)
+                                 c16_al c16_lo c16_hi
+                                 (let r6 = record r5_next { gpr = set r5_next.gpr Gpr.rsi (read_u64_mem m5 (ctx + 16)) } in
+                                  let h_rsi : read_u64_mem m5 (ctx + 16) ≡ Bits.ofNat 64 fr =
+                                    read_u64_write8_disjoint entry.mem (ctx + 24) (ctx + 16) (Bits.ofNat 64 rem) (inl omega)
+                                    ∙ jent.vmctx_scratch_base in
+                                  let r6_next = record r6 { rip = Bits.ofNat 64 (sb.code_base + 25) } in
+                                  let u6_next = user64_preserve u0 r6_next.rip r6.gpr r6.flags u0.df_clear in
+                                  -- Step 7 [22..25): mov rax, [rsi]
+                                  step_at_off_wp 22 3 cpu ret_rip (record { regs = r6; mem = m5 }) _ vsb fits omega omega refl ret_out
+                                    refl (dec_22 cpu)
+                                    (prog_wp_load64_disp sb cpu r6_next m5 Gpr.rax Gpr.rsi (0 # 64) fr _
+                                      vsb u6_next
+                                      (disp_addr_nat (read_u64_mem m5 (ctx + 16)) fr 0 h_rsi fr0_lt ∙ omega)
+                                      jent.frames_aligned fr0_lo fr0_hi
+                                      (let r7 = record r6_next { gpr = set r6_next.gpr Gpr.rax (read_u64_mem m5 fr) } in
+                                       let r7_next = record r7 { rip = Bits.ofNat 64 (sb.code_base + 29) } in
+                                       let u7_next = user64_preserve u0 r7_next.rip r7.gpr r7.flags u0.df_clear in
+                                       -- Step 8 [25..29): mov rdx, [rsi + 8]
+                                       step_at_off_wp 25 4 cpu ret_rip (record { regs = r7; mem = m5 }) _ vsb fits omega omega refl ret_out
+                                         refl (dec_25 cpu)
+                                         (prog_wp_load64_disp sb cpu r7_next m5 Gpr.rdx Gpr.rsi (8 # 64) (fr + 8) _
+                                           vsb u7_next
+                                           (disp_addr_nat (read_u64_mem m5 (ctx + 16)) fr 8 h_rsi fr8_lt)
+                                           fr8_al fr8_lo fr8_hi
+                                           (let r8 = record r7_next { gpr = set r7_next.gpr Gpr.rdx (read_u64_mem m5 (fr + 8)) } in
+                                            let r8_next = record r8 { rip = Bits.ofNat 64 (sb.code_base + 31) } in
+                                            let ha_val : read_u64_mem m5 fr ≡ Bits.zext 64 a =
+                                              read_u64_write8_disjoint entry.mem (ctx + 24) fr (Bits.ofNat 64 rem) (inr (omega only ctx_fr))
+                                              ∙ h_arg0 in
+                                            let hb_val : read_u64_mem m5 (fr + 8) ≡ Bits.zext 64 b =
+                                              read_u64_write8_disjoint entry.mem (ctx + 24) (fr + 8) (Bits.ofNat 64 rem) (inr (omega only ctx_fr))
+                                              ∙ h_arg1 in
+                                            -- Step 9 [29..31): add eax, edx
+                                            step_at_off_wp 29 2 cpu ret_rip (record { regs = r8; mem = m5 }) _ vsb fits omega omega refl ret_out
+                                              refl (dec_29 cpu)
+                                              (prog_wp_add32_rax_rdx sb cpu r8_next m5 a b _ ha_val hb_val
+                                                (let r9 = record r8_next {
+                                                   gpr = set r8_next.gpr Gpr.rax (Bits.zext 64 (a + b));
+                                                   flags = addFlags a b (a + b) r8_next.flags;
+                                                 } in
+                                                 let r9_next = record r9 { rip = Bits.ofNat 64 (sb.code_base + 35) } in
+                                                 let u9_next = user64_preserve u0 r9_next.rip r9.gpr r9.flags u0.df_clear in
+                                                 -- Step 10 [31..35): mov [rdi + 40], rax
+                                                 step_at_off_wp 31 4 cpu ret_rip (record { regs = r9; mem = m5 }) _ vsb fits omega omega refl ret_out
+                                                   refl (dec_31 cpu)
+                                                   (prog_wp_store64_disp sb cpu r9_next m5 Gpr.rdi (40 # 64) Gpr.rax (ctx + 40) _
+                                                     vsb u9_next (disp_addr_nat (get entry.regs.gpr Gpr.rdi) ctx 40 jent.rdi_is_ctx c40_lt)
+                                                     c40_al c40_lo c40_hi
+                                                     (let m10 = Contents-write m5 (Loc-place (List.range' (ctx + 40) 8) (Bits.zext 64 (a + b))) in
+                                                      let r10_next = record r9_next { rip = Bits.ofNat 64 (sb.code_base + 40) } in
+                                                      -- Step 11 [35..40): mov eax, 0
+                                                      step_at_off_wp 35 5 cpu ret_rip (record { regs = r9_next; mem = m10 }) _ vsb fits omega omega refl ret_out
+                                                        refl (dec_35 cpu)
+                                                        (prog_wp_mov32_imm_rax sb cpu r10_next m10 (0 # 32) _
+                                                          (let r11 = record r10_next { gpr = set r10_next.gpr Gpr.rax (Bits.zext 64 (0 # 32)) } in
+                                                           let r11_next = record r11 { rip = Bits.ofNat 64 (sb.code_base + 41) } in
+                                                           let u11_next = user64_preserve u0 r11_next.rip r11.gpr r11.flags u0.df_clear in
+                                                           let slot_ok : read_u64_mem m10 rsp0 ≡ ret_rip =
+                                                             read_u64_write8_disjoint m5 (ctx + 40) rsp0 (Bits.zext 64 (a + b)) (inr (omega only ctx_hi))
+                                                             ∙ read_u64_write8_disjoint entry.mem (ctx + 24) rsp0 (Bits.ofNat 64 rem) (inr (omega only ctx_hi))
+                                                             ∙ jent.ret_slot_holds_ret_rip in
+                                                           -- Step 12 [40..41): ret
+                                                           step_at_off_wp 40 1 cpu ret_rip (record { regs = r11; mem = m10 }) _ vsb fits omega omega refl ret_out
+                                                             refl (dec_40 cpu)
+                                                             (prog_wp_ret64 sb cpu r11_next m10 rsp0 ret_rip _
+                                                               vsb u11_next jent.rsp_is_rsp0 jent.rsp0_aligned rsp_lo sc_hi slot_ok jent.ret_rip_canonical
+                                                               (let fin : X86MachineState = record {
+                                                                  regs = record r11_next { rip = ret_rip; gpr = set r11.gpr Gpr.rsp (Bits.ofNat 64 rsp0 + 8 # 64) };
+                                                                  mem = m10;
+                                                                } in
+                                                                let c_all =
+                                                                  accesses_contained_append sb _ _
+                                                                    (range_contained sb (ctx + 24) 8 false c24_lo c24_hi)
+                                                                    (accesses_contained_append sb _ _
+                                                                      (place8_contained sb (ctx + 24) (Bits.ofNat 64 rem) c24_lo c24_hi)
+                                                                      (accesses_contained_append sb _ _
+                                                                        (range_contained sb (ctx + 16) 8 false c16_lo c16_hi)
+                                                                        (accesses_contained_append sb _ _
+                                                                          (range_contained sb fr 8 false fr0_lo fr0_hi)
+                                                                          (accesses_contained_append sb _ _
+                                                                            (range_contained sb (fr + 8) 8 false fr8_lo fr8_hi)
+                                                                            (accesses_contained_append sb _ _
+                                                                              (place8_contained sb (ctx + 40) (Bits.zext 64 (a + b)) c40_lo c40_hi)
+                                                                              (accesses_contained_append sb _ []
+                                                                                (range_contained sb rsp0 8 false rsp_lo sc_hi) tt)))))) in
+                                                                let sysv : SysVReturnPreserved entry.regs.gpr fin.regs.gpr = record {
+                                                                  rbx_eq = refl; rbp_eq = refl; r12_eq = refl;
+                                                                  r13_eq = refl; r14_eq = refl; r15_eq = refl;
+                                                                  rsp_popped = ap (◌+ (8 # 64)) (sym jent.rsp_is_rsp0);
+                                                                } in
+                                                                let h_rax0 : get fin.regs.gpr Gpr.rax ≡ 0 # 64 =
+                                                                  unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in refl in
+                                                                let eq_out =
+                                                                  decode_exit_ge3 sb ret_rip rem a b init_store entry fin jent refl h_rax0
+                                                                  ∙ sym (add_i32_run_metered_ge3 rem a b init_store) in
+                                                                done_at_ret_wp fin _ refl (c_all, sysv, eq_out)))))))))))))))))))))))))
+
+fuel_split3 : (fuel : Nat) → ((fuel <ᵇ 3) ≡ true) ⊎ ((rem : Nat) × (fuel ≡ suc (suc (suc rem))))
+fuel_split3 zero = inl refl
+fuel_split3 (suc zero) = inl refl
+fuel_split3 (suc (suc zero)) = inl refl
+fuel_split3 (suc (suc (suc rem))) = inr (rem, refl)
+
+add_func_wp_any :
+    (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (init_store : Store)
+    (cpu : CpuModel) (ret_rip : U64) (entry : X86MachineState)
+    → JitEntryState add_i32_module 0 sb add_func_x86_bytes ret_rip fuel args init_store entry
+    → (steps : Nat) × ModelWp steps cpu sb add_func_x86_bytes ret_rip entry
+        (λ final accesses.
+          AllAccessesContained sb accesses
+          × SysVReturnPreserved entry.regs.gpr final.regs.gpr
+          × (DecodeJitExit add_i32_module 0 sb entry final
+              ≡ run_metered fuel add_i32_module 0 args init_store))
+add_func_wp_any sb fuel args init_store cpu ret_rip entry jent =
+    let (a, b, h_args) = extract_two_i32_args args jent.sig_valid in
+    let jent_ab : JitEntryState add_i32_module 0 sb add_func_x86_bytes ret_rip fuel [ WasmVal.v32 a, WasmVal.v32 b ] init_store entry =
+      rw h_args at jent in
+    rw h_args (
+      elim (fuel_split3 fuel) [
+        | inl h_ltb ↦ (7, exec_lt3 sb cpu ret_rip fuel a b init_store entry jent_ab h_ltb)
+        | inr (rem, h_fuel) ↦
+            let jent_rem : JitEntryState add_i32_module 0 sb add_func_x86_bytes ret_rip (suc (suc (suc rem))) [ WasmVal.v32 a, WasmVal.v32 b ] init_store entry =
+              rw h_fuel at jent_ab in
+            rw h_fuel (12, exec_ge3 sb cpu ret_rip rem a b init_store entry jent_rem)
+      ])
+
+pub proved_add_func_witness : Stage3CompiledFuncSocket add_i32_module 0
+proved_add_func_witness = record {
+  emitted_bytes = add_func_x86_bytes;
+  module_valid = add_i32_module_valid;
+  func_in_bounds = omega;
+  containment = λ sb fuel args st vsb fits.
+    (prove_jit_theorems_1_and_2 sb add_func_x86_bytes add_i32_module 0 fuel args st
+      vsb fits add_i32_module_valid (add_func_wp_any sb fuel args st)).0;
+  equivalence = λ sb fuel args st vsb fits.
+    (prove_jit_theorems_1_and_2 sb add_func_x86_bytes add_i32_module 0 fuel args st
+      vsb fits add_i32_module_valid (add_func_wp_any sb fuel args st)).1;
+}

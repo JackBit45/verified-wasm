@@ -1,0 +1,320 @@
+-- Machine-checked Non-Vacuity Mutant Refutations (`→ ⊥` on both AnTT kernels):
+--   1. Mutant 1: `i32.add` emitted as `sub eax, ecx` (`[0x29, 0xC8]`) refutes `Stage3RegAlu32Socket I32BinOp.add`.
+--   2. Mutant 2: `i32.load` emitted without SFI bounds guard (`mov rdx, [rbx]; mov eax, [rdx + rax]`)
+--      refutes `Stage3MemLoad32Socket` at `offset = mem_len = 0` (`guest_mem = []`, out-of-sandbox `#PF`).
+--   3. Mutant 3: `jmp rel32` emitted with wrong target displacement (`jmp +4` instead of `jmp +7` for `0 -> 12`)
+--      refutes `Stage3BranchLoweringSocket 0 12`.
+from X86.Base.Address use Contents, Contents-write, Loc-place
+from X86.Base.Bits use Byte
+from X86.Base.Size use Size16To32
+use X86.Base.Table
+from X86.Config.Config use CpuModel
+from X86.Encode.Portable use baseline
+from X86.Init use
+    List, Nat, [], eqBits, false, inl, refl, suc, true, zero, ◌#◌,
+    ◌++◌, ◌==◌, ◌∷◌, ◌≡◌
+from X86.Proofs.Basics use beq_self
+from X86.Proofs.Encode.Feed use Parser-feed
+use X86.Proofs.Unfold
+use X86.State.Cet
+from X86.State.Control use
+    Cr0-ofBits, Cr3-ofBits, Cr4-ofBits, Efer-known, Flags-ofBits, SystemFlags-ofBits, Xcr0
+use X86.State.Debug
+use X86.State.Fred
+from X86.State.Mode use Mode
+use X86.State.Mxcsr
+from X86.State.Regs use Gpr, HiddenRegs-initial, Regs, eqGpr
+use X86.State.Segment
+from X86.State.Segment use
+    Selector-null, Star-ofBits, SystemSegment-empty, TableRegister, TableRegister-table, ring0,
+    ring3
+use X86.State.Tiles
+use X86.State.Uintr
+use X86.State.Virt
+use X86.State.X87
+use X86.Std.List
+from VerifiedWasmSpec.Semantics use effective_addr, eval_i32_binop, mem_load_bytes
+from VerifiedWasmSpec.Syntax use I32BinOp, U64
+from VerifiedWasmSpec.X86JitSpec use
+    ExecutesOnModel, IsUserState64, ModelStep, ModelWp, ProgStep, ProgWp, RegTable, SandboxRegions,
+    ValidSandbox, X86MachineState, bytes_to_accesses, fetch_decode_at_rip, flat_translate,
+    loc_to_accesses, read_bytes_mem, read_code_loc, read_u64_mem, sandbox_allows_access
+from VerifiedWasmSockets.Sockets use
+    Stage3BranchLoweringSocket, Stage3MemLoad32Socket, Stage3RegAlu32Socket
+from std.Bool use false≢true
+from std.Path use sym, ◌∙◌
+
+bits64_neq : (x y : U64) → (x == y) ≡ false → x ≡ y → ⊥
+bits64_neq _ y h_false h_eq = false≢true (sym h_false ∙ rw h_eq (beq_self y))
+
+unfoldable pub sample_cpu : CpuModel
+sample_cpu = (baseline Mode.long64 []).cpu
+
+unfoldable pub sample_xcr0 : Xcr0
+sample_xcr0 = record {
+  x87 = true;
+  sse = true;
+  avx = true;
+  bndregs = false;
+  bndcsr = false;
+  opmask = false;
+  zmmHi256 = false;
+  hi16Zmm = false;
+  pkru = false;
+  tilecfg = false;
+  tiledata = false;
+  apx = false;
+}
+
+unfoldable pub sample_user_regs : Regs
+sample_user_regs =
+    let sel_u = Selector-null ring3 in
+    let sel_k = Selector-null ring0 in
+    let dseg = Segment.flatData sel_u ring3 in
+    let low_tbl : TableRegister = record { base = 0 # 64; limit = 0xFFFF # 16 } in
+    record {
+      user = record {
+        gpr = Table.const (0 # 64);
+        rip = 0 # 64;
+        flags = Flags-ofBits (0 # 64);
+        systemFlags = SystemFlags-ofBits (0 # 64);
+        es = dseg;
+        cs = Segment.flatCode64 sel_u ring3;
+        ss = dseg;
+        ds = dseg;
+        fs = dseg;
+        gs = dseg;
+        vec = Table.const (0 # 512);
+        mask = Table.const (0 # 64);
+        x87 = X87.initial;
+        mxcsr = Mxcsr.initial;
+        tiles = Tiles.initial;
+        pkru = 0 # 32;
+        ssp = 0 # 64;
+      };
+      system = record {
+        ldtr = SystemSegment-empty sel_k;
+        tr = record {
+          toSystemSegment = record {
+            selector = sel_k;
+            table = TableRegister-table low_tbl;
+            accessRights = 0x8B # 16;
+          };
+          size = Size16To32.b32;
+        };
+        gdtr = low_tbl;
+        idtr = low_tbl;
+        cpl = ring3;
+        cr0 = record (Cr0-ofBits (0 # 64)) { pe = true; pg = true; ne = true; mp = true };
+        cr2 = 0 # 64;
+        cr3 = Cr3-ofBits (0 # 64);
+        cr4 = record (Cr4-ofBits (0 # 64)) { pae = true; osfxsr = true; osxsave = true };
+        cr8 = 0 # 4;
+        xcr0 = sample_xcr0;
+        xss = 0 # 64;
+        xfd = 0 # 64;
+        xfdErr = 0 # 64;
+        efer = Efer-known (0x500 # 64);
+        debug = Debug.initial;
+        star = Star-ofBits (0 # 64);
+        lstar = 0 # 64;
+        cstar = 0 # 64;
+        fmask = 0 # 64;
+        kernelGsBase = 0 # 64;
+        sysenter = record { cs = sel_k; rsp = 0 # 64; rip = 0 # 64; spare = 0 # 16 };
+        tscAux = 0 # 32;
+        tscAdjust = 0 # 64;
+        pat = 0 # 64;
+        pkrs = 0 # 32;
+        pasid = 0 # 64;
+        userMsrCtl = 0 # 64;
+        cet = Cet.initial;
+        fred = Fred.initial;
+        uintr = Uintr.initial;
+        virt = Virt.initial;
+      };
+      hidden = HiddenRegs-initial;
+    }
+
+pub sample_regs_user64 : (rip_v : U64) (g : RegTable) → IsUserState64 (record sample_user_regs { rip = rip_v; gpr = g })
+unfolding Unfold.all sample_user_regs sample_xcr0
+sample_regs_user64 _ _ = record {
+  long_mode = refl;
+  user_mode = refl;
+  df_clear = refl;
+  no_tf = refl;
+  no_ac = refl;
+  no_breakpoints = refl;
+  no_trap_pending = refl;
+  no_shadow = refl;
+  no_tracking = refl;
+  no_uaie = refl;
+  no_ignores_tags = refl;
+  no_pvi = refl;
+  has_sse = refl;
+  no_em = refl;
+  no_ts = refl;
+  default_mxcsr = refl;
+}
+
+unfoldable pub sample_sb : SandboxRegions
+sample_sb = record {
+  code_base = 0x10000;
+  code_len = 0x1000;
+  mem_base = 0x20000;
+  mem_len = 0;
+  mem_cap = 0;
+  scratch_base = 0x30000;
+  scratch_cap = 0x4000;
+}
+
+pub valid_sample_sb : ValidSandbox sample_sb
+unfolding sample_sb
+valid_sample_sb = record {
+  mem_bounded = omega;
+  code_canonical = omega;
+  mem_canonical = omega;
+  scratch_canonical = omega;
+  code_mem_disjoint = inl omega;
+  code_scratch_disjoint = inl omega;
+  mem_scratch_disjoint = inl omega;
+}
+
+-- ============================================================================
+-- Mutant 1: `i32.add` lowered to `sub eax, ecx` (`[0x29, 0xC8]`) -> `⊥`
+-- ============================================================================
+abbrev pub mutant1_bytes : List Byte
+mutant1_bytes = [ 0x29 # 8, 0xC8 # 8 ]
+
+unfoldable mutant1_g0 : RegTable
+mutant1_g0 = Table.set (Table.set (Table.const (0 # 64)) Gpr.rax (1 # 64)) Gpr.rcx (1 # 64)
+
+unfoldable mutant1_st0 : X86MachineState
+mutant1_st0 = record {
+  regs = record sample_user_regs { rip = 0x10000 # 64; gpr = mutant1_g0 };
+  mem = Table.const (0 # 8);
+}
+
+pub mutant1_i32_add_as_sub_refuted :
+    (s : Stage3RegAlu32Socket I32BinOp.add)
+    → s.emitted_bytes ≡ mutant1_bytes
+    → ⊥
+unfolding Unfold.all Parser-feed eval_i32_binop fetch_decode_at_rip sample_cpu sample_user_regs sample_xcr0 sample_sb mutant1_g0 mutant1_st0
+mutant1_i32_add_as_sub_refuted s h_bytes =
+    let sim =
+      s.simulates_and_zero_extends_on_x86_model
+        sample_sb mutant1_g0 (1 # 32) (1 # 32) (2 # 32) refl
+        sample_cpu mutant1_st0 valid_sample_sb
+        (rw h_bytes omega)
+        (sample_regs_user64 (0x10000 # 64) mutant1_g0)
+        (refl, refl, refl, refl) in
+    let every_run = rw h_bytes at sim.1 in
+    let step1 : ModelStep sample_cpu sample_sb mutant1_bytes mutant1_st0 _ [] = record {
+      ins = _;
+      step_len = 2;
+      fetched = refl;
+      dispatched = ProgStep.ret;
+    } in
+    let run1 : ExecutesOnModel sample_cpu sample_sb mutant1_bytes (0x10002 # 64) mutant1_st0 _ [] =
+      ExecutesOnModel.step refl step1 (ExecutesOnModel.at_exit refl) in
+    let (_, (rax_eq_2, _)) = every_run _ [] run1 in
+    bits64_neq (0 # 64) (2 # 64) refl rax_eq_2
+
+-- ============================================================================
+-- Mutant 2: `i32.load` emitted without SFI bounds check (`mov rdx, [rbx]; mov eax, [rdx + rax]`) -> `⊥`
+-- ============================================================================
+abbrev pub mutant2_bytes : List Byte
+mutant2_bytes = [ 0x48 # 8, 0x8B # 8, 0x13 # 8, 0x8B # 8, 0x04 # 8, 0x02 # 8 ]
+
+unfoldable mutant2_mem0 : Contents
+mutant2_mem0 =
+    Contents-write
+      (Contents-write
+        (Contents-write (Table.const (0 # 8)) (Loc-place (List.range' 0x30000 8) (0x20000 # 64)))
+        (Loc-place (List.range' 0x30008 8) (0 # 64)))
+      (Loc-place (List.range' 0x30030 8) (0 # 64))
+
+unfoldable mutant2_g0 : RegTable
+mutant2_g0 = Table.set (Table.set (Table.const (0 # 64)) Gpr.rbx (0x30000 # 64)) Gpr.rax (0 # 64)
+
+unfoldable mutant2_st0 : X86MachineState
+mutant2_st0 = record {
+  regs = record sample_user_regs { rip = 0x10000 # 64; gpr = mutant2_g0 };
+  mem = mutant2_mem0;
+}
+
+mutant2_wp_impossible :
+    (steps : Nat)
+    → ModelWp steps sample_cpu sample_sb mutant2_bytes (0x10006 # 64) mutant2_st0 (λ _ _. Unit {0})
+    → ⊥
+unfolding Unfold.all Parser-feed ModelWp ProgWp fetch_decode_at_rip flat_translate sandbox_allows_access
+    loc_to_accesses bytes_to_accesses read_code_loc
+    sample_cpu sample_user_regs sample_xcr0 sample_sb mutant2_mem0 mutant2_g0 mutant2_st0
+mutant2_wp_impossible zero (h_rip, _) = bits64_neq (0x10000 # 64) (0x10006 # 64) refl h_rip
+mutant2_wp_impossible (suc zero) (h_rip1, _) = bits64_neq (0x10003 # 64) (0x10006 # 64) refl h_rip1
+mutant2_wp_impossible (suc (suc _)) absurd_pf = absurd absurd_pf
+
+pub mutant2_load32_without_sfi_guard_refuted :
+    (s : Stage3MemLoad32Socket (record { align = 2; offset = 0 }))
+    → s.emitted_bytes ≡ mutant2_bytes
+    → ⊥
+unfolding Unfold.all read_u64_mem read_bytes_mem mem_load_bytes effective_addr
+    sample_sb mutant2_mem0 mutant2_g0 mutant2_st0
+mutant2_load32_without_sfi_guard_refuted s h_bytes =
+    let sim =
+      s.simulates_sfi_load32_on_x86_model
+        sample_sb 0x30000 [] (0 # 32) refl refl refl omega omega
+        sample_cpu mutant2_st0 valid_sample_sb
+        (rw h_bytes omega)
+        (sample_regs_user64 (0x10000 # 64) mutant2_g0)
+        (refl, refl, refl, refl, refl, refl, refl) in
+    let (steps, wp_s) = sim.0 in
+    let wp_concrete : ModelWp steps sample_cpu sample_sb mutant2_bytes (0x10006 # 64) mutant2_st0 (λ _ _. Unit {0}) =
+      rw h_bytes at wp_s in
+    mutant2_wp_impossible steps wp_concrete
+
+-- ============================================================================
+-- Mutant 3: `jmp rel32` with wrong displacement (`jmp +4` landing at 9 instead of 12) -> `⊥`
+-- ============================================================================
+abbrev pub mutant3_bytes : List Byte
+mutant3_bytes = [ 0xE9 # 8, 0x04 # 8, 0x00 # 8, 0x00 # 8, 0x00 # 8 ]
+
+abbrev mutant3_suffix : List Byte
+mutant3_suffix = [ 0x0F # 8, 0x0B # 8, 0x0F # 8, 0x0B # 8, 0x0F # 8, 0x0B # 8, 0x0F # 8 ]
+
+unfoldable mutant3_st0 : X86MachineState
+mutant3_st0 = record {
+  regs = record sample_user_regs { rip = 0x10000 # 64; gpr = Table.const (0 # 64) };
+  mem = Table.const (0 # 8);
+}
+
+mutant3_wp_impossible :
+    (steps : Nat)
+    → ModelWp steps sample_cpu sample_sb (mutant3_bytes ++ mutant3_suffix) (0x1000C # 64) mutant3_st0 (λ _ _. Unit {0})
+    → ⊥
+unfolding Unfold.all Parser-feed ModelWp ProgWp fetch_decode_at_rip flat_translate sandbox_allows_access
+    loc_to_accesses bytes_to_accesses read_code_loc
+    sample_cpu sample_user_regs sample_xcr0 sample_sb mutant3_st0
+mutant3_wp_impossible zero (h_rip, _) = bits64_neq (0x10000 # 64) (0x1000C # 64) refl h_rip
+mutant3_wp_impossible (suc zero) (h_rip1, _) = bits64_neq (0x10009 # 64) (0x1000C # 64) refl h_rip1
+mutant3_wp_impossible (suc (suc _)) absurd_ud = absurd absurd_ud
+
+pub mutant3_branch_wrong_target_disp_refuted :
+    (s : Stage3BranchLoweringSocket 0 12)
+    → s.emitted_bytes ≡ mutant3_bytes
+    → ⊥
+unfolding sample_sb mutant3_st0
+mutant3_branch_wrong_target_disp_refuted s h_bytes =
+    let sim =
+      s.simulates_branch_on_x86_model
+        sample_sb [] mutant3_suffix refl
+        (rw h_bytes omega)
+        refl
+        sample_cpu mutant3_st0 valid_sample_sb
+        (rw h_bytes omega)
+        (sample_regs_user64 (0x10000 # 64) (Table.const (0 # 64)))
+        refl in
+    let (steps, wp_s) = sim.0 in
+    let wp_concrete : ModelWp steps sample_cpu sample_sb (mutant3_bytes ++ mutant3_suffix) (0x1000C # 64) mutant3_st0 (λ _ _. Unit {0}) =
+      rw h_bytes at wp_s in
+    mutant3_wp_impossible steps wp_concrete

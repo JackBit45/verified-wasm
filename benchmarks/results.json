@@ -737,7 +737,7 @@
   },
   "engines": [
     {
-      "engine": "VerifiedWasm Stage 2 (Proved Interpreter)",
+      "engine": "VerifiedWasm Stage 2 (Rattle Seed Interpreter, 4/180 proved)",
       "engine_id": "verified_interp",
       "universal_score": 165392,
       "mean_9": 118374,
@@ -749,7 +749,7 @@
       "verified_tcb_loc": 6756
     },
     {
-      "engine": "VerifiedWasm Stage 3 (Proved x86-64 JIT)",
+      "engine": "VerifiedWasm Stage 3 (Rattle Seed x86-64-v3 JIT, 4/180 proved)",
       "engine_id": "verified_jit",
       "universal_score": 34514,
       "mean_9": 28472,

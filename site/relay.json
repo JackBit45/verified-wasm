@@ -126,9 +126,9 @@
     "spec/src/Syntax.antt": "7ee6413e2bff7cb3435ad14eba748d7a488fb788f26c741d6502814dcb8283c2",
     "spec/src/Validation.antt": "65027bef5c17ef249fa01c1f785e65bb316e9f720c727d388cf68ce70dff8d9d",
     "spec/src/Semantics.antt": "583b4fcf2a16a6fd3b468b0751026e6f30ac0ef57d7e760103ab3b9ebf0a02f4",
-    "spec/src/X86JitSpec.antt": "57e29eca381726f908fb974818dfd5b1f107084f595fdd126538d88a20b957e8",
+    "spec/src/X86JitSpec.antt": "b5721607b8b11163ee0c3b92dd46e76ba18452574c7b7147cd6185d159971c21",
     "bricks/sockets/src/Lib.antt": "1ccc33dcb1f872b7a9aaa8f88922abc75d9c14717e3c501f8c23ead954150ccf",
-    "bricks/sockets/src/Sockets.antt": "2492335623230df16ebade0330651208a8c5d3469cd0a7812ccbe6cea1a22f17",
+    "bricks/sockets/src/Sockets.antt": "05a86bbc138026d985143f092bd564fd552f71748bfc273605ecdd769ab90ce7",
     "bricks/sockets/src/Refutation.antt": "c721bd58f87e0343be4673b9907b1a9b8c9f9804fa06c0c3e64fb61449f383f5",
     "crates/verified_wasm_core/specs/Contracts.antt": "414933671939b7880e13c9952b4cef338d8f33bf0248179c09bc872c6271b790"
   },
@@ -204,7 +204,7 @@
       "socket_id": "socket::s3-jit-module-compiler",
       "rattle_signature": "pub fn compile_module_x86_64(mod_ref: &VerifiedModule) -> Result<CompiledJitImage, JitCompileErr>",
       "requires": "VerifiedWasmSpec.Validation.validate_module (to_spec_mod mod_ref.now) \u2261 true",
-      "ensures": "IsOk result \u2192 SatisfiesTheorems1And2 mod_ref.now (unwrap result)",
+      "ensures": "IsOk result \u2192 SatisfiesTheorems1And2OnX86Model (to_spec_mod mod_ref.now) (unwrap result)",
       "dependencies": [
         "s3-trap-landing-pads",
         "s3-lower-const",
@@ -223,7 +223,7 @@
       "socket_id": "socket::s3-lower-block-loop-if",
       "rattle_signature": "pub fn lower_ctrl_frame(st: &mut JitFuncState, kind: JitCtrlKind, arity: u32)",
       "requires": "ValidJitState st.old",
-      "ensures": "EquivCtrlFrameTransition kind arity st.old st.new",
+      "ensures": "SimulatesCtrlFrameChunkOnX86Model kind arity (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-reloc-label-patcher",
@@ -238,7 +238,7 @@
       "socket_id": "socket::s3-lower-br-table",
       "rattle_signature": "pub fn lower_br_table(st: &mut JitFuncState, targets: &[u32], def_lbl: u32) -> bool",
       "requires": "st.old.sp \u2265 1",
-      "ensures": "SfiContainedAndEquivBrTable targets.now def_lbl st.old st.new result",
+      "ensures": "SimulatesBrTableChunkOnX86Model targets.now def_lbl (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-lower-br-br-if-return",
         "s2-ctrl-br-table"
@@ -252,7 +252,7 @@
       "socket_id": "socket::s3-lower-call-indirect",
       "rattle_signature": "pub fn lower_call_indirect(st: &mut JitFuncState, type_idx: u32) -> bool",
       "requires": "st.old.sp \u2265 1",
-      "ensures": "SfiContainedAndEquivCallIndirect type_idx st.old st.new result",
+      "ensures": "SimulatesCallIndirectChunkOnX86Model type_idx (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-lower-direct-call",
         "s2-tables-call-indirect"
@@ -266,7 +266,7 @@
       "socket_id": "socket::s3-lower-i32-div-s",
       "rattle_signature": "pub fn lower_i32_div_s(st: &mut JitFuncState)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2Instr (Instr.i32_binop I32BinOp.div_s) st.old st.new",
+      "ensures": "SimulatesWasmChunkOnX86Model (Instr.i32_binop I32BinOp.div_s) (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -283,7 +283,7 @@
       "socket_id": "socket::s3-lower-i32-div-u-rem-u",
       "rattle_signature": "pub fn lower_i32_udiv_urem(st: &mut JitFuncState, is_rem: bool)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2I32UdivUrem is_rem st.old st.new",
+      "ensures": "SimulatesI32UdivUremChunkOnX86Model is_rem (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -300,7 +300,7 @@
       "socket_id": "socket::s3-lower-i64-div-rem",
       "rattle_signature": "pub fn lower_i64_div_rem(st: &mut JitFuncState, signed: bool, is_rem: bool)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2I64DivRem signed is_rem st.old st.new",
+      "ensures": "SimulatesI64DivRemChunkOnX86Model signed is_rem (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -318,7 +318,7 @@
       "socket_id": "socket::s3-sfi-4gib-guard-lowering",
       "rattle_signature": "pub fn emit_guard_page_ea(buf: &mut Vec<u8>, offset: u32)",
       "requires": "GuardRegionReserved 0x2_0000_0000",
-      "ensures": "FaultsOnlyInsideProtNoneGuard offset (added_bytes buf.old buf.new)",
+      "ensures": "Simulates4GiBGuardEaOnX86Model offset (added_bytes buf.old buf.new)",
       "dependencies": [
         "s3-sfi-bounds-lowering"
       ]
@@ -331,7 +331,7 @@
       "socket_id": "socket::s3-sfi-bounds-lowering",
       "rattle_signature": "pub fn emit_sfi_check(buf: &mut Vec<u8>, offset: u32, width: u32, patches: &mut Vec<TrapPatch>)",
       "requires": "width \u2264 16",
-      "ensures": "GuaranteesSfiGuestContainment offset width (added_bytes buf.old buf.new)",
+      "ensures": "SimulatesSfiBoundsGuardOnX86Model offset width (added_bytes buf.old buf.new) patches.old patches.new",
       "dependencies": [
         "s3-abi-vmctx-layout",
         "s3-x86-enc-mov",
@@ -362,7 +362,7 @@
       "socket_id": "socket::s3-wx-native-trampoline",
       "rattle_signature": "int verified_wasm_wx_invoke(const void *rx_base, size_t entry_off, JitVmCtx *ctx)",
       "requires": "ValidRxMapping rx_base",
-      "ensures": "ExactJitReceiptMatchesStage2 rx_base entry_off ctx",
+      "ensures": "ExecutesMappedBytesFromJitEntryToDecodeJitExit rx_base entry_off ctx",
       "dependencies": [
         "s3-wx-mmap-mprotect",
         "s3-sysv-prologue-epilogue"
@@ -1101,7 +1101,7 @@
       "socket_id": "socket::s3-cabi-call-jit-metered",
       "rattle_signature": "pub extern \"C\" fn verified_wasm_call_jit_metered(h: *mut VerifiedHandle, name_ptr: *const u8, name_len: usize, args_ptr: *const u64, args_len: usize, fuel: u64, out: *mut CExecReceipt) -> i32",
       "requires": "ValidHandle h",
-      "ensures": "JitCAbiReceiptIdenticalToInterp h fuel out result",
+      "ensures": "JitCAbiMarshalsJitEntryAndDecodeJitExitMatchingRunMetered h fuel out result",
       "dependencies": [
         "s3-wx-native-trampoline",
         "s2-cabi-call-metered"
@@ -1115,7 +1115,7 @@
       "socket_id": "socket::s3-call-depth-guard-lowering",
       "rattle_signature": "pub fn emit_call_depth_enter(buf: &mut Vec<u8>, frame_bytes: u32, patches: &mut Vec<TrapPatch>)",
       "requires": "frame_bytes \u2264 4096",
-      "ensures": "BoundsCallScratchGrowth frame_bytes (added_bytes buf.old buf.new)",
+      "ensures": "SimulatesCallDepthGuardOnX86Model frame_bytes (added_bytes buf.old buf.new) patches.old patches.new",
       "dependencies": [
         "s3-abi-vmctx-layout",
         "s3-scratch-vstack-ops",
@@ -1130,7 +1130,7 @@
       "socket_id": "socket::s3-lower-direct-call",
       "rattle_signature": "pub fn lower_direct_call(st: &mut JitFuncState, callee_idx: u32) -> bool",
       "requires": "ValidJitState st.old",
-      "ensures": "SfiContainedAndEquivCall callee_idx st.old st.new result",
+      "ensures": "SimulatesDirectCallChunkOnX86Model callee_idx (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-multi-func-call-linker",
         "s3-lower-br-br-if-return"
@@ -1144,7 +1144,7 @@
       "socket_id": "socket::s3-lower-globals-mem-grow",
       "rattle_signature": "pub fn lower_global_or_mem_op(st: &mut JitFuncState, op: GlobalOrMemOp) -> Result<(), JitCompileErr>",
       "requires": "ValidJitState st.old",
-      "ensures": "GlobalAndMemOpEquivStage2 op st.old st.new",
+      "ensures": "SimulatesGlobalOrMemChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-abi-vmctx-layout",
         "s2-mem-size-grow",
@@ -1159,7 +1159,7 @@
       "socket_id": "socket::s3-lower-mem-load16-store16",
       "rattle_signature": "pub fn lower_i32_load16(st: &mut JitFuncState, signed: bool, offset: u32)",
       "requires": "st.old.sp \u2265 1",
-      "ensures": "SfiContainedAndEquivLoad16 signed offset st.old st.new",
+      "ensures": "SimulatesSfiLoad16ChunkOnX86Model signed offset (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-lower-mem-load32-store32",
         "s2-mem-load16-store16"
@@ -1173,7 +1173,7 @@
       "socket_id": "socket::s3-lower-mem-load32-store32",
       "rattle_signature": "pub fn lower_i32_load(st: &mut JitFuncState, offset: u32)",
       "requires": "st.old.sp \u2265 1",
-      "ensures": "SfiContainedAndEquivLoad32 offset st.old st.new",
+      "ensures": "SimulatesSfiLoad32ChunkOnX86Model offset (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-sfi-bounds-lowering",
@@ -1190,7 +1190,7 @@
       "socket_id": "socket::s3-lower-mem-load64-store64",
       "rattle_signature": "pub fn lower_i64_load(st: &mut JitFuncState, offset: u32)",
       "requires": "st.old.sp \u2265 1",
-      "ensures": "SfiContainedAndEquivLoad64 offset st.old st.new",
+      "ensures": "SimulatesSfiLoad64ChunkOnX86Model offset (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-lower-mem-load32-store32",
         "s2-mem-load64-store64"
@@ -1204,7 +1204,7 @@
       "socket_id": "socket::s3-lower-mem-load8-store8",
       "rattle_signature": "pub fn lower_i32_load8_u(st: &mut JitFuncState, offset: u32)",
       "requires": "st.old.sp \u2265 1",
-      "ensures": "SfiContainedAndEquivLoad8U offset st.old st.new",
+      "ensures": "SimulatesSfiLoad8UChunkOnX86Model offset (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-lower-mem-load32-store32",
         "s2-mem-load8-store8"
@@ -1218,7 +1218,7 @@
       "socket_id": "socket::s3-multi-func-call-linker",
       "rattle_signature": "pub fn link_direct_calls(code: &mut [u8], func_offsets: &[usize], call_sites: &[CallPatch]) -> bool",
       "requires": "\u22a4",
-      "ensures": "AllCallSitesTargetVerifiedFuncEntries code.old func_offsets.now call_sites.now code.new result",
+      "ensures": "LinkedDirectCallsExecuteCalleeEntryOnX86Model code.old func_offsets.now call_sites.now code.new result",
       "dependencies": [
         "s3-reloc-label-patcher",
         "s3-call-depth-guard-lowering"
@@ -1232,7 +1232,7 @@
       "socket_id": "socket::s3-reloc-label-patcher",
       "rattle_signature": "pub fn patch_rel32(code: &mut [u8], patch_pos: usize, target_pos: usize) -> bool",
       "requires": "patch_pos + 4 \u2264 length code.old \u00d7 target_pos \u2264 length code.old",
-      "ensures": "ValidPcRel32Target code.old patch_pos target_pos code.new result",
+      "ensures": "PatchedBranchExecutesToTargetOnX86Model code.old patch_pos target_pos code.new result",
       "dependencies": [
         "s3-x86-enc-stack-branch"
       ]
@@ -1245,7 +1245,7 @@
       "socket_id": "socket::s3-sysv-prologue-epilogue",
       "rattle_signature": "pub fn emit_entry_prologue(buf: &mut Vec<u8>)",
       "requires": "\u22a4",
-      "ensures": "PreservesSysVCalleeSavedAndRsp (added_bytes buf.old buf.new)",
+      "ensures": "SimulatesSysVPrologueEpilogueOnX86Model (added_bytes buf.old buf.new)",
       "dependencies": [
         "s3-x86-enc-mov",
         "s3-x86-enc-stack-branch",
@@ -1528,7 +1528,7 @@
       "socket_id": "socket::s4-simd-x86-avx2-jit-lowering",
       "rattle_signature": "pub fn lower_v128_simd_instr(st: &mut JitFuncState, op: SimdOpcode) -> bool",
       "requires": "ValidJitState st.old",
-      "ensures": "DecodesAndEquivSimdX86Model op st.old st.new result",
+      "ensures": "SimulatesAvx2SimdChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s4-simd-i8x16-shuffle-swizzle",
         "s4-simd-i32x4-cmp-shifts",
@@ -1545,7 +1545,7 @@
       "socket_id": "socket::s3-fuel-check-lowering",
       "rattle_signature": "pub fn emit_fuel_tick(buf: &mut Vec<u8>, patches: &mut Vec<TrapPatch>)",
       "requires": "\u22a4",
-      "ensures": "SimulatesSpecFuelTick (added_bytes buf.old buf.new)",
+      "ensures": "SimulatesSpecFuelTickOnX86Model (added_bytes buf.old buf.new) patches.old patches.new",
       "dependencies": [
         "s3-abi-vmctx-layout",
         "s3-x86-enc-alu64",
@@ -1562,7 +1562,7 @@
       "socket_id": "socket::s3-lower-br-br-if-return",
       "rattle_signature": "pub fn lower_branch(st: &mut JitFuncState, cond_only: bool, label_depth: u32) -> bool",
       "requires": "ValidJitState st.old",
-      "ensures": "EquivToStage2Branch cond_only label_depth st.old st.new result",
+      "ensures": "SimulatesBranchChunkOnX86Model cond_only label_depth (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-lower-block-loop-if",
         "s2-ctrl-loop-br"
@@ -1576,7 +1576,7 @@
       "socket_id": "socket::s3-lower-const",
       "rattle_signature": "pub fn lower_i64_const(st: &mut JitFuncState, val: u64)",
       "requires": "ValidJitState st.old",
-      "ensures": "EquivToStage2Instr (Instr.i64_const (val # 64)) st.old st.new",
+      "ensures": "SimulatesWasmChunkOnX86Model (Instr.i64_const (val # 64)) (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1591,7 +1591,7 @@
       "socket_id": "socket::s3-lower-drop-select-nop",
       "rattle_signature": "pub fn lower_select(st: &mut JitFuncState)",
       "requires": "st.old.sp \u2265 3",
-      "ensures": "EquivToStage2Instr Instr.select st.old st.new",
+      "ensures": "SimulatesWasmChunkOnX86Model Instr.select (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1606,7 +1606,7 @@
       "socket_id": "socket::s3-lower-fp-canon-ops",
       "rattle_signature": "pub fn lower_fp_canon_binop(st: &mut JitFuncState, is_f64: bool, op: FloatBinOp) -> Result<(), JitCompileErr>",
       "requires": "ValidJitState st.old",
-      "ensures": "FpLoweringBitExactCanonNaN is_f64 op st.old st.new",
+      "ensures": "SimulatesFpCanonBinopChunkOnX86Model is_f64 op (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-x86-enc-sse-avx2-scalar",
         "s2-f32-canon-nan",
@@ -1621,7 +1621,7 @@
       "socket_id": "socket::s3-lower-i32-add-sub-mul",
       "rattle_signature": "pub fn lower_i32_arith(st: &mut JitFuncState, op: u8)",
       "requires": "st.old.sp \u2265 2 \u00d7 op < 3",
-      "ensures": "EquivToStage2I32Arith op st.old st.new",
+      "ensures": "SimulatesI32ArithChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1637,7 +1637,7 @@
       "socket_id": "socket::s3-lower-i32-bitwise",
       "rattle_signature": "pub fn lower_i32_bitwise(st: &mut JitFuncState, op: u8)",
       "requires": "st.old.sp \u2265 2 \u00d7 op < 3",
-      "ensures": "EquivToStage2I32Bitwise op st.old st.new",
+      "ensures": "SimulatesI32BitwiseChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1653,7 +1653,7 @@
       "socket_id": "socket::s3-lower-i32-comparisons",
       "rattle_signature": "pub fn lower_i32_relop(st: &mut JitFuncState, cond: X86Cond)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2I32Relop cond st.old st.new",
+      "ensures": "SimulatesI32RelopChunkOnX86Model cond (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1670,7 +1670,7 @@
       "socket_id": "socket::s3-lower-i32-rem-s",
       "rattle_signature": "pub fn lower_i32_rem_s(st: &mut JitFuncState)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2Instr (Instr.i32_binop I32BinOp.rem_s) st.old st.new",
+      "ensures": "SimulatesWasmChunkOnX86Model (Instr.i32_binop I32BinOp.rem_s) (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-lower-i32-div-s",
         "s2-i32-rem-s"
@@ -1684,7 +1684,7 @@
       "socket_id": "socket::s3-lower-i32-shifts-rotates",
       "rattle_signature": "pub fn lower_i32_shift_rot(st: &mut JitFuncState, kind: X86ShiftKind)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2I32ShiftRot kind st.old st.new",
+      "ensures": "SimulatesI32ShiftRotChunkOnX86Model kind (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1701,7 +1701,7 @@
       "socket_id": "socket::s3-lower-i64-add-sub-mul",
       "rattle_signature": "pub fn lower_i64_arith(st: &mut JitFuncState, op: I64ArithOp)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2I64Arith op st.old st.new",
+      "ensures": "SimulatesI64ArithChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1717,7 +1717,7 @@
       "socket_id": "socket::s3-lower-i64-bitwise-shifts",
       "rattle_signature": "pub fn lower_i64_bit_shift(st: &mut JitFuncState, op: I64BitOp)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2I64BitShift op st.old st.new",
+      "ensures": "SimulatesI64BitShiftChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1734,7 +1734,7 @@
       "socket_id": "socket::s3-lower-i64-comparisons",
       "rattle_signature": "pub fn lower_i64_relop(st: &mut JitFuncState, cond: X86Cond)",
       "requires": "st.old.sp \u2265 2",
-      "ensures": "EquivToStage2I64Relop cond st.old st.new",
+      "ensures": "SimulatesI64RelopChunkOnX86Model cond (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1751,7 +1751,7 @@
       "socket_id": "socket::s3-lower-int-bitcount",
       "rattle_signature": "pub fn lower_int_bitcount(st: &mut JitFuncState, is_64: bool, op: IntUnOp) -> Result<(), JitCompileErr>",
       "requires": "ValidJitState st.old",
-      "ensures": "BitcountLoweringEquivStage2 is_64 op st.old st.new",
+      "ensures": "SimulatesIntBitcountChunkOnX86Model is_64 op (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-x86-enc-bitscan-popcnt",
         "s2-i32-bitcount",
@@ -1766,7 +1766,7 @@
       "socket_id": "socket::s3-lower-int-conversions",
       "rattle_signature": "pub fn lower_int_conv(st: &mut JitFuncState, kind: IntConvKind)",
       "requires": "st.old.sp \u2265 1",
-      "ensures": "EquivToStage2IntConv kind st.old st.new",
+      "ensures": "SimulatesIntConvChunkOnX86Model kind (added_bytes st.old.code st.new.code) st.old st.new",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1782,7 +1782,7 @@
       "socket_id": "socket::s3-lower-locals",
       "rattle_signature": "pub fn lower_local_op(st: &mut JitFuncState, kind: LocalOpKind, idx: u32) -> bool",
       "requires": "idx < st.old.num_locals",
-      "ensures": "EquivAndScratchContainedLocal kind idx st.old st.new result",
+      "ensures": "SimulatesLocalOpOnX86Model kind idx (added_bytes st.old.code st.new.code) st.old st.new result",
       "dependencies": [
         "s3-fuel-check-lowering",
         "s3-scratch-vstack-ops",
@@ -1797,7 +1797,7 @@
       "socket_id": "socket::s3-scratch-vstack-ops",
       "rattle_signature": "pub fn emit_vpush_rax(buf: &mut Vec<u8>, slot: u32)",
       "requires": "8 * slot + 8 \u2264 SCRATCH_CAP",
-      "ensures": "ScratchContainedAccess (8 * slot) (added_bytes buf.old buf.new)",
+      "ensures": "SimulatesScratchVstackPushOnX86Model (8 * slot) (added_bytes buf.old buf.new)",
       "dependencies": [
         "s3-abi-vmctx-layout",
         "s3-x86-enc-mem-disp32",
@@ -1812,7 +1812,7 @@
       "socket_id": "socket::s3-trap-landing-pads",
       "rattle_signature": "pub fn emit_trap_epilogues(buf: &mut Vec<u8>, patches: &[TrapPatch]) -> bool",
       "requires": "\u22a4",
-      "ensures": "AllTrapsWriteExactCodeAndRestoreSysV buf.old patches.now buf.new result",
+      "ensures": "SimulatesTrapLandingPadsOnX86Model buf.old patches.now buf.new result",
       "dependencies": [
         "s3-sysv-prologue-epilogue",
         "s3-reloc-label-patcher"

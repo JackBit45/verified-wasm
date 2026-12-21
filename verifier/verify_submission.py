@@ -39,7 +39,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "201fa95204c3347215df7e40bce5b0b0200d31db2e6e06c24f913176496564e6"
+PINNED_LOCKS_CORE_SHA256 = "0940d4250207dac0a20d42569dd110285b73111ebcd8d9687dccf52bc67ddbc6"
 
 UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-9w-v2"
 CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
@@ -448,6 +448,9 @@ REQUIRED_LOCK_FILES = [
     ".open-math/open-deployment.json",
     "contracts/verified_wasm_merit_rubric.py",
     "scripts/generate_brick_dag.py",
+    "scripts/generate_wasm_coverage.py",
+    "scripts/check_repo_consistency.py",
+    "scripts/run_nonvacuity_checks.py",
     "scripts/build_site.py",
     "scripts/package_rattle_sdk.sh",
     "scripts/setup_rattle_link.sh",
@@ -455,6 +458,9 @@ REQUIRED_LOCK_FILES = [
     "pnp-wasm",
     "verified-wasm/build.rs",
     "verifier/soundness_ctf/VerifyFalse.antt",
+    "verifier/nonvacuity/TrivialJitInhabitant.antt",
+    "verifier/nonvacuity/MutantRefutations.antt",
+    "verifier/nonvacuity/AddFuncWitness.antt",
     ".github/workflows/ci.yml",
     ".github/workflows/preflight.yml",
     ".github/workflows/pages.yml",
@@ -590,6 +596,14 @@ SOCKET_ENUM_PARAM: dict[str, tuple[str, set[str]] | None] = {
     "Stage2Float32Socket": ("FloatBinOp", {"add", "sub", "mul", "div", "min", "max", "copysign"}),
     "Stage2MemoryLoadSocket": None,
     "Stage2InterpreterSocket": None,
+    "Stage3RegAlu32Socket": (
+        "I32BinOp",
+        {"add", "sub", "mul", "div_s", "div_u", "rem_s", "rem_u", "and", "or", "xor", "shl", "shr_s", "shr_u", "rotl", "rotr"},
+    ),
+    "Stage3RegAlu64Socket": (
+        "I64BinOp",
+        {"add", "sub", "mul", "div_s", "div_u", "rem_s", "rem_u", "and", "or", "xor", "shl", "shr_s", "shr_u", "rotl", "rotr"},
+    ),
     "Stage3SfiAddrSocket": None,
     "Stage3BaselineJitSocket": None,
     "Stage4SimdLaneSocket": (
@@ -600,6 +614,15 @@ SOCKET_ENUM_PARAM: dict[str, tuple[str, set[str]] | None] = {
             "i64x2_add", "i64x2_sub",
         },
     ),
+    "Stage4Avx2SimdLoweringSocket": (
+        "SimdOp",
+        {
+            "v128_and", "v128_or", "v128_xor",
+            "i32x4_add", "i32x4_sub", "i32x4_mul",
+            "i64x2_add", "i64x2_sub",
+        },
+    ),
+    "Stage4JitRatchetSocket": None,
 }
 
 BANNED_TRACKED_BINARY_SUFFIXES = (
@@ -1527,6 +1550,7 @@ LEMMA_RELATIONAL_TOKENS = (
     "≡", "≢", "≠", "<", "≤", ">", "≥", "⊥",
     "EncodesX86Seq", "X86Dispatches", "AccessContained", "ValidSandbox",
     "SysVCalleeSavedPreserved", "Theorem1_SandboxContainment", "Theorem2_SemanticEquivalence",
+    "ExecutesOnModel", "ModelWp", "ProgWp", "SimulatesChunkOnModel", "JitEntryState", "DecodeJitExit",
 )
 
 
@@ -4926,6 +4950,10 @@ def allowed_refutation_targets_for_brick(brick: dict[str, Any]) -> dict[str, set
     if stage == 3:
         if bid.startswith("s3-sfi-"):
             return {"Stage3SfiAddrSocket": None, "Stage3BaselineJitSocket": None}
+        if bid.startswith("s3-lower-i32-"):
+            return {"Stage3RegAlu32Socket": None, "Stage3BaselineJitSocket": None}
+        if bid.startswith("s3-lower-i64-"):
+            return {"Stage3RegAlu64Socket": None, "Stage3BaselineJitSocket": None}
         return {"Stage3BaselineJitSocket": None}
     if stage == 4 and bid.startswith("s4-simd-"):
         if "bitwise" in bid:
@@ -4936,6 +4964,11 @@ def allowed_refutation_targets_for_brick(brick: dict[str, Any]) -> dict[str, set
             return {"Stage4SimdLaneSocket": {"i64x2_add", "i64x2_sub"}}
         simd_spec = SOCKET_ENUM_PARAM["Stage4SimdLaneSocket"]
         assert simd_spec is not None
+        if bid == "s4-simd-x86-avx2-jit-lowering":
+            return {
+                "Stage4SimdLaneSocket": set(simd_spec[1]),
+                "Stage4Avx2SimdLoweringSocket": set(simd_spec[1]),
+            }
         return {"Stage4SimdLaneSocket": set(simd_spec[1])}
     return {}
 
@@ -5650,7 +5683,17 @@ def parse_and_validate_def_proposal(
     for fname, fty in named_fields:
         refs_prior_op = any(re.search(rf"\b{re.escape(prev)}\b", fty) for prev in seen_field_names)
         is_rel_prop = refs_prior_op or any(
-            tok in fty for tok in ("≡", "EncodesX86Seq", "X86Dispatches", "Theorem1_SandboxContainment", "Theorem2_SemanticEquivalence")
+            tok in fty
+            for tok in (
+                "≡",
+                "EncodesX86Seq",
+                "X86Dispatches",
+                "Theorem1_SandboxContainment",
+                "Theorem2_SemanticEquivalence",
+                "ExecutesOnModel",
+                "ModelWp",
+                "SimulatesChunkOnModel",
+            )
         )
         if is_rel_prop and seen_field_names:
             proof_fields.append((fname, fty))
@@ -7734,6 +7777,20 @@ def main() -> int:
             report["mode"] = args.mode
 
     static_errs, static_meta = check_static_and_envelopes(repo_root, lock_doc, rt_modified, mode=args.mode)
+    if not lock_errs and (repo_root / "README.md").is_file() and (repo_root / "docs/wasm_coverage.json").is_file():
+        consistency_errs: list[str] = []
+        for chk_cmd, chk_label in (
+            ([sys.executable, str(repo_root / "scripts/generate_wasm_coverage.py"), "--repo-root", str(repo_root), "--check"], "generate_wasm_coverage.py --check"),
+            ([sys.executable, str(repo_root / "scripts/check_repo_consistency.py"), "--repo-root", str(repo_root)], "check_repo_consistency.py"),
+        ):
+            chk_cp = subprocess.run(chk_cmd, cwd=str(repo_root), env=env, capture_output=True, text=True)
+            if chk_cp.returncode != 0:
+                consistency_errs.append(f"`{chk_label}` failed:\n{chk_cp.stdout}\n{chk_cp.stderr}".strip())
+        report["gates"]["repo_consistency_and_coverage"] = {
+            "passed": len(consistency_errs) == 0,
+            "errors": consistency_errs,
+        }
+        static_errs.extend(consistency_errs)
     optimise_claims: list[dict[str, Any]] = list(static_meta.get("optimise_claims") or [])
 
     if (args.mode == "optimise" or len(optimise_claims) > 0) and not args.preflight_only:
@@ -8035,6 +8092,28 @@ def main() -> int:
         **antt_meta,
     }
     all_errors.extend(antt_errs)
+
+    if not all_errors and (repo_root / "README.md").is_file():
+        nv_env = env.copy()
+        nv_env["RATTLE_HOME"] = str(rattle_sdk)
+        nv_cp = subprocess.run(
+            [sys.executable, str(repo_root / "scripts/run_nonvacuity_checks.py"), "--repo-root", str(repo_root)],
+            cwd=str(repo_root),
+            env=nv_env,
+            capture_output=True,
+            text=True,
+        )
+        nv_errs = (
+            []
+            if nv_cp.returncode == 0
+            else [f"`scripts/run_nonvacuity_checks.py` failed:\n{nv_cp.stdout}\n{nv_cp.stderr}".strip()]
+        )
+        report["gates"]["nonvacuity_dual_kernel"] = {
+            "passed": len(nv_errs) == 0,
+            "errors": nv_errs,
+            "summary": nv_cp.stdout.strip(),
+        }
+        all_errors.extend(nv_errs)
 
     with tempfile.TemporaryDirectory(prefix="vwasm-staged-runtime-") as staged_td:
         staged_so_dir = Path(staged_td)

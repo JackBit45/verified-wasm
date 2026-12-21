@@ -1,25 +1,32 @@
 -- Frozen AnTT Typed Socket Interfaces for the 180-Brick VerifiedWasm Compositional DAG.
--- Downstream bricks on pnp.fun compose purely through these immutable socket contracts,
--- unlocking all open sockets in parallel on Hour 1 and attributing 20% upstream royalties.
+-- Downstream bricks on pnp.fun compose purely through these immutable socket contracts.
+-- Every Stage 3 and Stage 4 code-generating socket is bound directly to multi-step execution on
+-- Anthropic's `x86-model` (`ExecutesOnModel` & `ModelWp` in `VerifiedWasmSpec.X86JitSpec`), with
+-- zero prover-supplied `run_compiled`, `trace_x86`, `x86_instr`, or `MemoryAccess` lists.
 use X86.Base.Bits
 from X86.Base.Bits use Byte
 from X86.Base.Table use get
-from X86.Init use List, Nat, Option, [], mulNat, some, true, ◌*◌, ◌<◌, ◌∷◌, ◌≡◌
+from X86.Init use
+    List, Nat, Option, addNat, eqNat, false, modNat, mulNat, some, true, ◌#◌, ◌%◌, ◌*◌,
+    ◌++◌, ◌+◌, ◌<◌, ◌==◌, ◌≡◌, ◌≤◌
 from X86.State.Regs use Gpr
-from X86.Syntax.Instr use Instr
+use X86.Std.List
 from VerifiedWasmSpec.Semantics use
     ExecOutcome, Result, Store, WasmVal, eval_f32_binop, eval_i32_binop, eval_i64_binop,
-    eval_simd_binop, mem_load_bytes, run_metered
+    eval_simd_binop, mem_load_bytes, run_metered, step
 from VerifiedWasmSpec.Syntax use
-    FloatBinOp, I32BinOp, I64BinOp, Instr as WasmInstr, MemArg, SimdOp, U32, U64, V128, WasmModule
+    FloatBinOp, I32BinOp, I64BinOp, Instr as WasmInstr, InstrSeq, MemArg, SimdOp, U32, U64, V128,
+    WasmModule
 from VerifiedWasmSpec.Validation use
     EngineConfig, StackState, ValCtx, check_instr, decode_uleb32, validate_module,
     validate_module_cfg
 from VerifiedWasmSpec.X86JitSpec use
-    EncodesX86Seq, JitMachineRun, RegTable, SandboxRegions, Theorem1_SandboxContainment,
-    Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches, sfi_ea64
+    IsUserState64, RegTable,
+    SandboxRegions, SimulatesChunkOnModel, SysVCalleeSavedPreserved, Theorem1_SandboxContainment,
+    Theorem2_SemanticEquivalence, ValidSandbox, WasmMachineConfig, WasmStepRelation,
+    X86MachineState, read_bytes_mem, read_u64_mem, sfi_ea64
 
--- Stage 1 Granular Sockets (LEB128, Opcode Typechecker & Full Binary Module Validator)
+-- ## Stage 1 Granular Sockets (LEB128, Opcode Typechecker & Full Binary Module Validator)
 pub record Stage1Leb128Socket : Type 0 where
   pub decode : List Byte → Option (Nat × List Byte)
   pub exact_uleb32 : (raw : List Byte) → decode raw ≡ decode_uleb32 raw
@@ -35,7 +42,7 @@ pub record Stage1ValidatorSocket : Type 0 where
       → decode_and_validate cfg raw ≡ some m
       → validate_module_cfg cfg m ≡ true
 
--- Stage 2 Granular Sockets (32/64-bit Integer ALU, IEEE-754 Canonical-NaN Float ALU, SFI Memory & Interpreter)
+-- ## Stage 2 Granular Sockets (32/64-bit Integer ALU, IEEE-754 Canonical-NaN Float ALU, SFI Memory & Interpreter)
 pub record Stage2Alu32Socket (op : I32BinOp) : Type 0 where
   pub eval : U32 → U32 → Result U32
   pub exact_w3c : (a b : U32) → eval a b ≡ eval_i32_binop op a b
@@ -61,69 +68,189 @@ pub record Stage2InterpreterSocket : Type 0 where
       → validate_module m ≡ true
       → exec_export fuel m func_idx args st ≡ run_metered fuel m func_idx args st
 
--- Stage 3 Per-Opcode x86-64 Lowering Sockets:
--- Directly bridge emitted bytes -> `X86.Decode.Decoder.decode` -> `X86.Insn.Instr.dispatch` -> W3C `Semantics.antt`!
+-- ## Stage 3 Per-Chunk x86-64 Lowering Sockets (Bound Directly to `ExecutesOnModel` & `ModelWp`)
+
 pub record Stage3RegAlu64Socket (op : I64BinOp) : Type 0 where
   pub emitted_bytes : List Byte
-  pub step_len : U64
-  pub x86_instr : Instr
-  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-  pub executes_on_x86_model :
-      X86Dispatches x86_instr step_len (λ r t.
-        Result.ok (get t.gpr Gpr.rax) ≡ eval_i64_binop op (get r.gpr Gpr.rax) (get r.gpr Gpr.rcx))
+  pub simulates_on_x86_model :
+      (sb : SandboxRegions) (g0 : RegTable) (a b out64 : U64)
+      → eval_i64_binop op a b ≡ Result.ok out64
+      → SimulatesChunkOnModel sb emitted_bytes
+          (λ st.
+            (st.regs.rip ≡ Bits.ofNat 64 sb.code_base)
+            × (st.regs.gpr ≡ g0)
+            × (get st.regs.gpr Gpr.rax ≡ a)
+            × (get st.regs.gpr Gpr.rcx ≡ b))
+          (Bits.ofNat 64 (sb.code_base + List.length emitted_bytes))
+          (λ final.
+            (get final.regs.gpr Gpr.rax ≡ out64)
+            × SysVCalleeSavedPreserved g0 final.regs.gpr)
 
 pub record Stage3RegAlu32Socket (op : I32BinOp) : Type 0 where
   pub emitted_bytes : List Byte
-  pub step_len : U64
-  pub x86_instr : Instr
-  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-  pub executes_and_zero_extends_on_x86_model :
-      X86Dispatches x86_instr step_len (λ r t.
-        (out32 : U32)
-        × (eval_i32_binop op (Bits.zext 32 (get r.gpr Gpr.rax)) (Bits.zext 32 (get r.gpr Gpr.rcx)) ≡ Result.ok out32)
-        × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32))
+  pub simulates_and_zero_extends_on_x86_model :
+      (sb : SandboxRegions) (g0 : RegTable) (a b out32 : U32)
+      → eval_i32_binop op a b ≡ Result.ok out32
+      → SimulatesChunkOnModel sb emitted_bytes
+          (λ st.
+            (st.regs.rip ≡ Bits.ofNat 64 sb.code_base)
+            × (st.regs.gpr ≡ g0)
+            × (get st.regs.gpr Gpr.rax ≡ Bits.zext 64 a)
+            × (get st.regs.gpr Gpr.rcx ≡ Bits.zext 64 b))
+          (Bits.ofNat 64 (sb.code_base + List.length emitted_bytes))
+          (λ final.
+            (get final.regs.gpr Gpr.rax ≡ Bits.zext 64 out32)
+            × SysVCalleeSavedPreserved g0 final.regs.gpr)
 
 pub record Stage3SfiAddrSocket : Type 0 where
   pub emitted_bytes : List Byte
-  pub step_len : U64
-  pub x86_instr : Instr
-  pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-  pub executes_sfi_ea64_on_x86_model :
-      X86Dispatches x86_instr step_len (λ r t.
-        (base32 off32 : U32)
-        → get r.gpr Gpr.rax ≡ Bits.zext 64 base32
-        → get r.gpr Gpr.rdx ≡ Bits.zext 64 off32
-        → get t.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
+  pub simulates_sfi_ea64_on_x86_model :
+      (sb : SandboxRegions) (g0 : RegTable) (base32 off32 : U32)
+      → SimulatesChunkOnModel sb emitted_bytes
+          (λ st.
+            (st.regs.rip ≡ Bits.ofNat 64 sb.code_base)
+            × (st.regs.gpr ≡ g0)
+            × (get st.regs.gpr Gpr.rax ≡ Bits.zext 64 base32)
+            × (get st.regs.gpr Gpr.rdx ≡ Bits.zext 64 off32))
+          (Bits.ofNat 64 (sb.code_base + List.length emitted_bytes))
+          (λ final.
+            (get final.regs.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
+            × SysVCalleeSavedPreserved g0 final.regs.gpr)
 
--- Stage 3 Whole-Function Baseline JIT Socket (Consistent, Non-Vacuous Execution Binding)
+-- SFI-guarded 32-bit guest linear-memory load lowering socket (`s3-lower-mem-load32-store32`):
+-- Executes emitted bytes on `x86-model`, loading `Bits.ofBytes 32 bs` into `rax` with `trap_code = 0`
+-- when in-bounds, and branching to the OOB trap handler (`trap_code = 3`) with ZERO out-of-sandbox
+-- memory accesses when `ea + 4 > mem_len` (even when `sb.mem_cap ≡ sb.mem_len`).
+pub record Stage3MemLoad32Socket (arg : MemArg) : Type 0 where
+  pub emitted_bytes : List Byte
+  pub simulates_sfi_load32_on_x86_model :
+      (sb : SandboxRegions) (ctx_addr : Nat) (guest_mem : List Byte) (base32 : U32)
+      → sb.mem_len ≡ List.length guest_mem
+      → sb.mem_base % 8 ≡ 0
+      → ctx_addr % 8 ≡ 0
+      → sb.scratch_base ≤ ctx_addr
+      → ctx_addr + 80 ≤ sb.scratch_base + sb.scratch_cap
+      → SimulatesChunkOnModel sb emitted_bytes
+          (λ st.
+            (st.regs.rip ≡ Bits.ofNat 64 sb.code_base)
+            × (get st.regs.gpr Gpr.rbx ≡ Bits.ofNat 64 ctx_addr)
+            × (get st.regs.gpr Gpr.rax ≡ Bits.zext 64 base32)
+            × (read_u64_mem st.mem ctx_addr ≡ Bits.ofNat 64 sb.mem_base)
+            × (read_u64_mem st.mem (ctx_addr + 8) ≡ Bits.ofNat 64 sb.mem_len)
+            × (read_u64_mem st.mem (ctx_addr + 48) ≡ 0 # 64)
+            × (read_bytes_mem st.mem sb.mem_base sb.mem_len ≡ guest_mem))
+          (Bits.ofNat 64 (sb.code_base + List.length emitted_bytes))
+          (λ final.
+            elim (mem_load_bytes guest_mem base32 arg 4) [
+              | Result.ok bs ↦
+                  (read_u64_mem final.mem (ctx_addr + 48) ≡ 0 # 64)
+                  × (get final.regs.gpr Gpr.rax ≡ Bits.zext 64 (Bits.ofBytes 32 bs))
+              | Result.trap _ ↦
+                  read_u64_mem final.mem (ctx_addr + 48) ≡ 3 # 64
+            ])
+
+-- PC-relative branch lowering socket (`s3-reloc-label-patcher` & `s3-lower-br-br-if-return`):
+-- Emitted 5-byte `jmp rel32` placed at `prefix_bytes` inside `full_code = prefix_bytes ++ emitted_bytes ++ suffix_bytes`
+-- executes on `x86-model` from `sb.code_base + List.length prefix_bytes` to exact `sb.code_base + target_off`.
+pub record Stage3BranchLoweringSocket (source_off target_off : Nat) : Type 0 where
+  pub emitted_bytes : List Byte
+  pub exact_rel32_len : List.length emitted_bytes ≡ 5
+  pub simulates_branch_on_x86_model :
+      (sb : SandboxRegions) (prefix_bytes suffix_bytes : List Byte)
+      → List.length prefix_bytes ≡ source_off
+      → target_off ≤ List.length (prefix_bytes ++ emitted_bytes ++ suffix_bytes)
+      → (source_off == target_off) ≡ false
+      → SimulatesChunkOnModel sb (prefix_bytes ++ emitted_bytes ++ suffix_bytes)
+          (λ st. st.regs.rip ≡ Bits.ofNat 64 (sb.code_base + source_off))
+          (Bits.ofNat 64 (sb.code_base + target_off))
+          (λ final. final.regs.rip ≡ Bits.ofNat 64 (sb.code_base + target_off))
+
+-- General Stage-3 Wasm instruction lowering simulation socket:
+-- Executing `emitted_bytes` on `x86-model` from any machine state related to Wasm configuration `cfg`
+-- reaches a machine state related to `step m cfg.fuel cfg.store cfg.frame (scons ins cfg.code)`
+-- with all model memory accesses strictly contained in `sb`.
+pub record Stage3ChunkSimulationSocket (m : WasmModule) (ins : WasmInstr) : Type 1 where
+  pub emitted_bytes : List Byte
+  pub RelConfig : SandboxRegions → WasmMachineConfig → X86MachineState → Type 0
+  pub RelStep : WasmStepRelation
+  pub simulates_wasm_step_on_x86_model :
+      (sb : SandboxRegions) (cfg : WasmMachineConfig)
+      → validate_module m ≡ true
+      → SimulatesChunkOnModel sb emitted_bytes
+          (λ st. (st.regs.rip ≡ Bits.ofNat 64 sb.code_base) × RelConfig sb cfg st)
+          (Bits.ofNat 64 (sb.code_base + List.length emitted_bytes))
+          (λ final.
+            RelStep sb (step m cfg.fuel cfg.store cfg.frame (InstrSeq.scons ins cfg.code)) final
+            × (IsUserState64 final.regs))
+
+-- ## Stage 3 Whole-Function & Whole-Module Baseline JIT Sockets (Zero Prover-Supplied Run/Trace/Accesses)
+
+pub record Stage3CompiledFuncSocket (m : WasmModule) (func_idx : Nat) : Type 0 where
+  pub emitted_bytes : List Byte
+  pub module_valid : validate_module m ≡ true
+  pub func_in_bounds : func_idx < List.length m.funcs
+  pub containment :
+      (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (st : Store)
+      → ValidSandbox sb → List.length emitted_bytes ≤ sb.code_len
+      → Theorem1_SandboxContainment sb emitted_bytes m func_idx fuel args st
+  pub equivalence :
+      (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (st : Store)
+      → ValidSandbox sb → List.length emitted_bytes ≤ sb.code_len
+      → Theorem2_SemanticEquivalence sb emitted_bytes m func_idx fuel args st
+
 pub record Stage3BaselineJitSocket : Type 0 where
   pub compile_func : WasmModule → (func_idx : Nat) → Option (List Byte)
-  pub trace_x86 : WasmModule → (func_idx : Nat) → List Instr
-  pub run_compiled :
-      WasmModule → (func_idx : Nat) → SandboxRegions → (fuel : Nat) → List WasmVal → Store → RegTable → JitMachineRun
-  pub init_regs_bound :
-      (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-      → (run_compiled m idx sb fuel args st iregs).init_regs ≡ iregs
+  pub compile_total :
+      (m : WasmModule) (idx : Nat)
+      → validate_module m ≡ true → idx < List.length m.funcs
+      → (bytes : List Byte) × (compile_func m idx ≡ some bytes)
   pub containment :
       (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
-      (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-      → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
-      → Theorem1_SandboxContainment sb bytes (trace_x86 m idx) (run_compiled m idx sb fuel args st iregs)
+      (fuel : Nat) (args : List WasmVal) (st : Store)
+      → validate_module m ≡ true → ValidSandbox sb → List.length bytes ≤ sb.code_len
+      → compile_func m idx ≡ some bytes
+      → Theorem1_SandboxContainment sb bytes m idx fuel args st
   pub equivalence :
       (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
-      (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-      → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
-      → Theorem2_SemanticEquivalence m idx fuel args st (run_compiled m idx sb fuel args st iregs)
+      (fuel : Nat) (args : List WasmVal) (st : Store)
+      → validate_module m ≡ true → ValidSandbox sb → List.length bytes ≤ sb.code_len
+      → compile_func m idx ≡ some bytes
+      → Theorem2_SemanticEquivalence sb bytes m idx fuel args st
 
--- Stage 4 Sockets: v128 SIMD Lane Equivalence & >= 2% (200 bps) Retired-Instruction Speed Ratchet
+-- ## Stage 4 Sockets: v128 SIMD Lane Equivalence, AVX2 `x86-model` Lowering & >= 2% Speed Ratchets
+
 pub record Stage4SimdLaneSocket (op : SimdOp) : Type 0 where
   pub eval : V128 → V128 → V128
   pub exact_lanes : (a b : V128) → eval a b ≡ eval_simd_binop op a b
+
+pub record Stage4Avx2SimdLoweringSocket (op : SimdOp) : Type 0 where
+  pub emitted_bytes : List Byte
+  pub simulates_avx2_on_x86_model :
+      (sb : SandboxRegions) (g0 : RegTable) (a b : V128)
+      → SimulatesChunkOnModel sb emitted_bytes
+          (λ st.
+            (st.regs.rip ≡ Bits.ofNat 64 sb.code_base)
+            × (st.regs.gpr ≡ g0)
+            × (st.regs.cr4.osxsave ≡ true)
+            × (st.regs.xcr0.sse ≡ true)
+            × (st.regs.xcr0.avx ≡ true)
+            × (Bits.zext 128 (get st.regs.vec (0 # 5)) ≡ a)
+            × (Bits.zext 128 (get st.regs.vec (1 # 5)) ≡ b))
+          (Bits.ofNat 64 (sb.code_base + List.length emitted_bytes))
+          (λ final.
+            (Bits.zext 128 (get final.regs.vec (0 # 5)) ≡ eval_simd_binop op a b)
+            × SysVCalleeSavedPreserved g0 final.regs.gpr)
 
 pub record Stage4RatchetSocket (A B : Type 0) : Type 0 where
   pub baseline : A → B
   pub candidate : A → B
   pub semantic_equiv : (x : A) → candidate x ≡ baseline x
+  pub baseline_ir : Nat
+  pub candidate_ir : Nat
+  pub min_2pct_improvement : candidate_ir * 10000 < baseline_ir * 9801
+
+pub record Stage4JitRatchetSocket : Type 0 where
+  pub candidate_jit : Stage3BaselineJitSocket
   pub baseline_ir : Nat
   pub candidate_ir : Nat
   pub min_2pct_improvement : candidate_ir * 10000 < baseline_ir * 9801

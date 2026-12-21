@@ -6,8 +6,9 @@
   "repository": "https://github.com/MuncleUscles/verified-wasm",
   "platform": "https://pnp.fun",
   "license": "Apache-2.0",
-  "scope": "Pure standard W3C WebAssembly Core 2.0 runtime + single-pass W^X x86-64-v3 JIT proved to machine bytes in Rattle + Dual-Kernel AnTT with 0 axioms",
-  "drop_in_package": {
+  "scope": "W3C WebAssembly subset runtime + single-pass W^X x86-64-v3 baseline JIT (4/180 sockets proved = 2.2%, 164 open UNVERIFIED_STUB sockets, 12 Stage-4 speed ratchets) in Rattle + Dual-Kernel AnTT (x86-model, research preview)",
+  "research_preview_caveat": "Rattle and AnTT (https://github.com/anthropics/rattle) are an unmaintained, unaudited research preview with known soundness gaps; Anthropic warns not to use Rattle in production or to verify untrusted code.",
+  "starter_preview_package": {
     "zero_docker_linux_x86_64": true,
     "rust_cargo_git": "https://github.com/MuncleUscles/verified-wasm",
     "c_header": "include/verified_wasm.h",
@@ -79,7 +80,7 @@
     }
   },
   "security": {
-    "locked_tcb_files": 87,
+    "locked_tcb_files": 93,
     "redteam_exploits_caught": "98/98",
     "axioms_allowed": 0
   }
