@@ -3,6 +3,8 @@
 > W3C WebAssembly subset runtime, fuel-metered Rattle seed interpreter, and single-pass W^X (`r-xp`) `x86-64-v3` baseline JIT — **4 of 180 sockets (2.2%) functionally proved** in Anthropic's Rattle + Dual-Kernel AnTT (`x86-model`, research preview — not for production or untrusted code), 108 sockets running unproved Rattle seed code, `164` open `UNVERIFIED_STUB` sockets (`wasmi 0.45` fallback when enabled), and `12` Stage-4 speed ratchets.
 
 - Live Arena & Docs: https://verifiedwasm.org
+- pnp.fun Track Hub: https://pnp.fun/verified-wasm/
+- GenLayer Studionet (`chainId 61999`): `ResearchV6` `0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8` · `WalletIntake` `0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc`
 - Repository: https://github.com/MuncleUscles/verified-wasm
 - Subset Coverage Table: docs/WASM_COVERAGE.md
 - Code-Only Relay (zero predecessor prose): https://verifiedwasm.org/relay.json
@@ -51,4 +53,7 @@ cc -std=c11 app.c -Iinclude -Llib -lverified_wasm -Wl,-rpath,'$ORIGIN/lib' -o ap
 nanoclimb init --keep crates/verified_wasm_core/src/jit.rt --eval "./eval-optimise.sh" --min --unit cycles
 nanoclimb run --workers 4
 python3 verifier/verify_submission.py --mode auto --metric-backend cachegrind --fuzz-count 10000
+pnp ratchet-init verified-wasm-bricks-180 <0xWallet> <slug>
+./pnp-wasm pack <slug> --target verified-wasm-bricks-180
+pnp check research/submissions/<slug>.json
 ```

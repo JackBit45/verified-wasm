@@ -1,0 +1,196 @@
+name: Open research adjudication
+run-name: ${{ inputs.recover_run && 'Automatic research recovery' || github.event.issue.title || 'Open research adjudication' }}
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      recover_run:
+        description: Failed main-branch run ID or deployment catch-up
+        required: false
+        type: string
+      comment_id:
+        description: Original PR-author signed comment ID to process or resume
+        required: false
+        type: string
+  schedule:
+    - cron: '*/15 * * * *'
+permissions:
+  contents: write
+  pull-requests: write
+  checks: write
+  actions: write
+  packages: read
+jobs:
+  # Runs outside the executor queue. A comment-triggered run with nothing to do stops here.
+  gate:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'created' && github.event.issue.pull_request && (startsWith(github.event.comment.body, 'Open-Mathematics-Claim: ') || startsWith(github.event.comment.body, 'Open-Mathematics-Process: ') || startsWith(github.event.comment.body, 'Open-Mathematics-Retry: '))))
+    environment: protocol
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: protocol
+    env:
+      OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/problem
+    outputs:
+      work: ${{ steps.gate.outputs.work }}
+    steps:
+      - name: Read this exact reviewed problem configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: problem
+          persist-credentials: false
+      - name: Read the pinned protocol implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ec93fb956f311132ace099720a9920038e09c8a7
+          path: protocol
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: protocol/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Check for work before queueing for the executor
+        id: gate
+        run: node github/open-select.mjs --gate
+        env:
+          OPEN_INTAKE_SINCE: ${{ vars.OPEN_INTAKE_SINCE || '' }}
+          OPEN_INTAKE_CAP: ${{ vars.OPEN_INTAKE_CAP || '' }}
+          OPEN_INTAKE_UNCREDITED_POOL: ${{ vars.OPEN_INTAKE_UNCREDITED_POOL || '' }}
+          OPEN_INTAKE_FAILURE_LOCKOUT: ${{ vars.OPEN_INTAKE_FAILURE_LOCKOUT || '' }}
+          OPEN_INTAKE_LOCKOUT_SINCE: ${{ vars.OPEN_INTAKE_LOCKOUT_SINCE || '' }}
+          OPEN_GATE_MAX_WAITING: ${{ vars.OPEN_GATE_MAX_WAITING || '' }}
+          OPEN_GATE_SCHEDULE_MAX_WAITING: ${{ vars.OPEN_GATE_SCHEDULE_MAX_WAITING || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          STUDIO_API_KEY: ${{ secrets.STUDIO_API_KEY }}
+      - name: Confirm deployment catch-up
+        if: steps.gate.outputs.deployment_catchup == 'true'
+        run: echo 'Verified the deployment catch-up checkout.'
+  process:
+    needs: gate
+    # The gate is only a filter: selection is repeated under the lock, and a failed gate lets the run through.
+    if: >-
+      ${{ !cancelled() && needs.gate.result != 'skipped' &&
+      (needs.gate.result != 'success' || needs.gate.outputs.work != 'false') }}
+    environment: protocol
+    concurrency:
+      group: research-executor
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-24.04
+    # 90 minutes, or the long job's budget plus 30 (OPEN_WORKER_BUDGET_MINUTES: 120, 180, 240, 300).
+    timeout-minutes: ${{ fromJSON('{"120":150,"180":210,"240":270,"300":330}')[format('{0}', vars.OPEN_WORKER_BUDGET_MINUTES)] || 90 }}
+    defaults:
+      run:
+        working-directory: protocol
+    env:
+      OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/problem
+      OPEN_INTAKE_STATIC: ${{ vars.OPEN_INTAKE_STATIC || '' }}
+      OPEN_INTAKE_TARGET: ${{ vars.OPEN_INTAKE_TARGET || '' }}
+      OPEN_INTAKE_TRIVIAL: ${{ vars.OPEN_INTAKE_TRIVIAL || '' }}
+      OPEN_INTAKE_DUPLICATE: ${{ vars.OPEN_INTAKE_DUPLICATE || '' }}
+      OPEN_INTAKE_TRIVIAL_THRESHOLD: ${{ vars.OPEN_INTAKE_TRIVIAL_THRESHOLD || '' }}
+      OPEN_INTAKE_PROBE_SECONDS: ${{ vars.OPEN_INTAKE_PROBE_SECONDS || '' }}
+      OPEN_INTAKE_SINCE: ${{ vars.OPEN_INTAKE_SINCE || '' }}
+      OPEN_INTAKE_CAP: ${{ vars.OPEN_INTAKE_CAP || '' }}
+      OPEN_INTAKE_UNCREDITED_POOL: ${{ vars.OPEN_INTAKE_UNCREDITED_POOL || '' }}
+      OPEN_INTAKE_FAILURE_LOCKOUT: ${{ vars.OPEN_INTAKE_FAILURE_LOCKOUT || '' }}
+      OPEN_INTAKE_LOCKOUT_SINCE: ${{ vars.OPEN_INTAKE_LOCKOUT_SINCE || '' }}
+      # Passed only when it is one of the budgets the timeout above knows.
+      OPEN_WORKER_BUDGET_MINUTES: ${{ contains(fromJSON('["120","180","240","300"]'), vars.OPEN_WORKER_BUDGET_MINUTES) && vars.OPEN_WORKER_BUDGET_MINUTES || '' }}
+      OPEN_PREVERIFY_SWEEP: ${{ vars.OPEN_PREVERIFY_SWEEP || '' }}
+      OPEN_WORKER_PIPELINE: ${{ vars.OPEN_WORKER_PIPELINE || '' }}
+      OPEN_WORKER_CONCURRENCY: ${{ vars.OPEN_WORKER_CONCURRENCY || '' }}
+      OPEN_WORKER_READ_AHEAD: ${{ vars.OPEN_WORKER_READ_AHEAD || '' }}
+      OPEN_WORKER_ACT_ON_ACCEPTED: ${{ vars.OPEN_WORKER_ACT_ON_ACCEPTED || '' }}
+      OPEN_WORKER_CREDIT_AFTER_FINALITY: ${{ vars.OPEN_WORKER_CREDIT_AFTER_FINALITY || '' }}
+      OPEN_WORKER_SHORT_RECEIPTS: ${{ vars.OPEN_WORKER_SHORT_RECEIPTS || '' }}
+      OPEN_WORKER_PREVERIFY_WAIT: ${{ vars.OPEN_WORKER_PREVERIFY_WAIT || '' }}
+    steps:
+      - name: Read this exact reviewed problem configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: problem
+          persist-credentials: false
+      - name: Read the pinned protocol implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ec93fb956f311132ace099720a9920038e09c8a7
+          path: protocol
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: protocol/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Select a valid signed claim
+        id: claim
+        timeout-minutes: 90
+        run: node github/open-select.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_READ_TOKEN: ${{ secrets.EXECUTOR_GITHUB_TOKEN || '' }}
+          STUDIO_API_KEY: ${{ secrets.STUDIO_API_KEY }}
+          # The gate already waited for the wallet submission outside the lock.
+          OPEN_SELECT_INTAKE_POLL: ${{ needs.gate.result == 'success' && '0' || '1' }}
+      - name: Build pinned isolated Lean
+        if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_lean != 'false'
+        timeout-minutes: 90
+        run: bash github/build-full-lean-v7.sh
+        env:
+          FULL_LEAN_V7_IMAGE: ${{ vars.FULL_LEAN_V7_IMAGE || '' }}
+      - name: Build pinned isolated ratchet checker
+        if: steps.claim.outputs.comment_id != '' && steps.claim.outputs.needs_ratchet != 'false'
+        timeout-minutes: 90
+        run: bash github/build-ratchet-v1.sh
+        env:
+          RATCHET_V1_IMAGE: ${{ vars.RATCHET_V1_IMAGE || '' }}
+      - name: Verify and implement GenLayer's final decision
+        id: primary
+        if: steps.claim.outputs.comment_id != ''
+        timeout-minutes: 90
+        continue-on-error: true
+        run: node github/open-worker.mjs
+        env:
+          REVIEW_RETRY_HASH: ${{ steps.claim.outputs.retry_hash }}
+          CLAIM_COMMENT_ID: ${{ steps.claim.outputs.comment_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_READ_TOKEN: ${{ secrets.EXECUTOR_GITHUB_TOKEN || '' }}
+          VERIFIER_SIGNING_KEY: ${{ secrets.VERIFIER_SIGNING_KEY }}
+          EXECUTOR_SIGNING_KEY: ${{ secrets.EXECUTOR_SIGNING_KEY }}
+          STUDIO_API_KEY: ${{ secrets.STUDIO_API_KEY }}
+      # A run that holds the lock drains the queue with or without its own claim.
+      # A recorded contributor claim failure (settled_claim_failure=true) keeps the warm runner draining;
+      # an unhandled infra or fatal error skips the drain and fails the job below.
+      - name: Batch-drain pre-verified claims
+        if: ${{ success() && steps.claim.outputs.handoff != 'true' && (steps.primary.outcome == 'success' || steps.primary.outcome == 'skipped' || steps.primary.outputs.settled_claim_failure == 'true') }}
+        run: node github/open-batch-drain.mjs
+        env:
+          PRIMARY_COMMENT_ID: ${{ steps.claim.outputs.comment_id }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_READ_TOKEN: ${{ secrets.EXECUTOR_GITHUB_TOKEN || '' }}
+          VERIFIER_SIGNING_KEY: ${{ secrets.VERIFIER_SIGNING_KEY }}
+          EXECUTOR_SIGNING_KEY: ${{ secrets.EXECUTOR_SIGNING_KEY }}
+          STUDIO_API_KEY: ${{ secrets.STUDIO_API_KEY }}
+      - name: Fail if primary step hit an unhandled error
+        if: ${{ !cancelled() && steps.primary.outcome == 'failure' && steps.primary.outputs.settled_claim_failure != 'true' }}
+        run: exit 1
+      # Same executor key as the worker, so it runs inside this job instead of re-entering the queue.
+      - name: Reconcile native GitHub identity and points
+        if: ${{ !cancelled() && steps.claim.outputs.handoff != 'true' }}
+        run: node github/sync-accounts.mjs ../problem
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_READ_TOKEN: ${{ secrets.EXECUTOR_GITHUB_TOKEN || '' }}
+          EXECUTOR_SIGNING_KEY: ${{ secrets.EXECUTOR_SIGNING_KEY }}

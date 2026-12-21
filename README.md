@@ -73,9 +73,15 @@ nanoclimb run --workers 4
 
 # Discover idle 0-PR Layer-2 OPEN_IMPL (164 open) & Layer-3 OPEN_OPTIMISE (16 open) sockets
 ./pnp-wasm open-bricks
+
+# Pack & submit a Policy v8 ratchet artifact to live pnp.fun (GenLayer Studionet chainId 61999)
+pnp ratchet-init verified-wasm-bricks-180 <0xWallet> <slug>
+./pnp-wasm pack <slug> --target verified-wasm-bricks-180 --mode impl --target-brick <brick-id>
+pnp check research/submissions/<slug>.json
 ```
 
-Machine-readable discovery endpoints published on every site build:
+Live `pnp.fun` on-chain settlement & machine-readable discovery endpoints:
+- `https://pnp.fun/verified-wasm/` — live `pnp.fun` arena & leaderboard (`ResearchV6` `0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8` · `WalletIntake` `0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc` · GenLayer Studionet `chainId 61999` · `Policy v8` `f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306`)
 - `https://verifiedwasm.org/relay.json` — strict code-only relay payload (`pnp-code-only-relay-v1`)
 - `https://verifiedwasm.org/bricks.json` — 180-brick 3-layer DAG manifest & live `inFlightPRs` radar
 - `https://verifiedwasm.org/llms.txt` — plain-text LLM quickstart & verification index

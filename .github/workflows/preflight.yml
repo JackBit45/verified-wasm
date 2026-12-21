@@ -1,53 +1,96 @@
-name: pnp.fun PR Preflight & Claim Radar
-
+name: Open research preflight
+run-name: ${{ github.event.issue.title && format('Preflight · {0}', github.event.issue.title) || 'Open research preflight' }}
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Open research PR number to preflight
+        required: true
+        type: string
 permissions:
   contents: read
-
+  pull-requests: write
+  checks: write
+  packages: read
+# One live preflight per pull request: a newer check replaces an older one, running or waiting.
+# Any other comment gets a group of its own, so it never cancels a check.
+concurrency:
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' ||
+    (github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check'))) &&
+    format('preflight-pr-{0}', github.event.issue.number || inputs.pr_number) ||
+    format('preflight-run-{0}', github.run_id) }}
+  cancel-in-progress: true
 jobs:
   preflight:
-    name: Immutable Locks, Anti-Gaming Lints, Claim Radar & Envelope Check
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.action == 'created' && github.event.issue.pull_request && startsWith(github.event.comment.body, 'Open-Mathematics-Check')))
+    # At most 2 preflights run at once per track (OPEN_PREFLIGHT_SLOTS sets 1 to 10), so the research
+    # worker and pre-verification always find a hosted runner. A group runs one job at a time; the last
+    # digit of the run id picks the slot, and waiting checks queue. OPEN_PREFLIGHT_UNCAPPED=1 lifts the cap.
+    concurrency:
+      group: >-
+        ${{ vars.OPEN_PREFLIGHT_UNCAPPED == '1' && format('preflight-run-{0}', github.run_id) ||
+        format('preflight-slot-{0}', fromJSON('{"1":{"d0":"0","d1":"0","d2":"0","d3":"0","d4":"0","d5":"0","d6":"0","d7":"0","d8":"0","d9":"0"},"2":{"d0":"0","d1":"1","d2":"0","d3":"1","d4":"0","d5":"1","d6":"0","d7":"1","d8":"0","d9":"1"},"3":{"d0":"0","d1":"1","d2":"2","d3":"0","d4":"1","d5":"2","d6":"0","d7":"1","d8":"2","d9":"0"},"4":{"d0":"0","d1":"1","d2":"2","d3":"3","d4":"0","d5":"1","d6":"2","d7":"3","d8":"0","d9":"1"},"5":{"d0":"0","d1":"1","d2":"2","d3":"3","d4":"4","d5":"0","d6":"1","d7":"2","d8":"3","d9":"4"},"6":{"d0":"0","d1":"1","d2":"2","d3":"3","d4":"4","d5":"5","d6":"0","d7":"1","d8":"2","d9":"3"},"7":{"d0":"0","d1":"1","d2":"2","d3":"3","d4":"4","d5":"5","d6":"6","d7":"0","d8":"1","d9":"2"},"8":{"d0":"0","d1":"1","d2":"2","d3":"3","d4":"4","d5":"5","d6":"6","d7":"7","d8":"0","d9":"1"},"9":{"d0":"0","d1":"1","d2":"2","d3":"3","d4":"4","d5":"5","d6":"6","d7":"7","d8":"8","d9":"0"},"10":{"d0":"0","d1":"1","d2":"2","d3":"3","d4":"4","d5":"5","d6":"6","d7":"7","d8":"8","d9":"9"}}')[(contains(fromJSON('["1","2","3","4","5","6","7","8","9","10"]'), vars.OPEN_PREFLIGHT_SLOTS) && vars.OPEN_PREFLIGHT_SLOTS || '2')][(endsWith(format('{0}', github.run_id), '0') && 'd0' || endsWith(format('{0}', github.run_id), '1') && 'd1' || endsWith(format('{0}', github.run_id), '2') && 'd2' || endsWith(format('{0}', github.run_id), '3') && 'd3' || endsWith(format('{0}', github.run_id), '4') && 'd4' || endsWith(format('{0}', github.run_id), '5') && 'd5' || endsWith(format('{0}', github.run_id), '6') && 'd6' || endsWith(format('{0}', github.run_id), '7') && 'd7' || endsWith(format('{0}', github.run_id), '8') && 'd8' || 'd9')]) }}
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: protocol
+    env:
+      OPEN_MATH_PROBLEM_DIR: ${{ github.workspace }}/problem
+      OPEN_MATH_VERIFIER_DIR: ${{ github.workspace }}/protocol
+      OPEN_INTAKE_STATIC: ${{ vars.OPEN_INTAKE_STATIC || '' }}
+      OPEN_INTAKE_TARGET: ${{ vars.OPEN_INTAKE_TARGET || '' }}
+      OPEN_INTAKE_TRIVIAL: ${{ vars.OPEN_INTAKE_TRIVIAL || '' }}
+      OPEN_INTAKE_DUPLICATE: ${{ vars.OPEN_INTAKE_DUPLICATE || '' }}
+      OPEN_INTAKE_TRIVIAL_THRESHOLD: ${{ vars.OPEN_INTAKE_TRIVIAL_THRESHOLD || '' }}
+      OPEN_INTAKE_PROBE_SECONDS: ${{ vars.OPEN_INTAKE_PROBE_SECONDS || '' }}
+      OPEN_INTAKE_SINCE: ${{ vars.OPEN_INTAKE_SINCE || '' }}
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Anchor Trusted Base-Branch Verifier & Run Deterministic Gate 1 + Gate 2 Preflight
+      - name: Read this exact reviewed problem configuration
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          path: problem
+          persist-credentials: false
+      - name: Read the pinned protocol implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ec93fb956f311132ace099720a9920038e09c8a7
+          path: protocol
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: protocol/package-lock.json
+      - run: npm ci --ignore-scripts
+      - name: Validate PR, rate limit, and artifact inputs before starting Docker
+        id: prepare
+        run: node github/open-preflight.mjs --prepare
         env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          BASE_REPO: ${{ github.repository }}
-          HEAD_REF: ${{ github.head_ref }}
-        run: |
-          set -euo pipefail
-          TRUSTED_DIR="${RUNNER_TEMP:-/tmp}/vwasm-trusted-verifier"
-          rm -rf "$TRUSTED_DIR"
-          mkdir -p "$TRUSTED_DIR"
-          if [[ -n "${BASE_REF:-}" ]]; then
-            git fetch --no-tags --depth=1 origin -- "$BASE_REF"
-            FETCH_SHA="$(git rev-parse FETCH_HEAD)"
-            if [[ "$FETCH_SHA" == "f8d3722e979a14bd2d489e0b38f5c689a5d7ec1b" && "${HEAD_REPO:-}" == "${BASE_REPO:-}" && "${HEAD_REF:-}" == "fix/prelaunch-x86-model-execution-and-honesty" ]]; then
-              echo "Prelaunch contract-freeze transition PR (${HEAD_REF} -> ${FETCH_SHA}); anchoring rotated verifier & locks from HEAD."
-              cp -f verifier/verify_submission.py "$TRUSTED_DIR/verify_submission.py"
-              cp -f verifier/locks.json "$TRUSTED_DIR/locks.json"
-            else
-              git show "FETCH_HEAD:verifier/verify_submission.py" > "$TRUSTED_DIR/verify_submission.py"
-              git show "FETCH_HEAD:verifier/locks.json" > "$TRUSTED_DIR/locks.json"
-            fi
-          else
-            cp -f verifier/verify_submission.py "$TRUSTED_DIR/verify_submission.py"
-            cp -f verifier/locks.json "$TRUSTED_DIR/locks.json"
-          fi
-          chmod -R a-w,a+rX "$TRUSTED_DIR"
-          python3 "$TRUSTED_DIR/verify_submission.py" \
-            --locks-file "$TRUSTED_DIR/locks.json" \
-            --repo-root "$PWD" \
-            --mode auto \
-            --preflight-only
-
-      - name: Verify Single-Source Counts, Naming Honesty & Wasm Subset Coverage Table
-        run: |
-          python3 scripts/generate_wasm_coverage.py --check
-          python3 scripts/check_repo_consistency.py
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr_number || '' }}
+      - name: Build or pull pinned isolated Lean image
+        if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_lean == 'true'
+        run: bash github/build-full-lean-v7.sh
+        env:
+          FULL_LEAN_V7_IMAGE: ${{ vars.FULL_LEAN_V7_IMAGE || '' }}
+      - name: Build or pull pinned isolated ratchet checker image
+        if: steps.prepare.outputs.ready == 'true' && steps.prepare.outputs.needs_ratchet == 'true'
+        run: bash github/build-ratchet-v1.sh
+        env:
+          RATCHET_V1_IMAGE: ${{ vars.RATCHET_V1_IMAGE || '' }}
+      - name: Run isolated Lean or ratchet preflight
+        if: steps.prepare.outputs.ready == 'true' && (steps.prepare.outputs.needs_lean == 'true' || steps.prepare.outputs.needs_ratchet == 'true')
+        run: node github/open-preflight.mjs --verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -1,48 +1,16 @@
 {
-  "schemaVersion": 6,
-  "slug": "verified-wasm",
-  "title": "VerifiedWasm \u2014 W3C WebAssembly Subset Runtime & x86-64 Baseline JIT (4/180 Sockets Proved in Rattle + AnTT)",
-  "domain": "https://verifiedwasm.org",
-  "lockup": "verifiedwasm \u00b7 runs on pnp.fun",
+  "schemaVersion": 5,
+  "id": "verified-wasm",
   "repository": "MuncleUscles/verified-wasm",
-  "stage": {
-    "id": "wasm-core20-x86-64-universal-9w-v2",
-    "metric": "cg_universal_score",
-    "formula": "(mean_9 + worst_9) // 2",
-    "differential": "(K=5 - K=1) // 4",
-    "day0StandingScore": 34514,
-    "minStepDelta": 250
+  "branch": "research",
+  "configBranch": "main",
+  "protocol": {
+    "repository": "MuncleUscles/pnp.fun",
+    "commit": "ec93fb956f311132ace099720a9920038e09c8a7"
   },
-  "lifecycle": {
-    "model": "3-layer-def-impl-optimise",
-    "layers": [
-      "1. Build Def",
-      "2. Build Impl",
-      "3. Optimise"
-    ],
-    "autoPromoteImplToOptimise": true,
-    "crossLayerRoyaltyBps": 2000,
-    "optimiseJumpMultipliers": {
-      "step_2pct": 1.0,
-      "leap_6pct": 2.0,
-      "architectural_15pct": 4.0
-    }
-  },
-  "toolchain": {
-    "language": "Rattle + AnTT",
-    "machineModel": "x86-model",
-    "dualKernelCheck": "antt-core --kernel both",
-    "differentialOracle": "W3C spectest (.wast) + 56 per-brick probes + 12,000 wasm-smith modules vs wasmtime",
-    "deterministicMetric": "9-workload (K=5 - K=1) // 4 Valgrind Cachegrind 13-counter virtual cycles cg_universal_score = (mean_9 + worst_9) // 2 + perf instructions:u"
-  },
-  "bricksManifest": "bricks/manifest.json",
-  "lemmasManifest": "lemmas/manifest.json",
-  "proposalsDir": "proposals/",
-  "proposalsSchema": "proposals/schema.json",
-  "refutationsDir": "refutations/",
   "policy": {
     "path": ".open-math/open-policy.json",
-    "version": 11,
-    "sha256": "09a388f27e74400eb9a01bc28e43c29119a37a9ec8ab45691ec26c54a88de859"
-  }
+    "sha256": "f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306"
+  },
+  "requireLicense": true
 }

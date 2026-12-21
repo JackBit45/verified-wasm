@@ -1,0 +1,97 @@
+name: Intake Cap
+on:
+  pull_request_target:
+    types: [opened, reopened, edited]
+    branches: [research]
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  check:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.pull_request.base.ref == 'research' &&
+      (github.event.action != 'edited' || github.event.changes.base != null) &&
+      (vars.OPEN_INTAKE_CAP == 'report' || vars.OPEN_INTAKE_CAP == 'enforce')
+    concurrency:
+      group: intake-cap-${{ github.repository }}-author-${{ github.event.pull_request.user.id }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read reviewed problem configuration from main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          path: problem
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Read the pinned protocol implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ec93fb956f311132ace099720a9920038e09c8a7
+          path: protocol
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: protocol/package-lock.json
+      - working-directory: protocol
+        run: npm ci --ignore-scripts
+      - name: Check contributor in-flight cap
+        run: node protocol/github/open-intake-cap.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPEN_PROBLEM_DIR: problem
+          OPEN_INTAKE_CAP: ${{ vars.OPEN_INTAKE_CAP || '' }}
+          OPEN_INTAKE_UNCREDITED_POOL: ${{ vars.OPEN_INTAKE_UNCREDITED_POOL || '' }}
+          OPEN_INTAKE_FAILURE_LOCKOUT: ${{ vars.OPEN_INTAKE_FAILURE_LOCKOUT || '' }}
+          OPEN_INTAKE_LOCKOUT_SINCE: ${{ vars.OPEN_INTAKE_LOCKOUT_SINCE || '' }}
+  sweep:
+    if: >-
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      (vars.OPEN_INTAKE_CAP == 'report' || vars.OPEN_INTAKE_CAP == 'enforce')
+    concurrency:
+      group: intake-cap-sweep-${{ github.repository }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Read reviewed problem configuration from main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          path: problem
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Read the pinned protocol implementation
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: MuncleUscles/pnp.fun
+          ref: ec93fb956f311132ace099720a9920038e09c8a7
+          path: protocol
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22.22.0
+          cache: npm
+          cache-dependency-path: protocol/package-lock.json
+      - working-directory: protocol
+        run: npm ci --ignore-scripts
+      - name: Sweep unclaimed over-cap pull requests
+        run: node protocol/github/open-intake-cap.mjs --sweep
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPEN_PROBLEM_DIR: problem
+          OPEN_INTAKE_CAP: ${{ vars.OPEN_INTAKE_CAP || '' }}
+          OPEN_INTAKE_UNCREDITED_POOL: ${{ vars.OPEN_INTAKE_UNCREDITED_POOL || '' }}
+          OPEN_INTAKE_FAILURE_LOCKOUT: ${{ vars.OPEN_INTAKE_FAILURE_LOCKOUT || '' }}
+          OPEN_INTAKE_LOCKOUT_SINCE: ${{ vars.OPEN_INTAKE_LOCKOUT_SINCE || '' }}
+          OPEN_INTAKE_SWEEP_MAX_CLOSE: ${{ vars.OPEN_INTAKE_SWEEP_MAX_CLOSE || '' }}

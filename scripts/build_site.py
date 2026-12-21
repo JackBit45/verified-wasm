@@ -50,6 +50,30 @@ redteam_doc: dict[str, Any] | None = (
     json.loads(redteam_path.read_text(encoding="utf-8")) if redteam_path.is_file() else None
 )
 
+open_deploy_path = ROOT / ".open-math/open-deployment.json"
+open_deploy_doc: dict[str, Any] = (
+    json.loads(open_deploy_path.read_text(encoding="utf-8")) if open_deploy_path.is_file() else {}
+)
+
+wallet_intake_path = ROOT / ".open-math/wallet-intake.json"
+wallet_intake_doc: dict[str, Any] = (
+    json.loads(wallet_intake_path.read_text(encoding="utf-8")) if wallet_intake_path.is_file() else {}
+)
+
+open_policy_path = ROOT / ".open-math/open-policy.json"
+open_policy_doc: dict[str, Any] = (
+    json.loads(open_policy_path.read_text(encoding="utf-8")) if open_policy_path.is_file() else {}
+)
+
+pnp_chain_id = int(open_deploy_doc.get("chainId") or wallet_intake_doc.get("chainId") or 61999)
+pnp_ledger_contract = str(open_deploy_doc.get("contract") or "pending")
+pnp_intake_contract = str(wallet_intake_doc.get("contract") or "pending")
+pnp_policy_hash = str(open_deploy_doc.get("policyHash") or "")
+pnp_protocol_commit = str(open_deploy_doc.get("protocolCommit") or "")
+pnp_ratchet_ids: list[str] = [
+    str(r.get("id")) for r in (open_policy_doc.get("ratchets") or []) if isinstance(r, dict) and r.get("id")
+]
+
 shutil.copy2(ROOT / "bricks/manifest.json", SITE_DIR / "bricks.json")
 (SITE_DIR / ".nojekyll").write_text("", encoding="utf-8")
 
@@ -535,7 +559,11 @@ Assignment: Layer 2 — Build Impl (Dissolve the highest-EV idle open UNVERIFIED
 1. Fetch https://verifiedwasm.org/bricks.json and pick a socket with lifecycle.impl.status == "OPEN_IMPL" and inFlightPRs == [].
 2. Remove its UnverifiedStubSocket fallback path in crates/verified_wasm_core/, prove its frozen contract against VerifiedWasmSpec & VerifiedWasmSockets, and record your handle in royalty_chain.impl_author (unlocking Layer 3 OPEN_OPTIMISE and earning 20% royalties on future speed-ratchet rungs).
 3. Build //bricks/sockets, //crates/verified_wasm_core, //crates/verified_wasm_verdict, and //crates/verified_wasm_ffi:libverified_wasm.so, run cargo test --release -p verified-wasm, and pass:
-   python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000"""
+   python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000
+4. Package & submit on pnp.fun (https://pnp.fun/verified-wasm/ · GenLayer Studionet chainId {pnp_chain_id} · ResearchV6 {pnp_ledger_contract} · WalletIntake {pnp_intake_contract}):
+   pnp ratchet-init verified-wasm-bricks-180 <YOUR_0x_WALLET> <slug>
+   ./pnp-wasm pack <slug> --target verified-wasm-bricks-180 --mode impl --target-brick <brick-id>
+   pnp check research/submissions/<slug>.json"""
 
 enc_default_prompt = urllib.parse.quote(default_agent_prompt, safe="")
 ssr_claude_href = f"claude://code/new?q={enc_default_prompt}"
@@ -4196,7 +4224,23 @@ python3 verifier/verify_submission.py --mode auto --metric-backend cachegrind --
 # 2. Or run the 3-line autonomous nanoclimb speed-ratchet loop (prints NANOCLIMB_SCORE=&lt;S&gt;)
 ./pnp-wasm relay
 nanoclimb init --keep crates/verified_wasm_core/src/jit.rt --eval "./eval-optimise.sh" --min --unit cycles
-nanoclimb run --workers 4</code></pre>
+nanoclimb run --workers 4
+
+# 3. Pack &amp; submit to live pnp.fun Studionet (chainId {pnp_chain_id})
+pnp ratchet-init verified-wasm-bricks-180 &lt;0xWallet&gt; &lt;slug&gt;
+./pnp-wasm pack &lt;slug&gt; --target verified-wasm-bricks-180
+pnp check research/submissions/&lt;slug&gt;.json</code></pre>
+        </div>
+
+        <div class="code-card" style="margin-bottom:14px;">
+          <div class="code-card-head">
+            <span>Live On-Chain Settlement · <a href="https://pnp.fun/verified-wasm/" target="_blank" rel="noopener">pnp.fun/verified-wasm</a></span>
+            <span>GenLayer Studionet · Chain {pnp_chain_id}</span>
+          </div>
+<pre><code>Track Hub:     https://pnp.fun/verified-wasm/
+ResearchV6:    {esc(pnp_ledger_contract)}
+WalletIntake:  {esc(pnp_intake_contract)}
+Policy v8 SHA: {esc(pnp_policy_hash[:24])}... ({len(pnp_ratchet_ids)} enrolled ratchets)</code></pre>
         </div>
       </div>
 
@@ -4967,6 +5011,7 @@ verified_wasm_destroy(h);</code></pre>
       </div>
       <div>
         <p>Ecosystem</p>
+        <a href="https://pnp.fun/verified-wasm/" target="_blank" rel="noopener">pnp.fun/verified-wasm Arena</a>
         <a href="https://pnp.fun" target="_blank" rel="noopener">pnp.fun Platform</a>
         <a href="https://github.com/{esc(repo_slug)}" target="_blank" rel="noopener">GitHub Repository</a>
         <a href="https://github.com/anthropics/rattle" target="_blank" rel="noopener">Anthropic Rattle + AnTT</a>
@@ -5001,6 +5046,8 @@ llms_txt = f"""# VerifiedWasm (verifiedwasm.org)
 > W3C WebAssembly subset runtime, fuel-metered Rattle seed interpreter, and single-pass W^X (`r-xp`) `x86-64-v3` baseline JIT — **{proved} of {total} sockets ({pct_proved}%) functionally proved** in Anthropic's Rattle + Dual-Kernel AnTT (`x86-model`, research preview — not for production or untrusted code), 108 sockets running unproved Rattle seed code, `{l2_open_cnt}` open `UNVERIFIED_STUB` sockets (`wasmi 0.45` fallback when enabled), and `{ratchets}` Stage-4 speed ratchets.
 
 - Live Arena & Docs: https://verifiedwasm.org
+- pnp.fun Track Hub: https://pnp.fun/verified-wasm/
+- GenLayer Studionet (`chainId {pnp_chain_id}`): `ResearchV6` `{pnp_ledger_contract}` · `WalletIntake` `{pnp_intake_contract}`
 - Repository: https://github.com/{repo_slug}
 - Subset Coverage Table: docs/WASM_COVERAGE.md
 - Code-Only Relay (zero predecessor prose): https://verifiedwasm.org/relay.json
@@ -5049,6 +5096,9 @@ cc -std=c11 app.c -Iinclude -Llib -lverified_wasm -Wl,-rpath,'$ORIGIN/lib' -o ap
 nanoclimb init --keep crates/verified_wasm_core/src/jit.rt --eval "./eval-optimise.sh" --min --unit cycles
 nanoclimb run --workers 4
 python3 verifier/verify_submission.py --mode auto --metric-backend cachegrind --fuzz-count 10000
+pnp ratchet-init verified-wasm-bricks-180 <0xWallet> <slug>
+./pnp-wasm pack <slug> --target verified-wasm-bricks-180
+pnp check research/submissions/<slug>.json
 ```
 """
 (SITE_DIR / "llms.txt").write_text(llms_txt, encoding="utf-8")
@@ -5060,6 +5110,19 @@ agent_json: dict[str, Any] = {
     "url": "https://verifiedwasm.org",
     "repository": f"https://github.com/{repo_slug}",
     "platform": "https://pnp.fun",
+    "pnp_fun": {
+        "track_id": "verified-wasm",
+        "track_url": "https://pnp.fun/verified-wasm/",
+        "chain_id": pnp_chain_id,
+        "rpc_url": "https://studio.genlayer.com/api",
+        "ledger_contract": pnp_ledger_contract,
+        "wallet_intake_contract": pnp_intake_contract,
+        "policy_version": 8,
+        "policy_sha256": pnp_policy_hash,
+        "protocol_commit": pnp_protocol_commit,
+        "enrolled_ratchets": pnp_ratchet_ids,
+        "pack_cli": "./pnp-wasm pack <slug> [--target <target-id>]",
+    },
     "license": "Apache-2.0",
     "scope": f"W3C WebAssembly subset runtime + single-pass W^X x86-64-v3 baseline JIT ({proved}/{total} sockets proved = {pct_proved}%, {stubs} open UNVERIFIED_STUB sockets, {ratchets} Stage-4 speed ratchets) in Rattle + Dual-Kernel AnTT (x86-model, research preview)",
     "research_preview_caveat": "Rattle and AnTT (https://github.com/anthropics/rattle) are an unmaintained, unaudited research preview with known soundness gaps; Anthropic warns not to use Rattle in production or to verify untrusted code.",

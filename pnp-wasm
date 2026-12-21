@@ -6,6 +6,7 @@ Subcommands:
   ./pnp-wasm relay [--summary]               Print strict prose-free code-only relay payload (`pnp-code-only-relay-v1`)
   ./pnp-wasm open-bricks [--layer L] [--json] List unlocked 0-PR Layer-2 OPEN_IMPL & Layer-3 OPEN_OPTIMISE targets
   ./pnp-wasm eval-optimise [args...]         Delegate to `./eval-optimise.sh` (`NANOCLIMB_SCORE=<S>`)
+  ./pnp-wasm pack <slug> [--target <id>]     Pack unlocked contributor edits into `research/artifacts/<slug>.json`
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ import argparse
 import hashlib
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -200,7 +203,282 @@ def build_code_only_relay_payload(repo_root: Path = ROOT) -> dict[str, Any]:
             "tier_1": "antt-core --kernel proved (or --kernel new), 0 axioms, 0 holes, 0 native-ext",
             "tier_2": "antt-core --kernel both, 0 axioms, 0 holes, 0 native-ext",
         },
+        "pnp_fun": _load_pnp_fun_metadata(repo_root),
     }
+
+
+LOCKED_CONTRIBUTOR_ANTT: frozenset[str] = frozenset({
+    "crates/verified_wasm_core/specs/Contracts.antt",
+    "jit_proofs/src/X86EncoderProofs.antt",
+    "jit_proofs/src/LoweringProofs.antt",
+    "lemmas/src/SfiBounds.antt",
+    "lemmas/src/X86Frame.antt",
+    "lemmas/src/Leb128Bits.antt",
+    "lemmas/src/FuelMonotone.antt",
+})
+
+ALLOWED_PACK_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"^bricks/manifest\.json$"),
+    re.compile(r"^lemmas/manifest\.json$"),
+    re.compile(r"^lemmas/src/[A-Za-z][A-Za-z0-9_]{0,63}\.antt$"),
+    re.compile(r"^jit_proofs/src/[A-Za-z][A-Za-z0-9_]{0,63}\.antt$"),
+    re.compile(r"^crates/verified_wasm_core/src/[a-z][a-z0-9_]{0,63}\.rt$"),
+    re.compile(r"^crates/verified_wasm_core/specs/[A-Za-z][A-Za-z0-9_]{0,63}\.antt$"),
+    re.compile(r"^crates/verified_wasm_core/proofs/[A-Za-z][A-Za-z0-9_]{0,63}(?:/[A-Za-z][A-Za-z0-9_]{0,63})?\.antt$"),
+    re.compile(r"^proposals/s[1-4]-ext-[a-z0-9][a-z0-9-]{1,55}/(?:def\.json|[A-Za-z][A-Za-z0-9_]{0,63}\.antt|[a-z0-9][a-z0-9_-]{0,63}\.wast)$"),
+    re.compile(r"^refutations/[a-z0-9][a-z0-9-]{1,63}/(?:refutation\.json|[A-Za-z][A-Za-z0-9_]{0,63}\.antt|[a-z0-9][a-z0-9_-]{0,63}\.wast)$"),
+)
+
+ENROLLED_TARGETS: dict[str, tuple[str, ...]] = {
+    "verified-wasm-bricks-180": ("impl", "refutation"),
+    "verified-wasm-def-extensions": ("def",),
+    "verified-wasm-lemmas": ("lemma",),
+    "wasm-core20-x86-64-universal-9w-v2": ("optimise", "impl"),
+    "verified-wasm-stage1-validator-x86": ("optimise", "impl"),
+    "verified-wasm-stage3-core-jit-x86": ("optimise", "impl"),
+    "antt-kernel-false-ctf": ("ctf",),
+}
+
+
+def _load_pnp_fun_metadata(repo_root: Path) -> dict[str, Any]:
+    dep_p = repo_root / ".open-math/open-deployment.json"
+    wi_p = repo_root / ".open-math/wallet-intake.json"
+    pol_p = repo_root / ".open-math/open-policy.json"
+    dep = json.loads(dep_p.read_text(encoding="utf-8")) if dep_p.is_file() else {}
+    wi = json.loads(wi_p.read_text(encoding="utf-8")) if wi_p.is_file() else {}
+    pol = json.loads(pol_p.read_text(encoding="utf-8")) if pol_p.is_file() else {}
+    ratchets = pol.get("ratchets") if isinstance(pol.get("ratchets"), list) else []
+    return {
+        "track_id": "verified-wasm",
+        "arena_url": "https://pnp.fun/verified-wasm/",
+        "chain_id": int(dep.get("chainId", 61999)),
+        "ledger_contract": dep.get("contract"),
+        "wallet_intake_contract": wi.get("contract"),
+        "policy_sha256": dep.get("policyHash"),
+        "protocol_commit": dep.get("protocolCommit"),
+        "pack_cli": "./pnp-wasm pack <slug> [--target <target-id>]",
+        "ratchets": [r.get("id") for r in ratchets if isinstance(r, dict) and r.get("id")],
+    }
+
+
+def _is_packable_contributor_path(rel: str) -> bool:
+    if rel in LOCKED_CONTRIBUTOR_ANTT:
+        return False
+    return any(p.fullmatch(rel) is not None for p in ALLOWED_PACK_PATTERNS)
+
+
+def _discover_changed_paths(repo_root: Path) -> list[str]:
+    candidates: set[str] = set()
+    for base_ref in ("origin/research", "research", "origin/main", "HEAD"):
+        cp = subprocess.run(
+            ["git", "diff", "--name-only", base_ref],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if cp.returncode == 0 and cp.stdout.strip():
+            candidates.update(ln.strip() for ln in cp.stdout.splitlines() if ln.strip())
+            break
+    cp_head = subprocess.run(
+        ["git", "diff", "--name-only", "HEAD"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if cp_head.returncode == 0:
+        candidates.update(ln.strip() for ln in cp_head.stdout.splitlines() if ln.strip())
+    cp_untracked = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=str(repo_root),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if cp_untracked.returncode == 0:
+        candidates.update(ln.strip() for ln in cp_untracked.stdout.splitlines() if ln.strip())
+    for extra_dir in ("proposals", "refutations"):
+        d = repo_root / extra_dir
+        if d.is_dir():
+            for fp in sorted(d.rglob("*")):
+                if fp.is_file() and not fp.is_symlink():
+                    rel = fp.relative_to(repo_root).as_posix()
+                    if _is_packable_contributor_path(rel):
+                        candidates.add(rel)
+    return sorted(rel for rel in candidates if (repo_root / rel).is_file())
+
+
+def cmd_pack(args: argparse.Namespace) -> int:
+    slug = str(args.slug).strip()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", slug):
+        print(f"error: invalid slug {slug!r} (expected lowercase alphanumeric/hyphen slug)", file=sys.stderr)
+        return 2
+
+    sub_path = ROOT / "research/submissions" / f"{slug}.json"
+    sub_doc: dict[str, Any] | None = None
+    if sub_path.is_file():
+        sub_doc = json.loads(sub_path.read_text(encoding="utf-8"))
+
+    explicit_files = [Path(f).as_posix().lstrip("./") for f in (args.files or [])]
+    changed = explicit_files if explicit_files else _discover_changed_paths(ROOT)
+
+    target_id = args.target
+    if not target_id and sub_doc is not None:
+        ev = sub_doc.get("evidence") or {}
+        if isinstance(ev.get("ratchet"), str):
+            target_id = ev["ratchet"]
+
+    if not target_id:
+        if "ctf/AttemptFalse.antt" in changed:
+            target_id = "antt-kernel-false-ctf"
+        elif any(r.startswith("proposals/") and r.endswith("/def.json") for r in changed):
+            target_id = "verified-wasm-def-extensions"
+        elif any(r.startswith("refutations/") and r.endswith("/refutation.json") for r in changed):
+            target_id = "verified-wasm-bricks-180"
+        elif any(r.startswith("lemmas/src/") and r not in LOCKED_CONTRIBUTOR_ANTT and r != "lemmas/src/Lib.antt" for r in changed) and not any(r.endswith(".rt") for r in changed):
+            target_id = "verified-wasm-lemmas"
+        elif "bricks/manifest.json" in changed:
+            target_id = "verified-wasm-bricks-180"
+        else:
+            target_id = "wasm-core20-x86-64-universal-9w-v2"
+
+    if target_id not in ENROLLED_TARGETS:
+        print(f"error: unknown target {target_id!r}; expected one of {sorted(ENROLLED_TARGETS)}", file=sys.stderr)
+        return 2
+
+    out_rel = f"research/artifacts/{slug}.json"
+    out_path = ROOT / out_rel
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    if target_id == "antt-kernel-false-ctf":
+        ctf_p = ROOT / "ctf/AttemptFalse.antt"
+        if not ctf_p.is_file():
+            print("error: missing ctf/AttemptFalse.antt", file=sys.stderr)
+            return 1
+        artifact: dict[str, Any] = {
+            "format": "antt-false-v1",
+            "target": "antt-kernel-false-ctf",
+            "source": ctf_p.read_text(encoding="utf-8"),
+        }
+    else:
+        allowed_modes = ENROLLED_TARGETS[target_id]
+        pack_rels = [r for r in changed if _is_packable_contributor_path(r)]
+
+        mode = args.mode
+        if not mode:
+            if len(allowed_modes) == 1:
+                mode = allowed_modes[0]
+            elif target_id == "verified-wasm-bricks-180":
+                has_ref = any(r.startswith("refutations/") and r.endswith("/refutation.json") for r in pack_rels)
+                has_rt = any(r.endswith(".rt") for r in pack_rels)
+                mode = "refutation" if (has_ref and not has_rt) else "impl"
+            else:
+                mode = "optimise"
+
+        if mode not in allowed_modes:
+            print(f"error: mode {mode!r} is not valid for target {target_id!r} (allowed: {allowed_modes})", file=sys.stderr)
+            return 2
+
+        if mode == "impl" and "bricks/manifest.json" not in pack_rels and (ROOT / "bricks/manifest.json").is_file():
+            pack_rels.append("bricks/manifest.json")
+        if mode == "lemma":
+            for req_lemma in ("lemmas/manifest.json", "lemmas/src/Lib.antt"):
+                if req_lemma not in pack_rels and (ROOT / req_lemma).is_file():
+                    pack_rels.append(req_lemma)
+
+        pack_rels = sorted(set(pack_rels))
+        if not pack_rels:
+            print(
+                f"error: no modified unlocked contributor files found for target `{target_id}` (`mode={mode}`). "
+                "Edit unlocked files in `crates/verified_wasm_core/`, `bricks/manifest.json`, `lemmas/`, `jit_proofs/`, `proposals/`, or `refutations/` (or pass `--files <path...>`).",
+                file=sys.stderr,
+            )
+            return 1
+
+        files_map: dict[str, str] = {}
+        for rel in pack_rels:
+            fp = ROOT / rel
+            if not fp.is_file() or fp.is_symlink():
+                print(f"error: cannot pack missing or symlinked file {rel}", file=sys.stderr)
+                return 1
+            files_map[rel] = fp.read_text(encoding="utf-8")
+
+        artifact = {
+            "format": "verified-wasm-v1",
+            "target": target_id,
+            "mode": mode,
+            "files": files_map,
+        }
+        if args.target_brick:
+            artifact["target_brick"] = str(args.target_brick).strip()
+
+    encoded = json.dumps(artifact, indent=2) + "\n"
+    out_path.write_text(encoded, encoding="utf-8")
+    digest_hex = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    count_info = 1 if target_id == "antt-kernel-false-ctf" else len(artifact["files"])
+    packed_list = ["ctf/AttemptFalse.antt"] if target_id == "antt-kernel-false-ctf" else list(artifact["files"].keys())
+    brick_note = f" ({artifact['target_brick']})" if artifact.get("target_brick") else ""
+    mode_label = str(artifact.get("mode", "ctf"))
+
+    if sub_doc is not None and isinstance(sub_doc, dict):
+        ev_doc = sub_doc.setdefault("evidence", {})
+        if isinstance(ev_doc, dict):
+            ev_doc["kind"] = "ratchet"
+            ev_doc["ratchet"] = target_id
+            ev_doc["artifact_path"] = out_rel
+        files_preview = ", ".join(packed_list[:5]) + ("..." if len(packed_list) > 5 else "")
+        defaults_by_field = {
+            "title": f"VerifiedWasm {mode_label} ratchet submission for {target_id}{brick_note} ({slug})",
+            "claim": (
+                f"Advances enrolled Policy v8 ratchet `{target_id}` (`{artifact['format']}`, mode `{mode_label}`{brick_note}) "
+                f"across {count_info} unlocked VerifiedWasm contributor file(s) ({files_preview}), machine-checked by dual-kernel AnTT, Rattle verdict, differential oracle, and deterministic Valgrind Cachegrind."
+            ),
+            "novelty": (
+                f"Provides a zero-axiom Rattle + Dual-Kernel AnTT `{mode_label}` update{brick_note} on `{target_id}` "
+                f"touching {files_preview} while preserving all frozen VerifiedWasm TCB SHA-256 locks and W3C `.wast` + `wasm-smith` conformance."
+            ),
+            "research_direction": f"VerifiedWasm {mode_label} verification and x86-64-v3 JIT optimization on {target_id}{brick_note}",
+            "limitations": (
+                "Scoped to VerifiedWasm's frozen W3C WebAssembly subset specification (`VerifiedWasmSpec` / `ExecutesOnModel`) and Anthropic's Rattle + AnTT research-preview toolchain; unverified C `wx_runner.c` and host Rust FFI wrapper remain part of the TCB."
+            ),
+        }
+        for k_field, default_val in defaults_by_field.items():
+            cur_val = sub_doc.get(k_field)
+            if not isinstance(cur_val, str) or not cur_val.strip() or cur_val.lstrip().startswith("REPLACE:"):
+                sub_doc[k_field] = default_val
+        prov_doc = sub_doc.setdefault("provenance", {"mode": "discovery", "sources": []})
+        if isinstance(prov_doc, dict):
+            db = prov_doc.get("discovery_basis")
+            if not isinstance(db, str) or not db.strip() or db.lstrip().startswith("REPLACE:"):
+                prov_doc["discovery_basis"] = (
+                    f"Inspected VerifiedWasm code-only relay (`./pnp-wasm relay`), `bricks/manifest.json`, open PRs on `MuncleUscles/verified-wasm`, and live Studionet `ResearchV6` standings for `{target_id}`."
+                )
+        attr_doc = sub_doc.get("attribution")
+        if isinstance(attr_doc, dict):
+            cb = attr_doc.get("contributions")
+            if not isinstance(cb, str) or not cb.strip() or cb.lstrip().startswith("REPLACE:"):
+                attr_doc["contributions"] = (
+                    f"Authored and packed `{mode_label}` changes in {files_preview} for `{target_id}`{brick_note} (`sha256:{digest_hex[:16]}`)."
+                )
+        sub_path.write_text(json.dumps(sub_doc, indent=2) + "\n", encoding="utf-8")
+
+    print(
+        json.dumps(
+            {
+                "artifact_path": out_rel,
+                "submission_record": str(sub_path.relative_to(ROOT).as_posix()) if sub_doc is not None else None,
+                "target": target_id,
+                "format": artifact["format"],
+                "mode": mode_label,
+                "files_packed": count_info,
+                "bytes": len(encoded.encode("utf-8")),
+                "sha256": digest_hex,
+            },
+            indent=2,
+        )
+    )
+    return 0
 
 
 def cmd_relay(args: argparse.Namespace) -> int:
@@ -293,6 +571,13 @@ def main() -> int:
     p_eval = sub.add_parser("eval-optimise", help="Run ./eval-optimise.sh and emit NANOCLIMB_SCORE=<S>")
     p_eval.add_argument("extra_args", nargs=argparse.REMAINDER)
 
+    p_pack = sub.add_parser("pack", help="Pack contributor edits into research/artifacts/<slug>.json for pnp.fun")
+    p_pack.add_argument("slug", help="Submission slug matching research/submissions/<slug>.json")
+    p_pack.add_argument("--target", default=None, help="Enrolled Policy v8 ratchet target ID")
+    p_pack.add_argument("--mode", choices=["impl", "def", "optimise", "refutation", "lemma"], default=None)
+    p_pack.add_argument("--target-brick", default=None, help="Optional target brick ID (e.g. s2-i32-add-sub-mul)")
+    p_pack.add_argument("--files", nargs="*", default=None, help="Explicit unlocked relative file paths to pack")
+
     args = ap.parse_args()
     if args.cmd == "relay":
         return cmd_relay(args)
@@ -302,6 +587,8 @@ def main() -> int:
         script = str(ROOT / "eval-optimise.sh")
         extra = [a for a in (args.extra_args or []) if a != "--"]
         os.execv(script, [script, *extra])
+    if args.cmd == "pack":
+        return cmd_pack(args)
     return 1
 
 

@@ -1,0 +1,267 @@
+{
+  "policyVersion": 11,
+  "trackKind": "equivalence-ratchet-v2",
+  "initiative": "VerifiedWasm",
+  "domain": "https://verifiedwasm.org",
+  "repository": "MuncleUscles/verified-wasm",
+  "upstreamReuseRoyaltyBps": 2000,
+  "crossLayerRoyaltyBps": 2000,
+  "sharedLemmaPackage": "VerifiedWasmLemmas",
+  "ratchetMinImprovementBps": 200,
+  "ratchetMinStepDelta": 250,
+  "ratchetMinStepDeltaIr": 250,
+  "maxWorkloadRegressionBps": 2000,
+  "maxK135NonlinearityBps": 1500,
+  "day0UniversalScore": 34514,
+  "day0WorstWorkload": "simd_v128_kernel",
+  "day0CachegrindBaselineIr": 34514,
+  "maxDirectDependencies": 8,
+  "proposalsDir": "proposals/",
+  "proposalsSchema": "proposals/schema.json",
+  "stage": {
+    "id": "wasm-core20-x86-64-universal-9w-v2",
+    "name": "Stage 2 Universal 9-Workload W3C Core 2.0 + v128 Realism Scoreboard",
+    "metric": "cg_universal_score",
+    "formula": "(mean_9 + worst_9) // 2",
+    "virtualCyclesFormula": "ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds",
+    "differential": "(K=5 - K=1) // 4",
+    "cacheGeometry": {
+      "I1": "32768,8,64",
+      "D1": "32768,8,64",
+      "LL": "8388608,16,64"
+    },
+    "canonicalSalt": "0x202612195741534D",
+    "perRepSalting": "splitmix64(base_salt ^ (rep * 0x9E3779B97F4A7C15))",
+    "workloads": [
+      {
+        "slug": "int_alu_loops",
+        "workUnits": 32,
+        "provedDay0": true,
+        "day0Score": 28919
+      },
+      {
+        "slug": "call_frames_recursion",
+        "workUnits": 250,
+        "provedDay0": true,
+        "day0Score": 13640
+      },
+      {
+        "slug": "sfi_mem_streaming",
+        "workUnits": 55,
+        "provedDay0": true,
+        "day0Score": 33780
+      },
+      {
+        "slug": "blake2s_rot_spill",
+        "workUnits": 24,
+        "provedDay0": true,
+        "day0Score": 35548
+      },
+      {
+        "slug": "cfg_branch_sort",
+        "workUnits": 44,
+        "provedDay0": false,
+        "day0Score": 31027
+      },
+      {
+        "slug": "ieee754_float_kernel",
+        "workUnits": 26,
+        "provedDay0": false,
+        "day0Score": 38737
+      },
+      {
+        "slug": "simd_v128_kernel",
+        "workUnits": 24,
+        "provedDay0": false,
+        "day0Score": 40557
+      },
+      {
+        "slug": "decode_validate_compile",
+        "workUnits": 2600,
+        "provedDay0": true,
+        "day0Score": 3473
+      },
+      {
+        "slug": "adversarial_wasm_torture",
+        "workUnits": 24,
+        "provedDay0": true,
+        "day0Score": 30569
+      }
+    ],
+    "bossMarkers": {
+      "verified_wasm_stage2_interp": 165392,
+      "verified_wasm_day0_starter": 34514,
+      "wasmtime_cranelift": 33284,
+      "wasmi": 29528,
+      "wasmtime_winch": 12212,
+      "wasmtime_cranelift_exec_mean8": 2630
+    }
+  },
+  "ratchets": {
+    "primary": {
+      "id": "wasm-core20-x86-64-universal-9w-v2",
+      "metric": "cg_universal_score",
+      "formula": "(mean_9 + worst_9) // 2",
+      "direction": "minimize",
+      "standingScore": 34514,
+      "minImprovementBps": 200,
+      "minStepDelta": 250,
+      "maxWorkloadRegressionBps": 2000,
+      "stretchTargets": {
+        "step_2pct_1x": 33823,
+        "leap_6pct_2x": 32443,
+        "architectural_15pct_4x": 29336
+      },
+      "multipliers": {
+        "step": 1.0,
+        "leap": 2.0,
+        "architectural": 4.0
+      }
+    }
+  },
+  "lifecycle": {
+    "model": "3-layer-def-impl-optimise",
+    "autoPromoteImplToOptimise": true,
+    "antiSplitPrMicroFarming": {
+      "enabled": true,
+      "rule": "Drip-feeding minor incremental tweaks across sequential PRs earns 0 points (accept: false) after the first credited installment; sequential same-author bare Step (-2%) rungs on the same socket are rejected in favor of consolidated Leap (-6% -> 2.0x) or Architectural (-15% -> 4.0x) jumps."
+    },
+    "crossLayerRoyaltyAttribution": {
+      "royaltyBps": 2000,
+      "lineageOrder": [
+        "layer1_def_author",
+        "layer2_impl_and_shared_lemma_authors",
+        "prior_layer3_optimise_rung_authors"
+      ]
+    },
+    "layers": [
+      {
+        "layer": 1,
+        "id": "def",
+        "name": "1. Build Def",
+        "verifierEntrypoint": "python3 verifier/verify_submission.py --mode def --def-manifest proposals/<brick-id>/def.json",
+        "schema": "proposals/schema.json",
+        "deliverables": [
+          "proposals/<brick-id>/def.json",
+          "proposals/<brick-id>/*.antt",
+          "proposals/<brick-id>/*.wast"
+        ],
+        "soundFrozenSpecAnchorRequired": true,
+        "wastWasmtimeZeroDivergenceRequired": true,
+        "downstreamRoyaltyBps": 2000
+      },
+      {
+        "layer": 2,
+        "id": "impl",
+        "name": "2. Build Impl",
+        "verifierEntrypoint": "python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000",
+        "autoPromotesToLayer3Optimise": true,
+        "upstreamDefRoyaltyBps": 2000,
+        "sharedLemmaRoyaltyBps": 2000,
+        "downstreamOptimiseRoyaltyBps": 2000
+      },
+      {
+        "layer": 3,
+        "id": "optimise",
+        "name": "3. Optimise",
+        "verifierEntrypoint": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
+        "preservesFrozenLayer1Contract": true,
+        "stageId": "wasm-core20-x86-64-universal-v2",
+        "metric": "cg_universal_score",
+        "formula": "(mean_8 + worst_8) // 2",
+        "direction": "minimize",
+        "standingScore": 34728,
+        "standingBaselineIr": 34728,
+        "minStepDelta": 250,
+        "minStepDeltaIr": 250,
+        "maxWorkloadRegressionBps": 2000,
+        "stretchTiers": [
+          {
+            "tier": "step",
+            "label": "Step (-2%)",
+            "minImprovementBps": 200,
+            "formula": "new_score <= min(floor(0.98 * S), S - min_step_delta)",
+            "starterTargetScore": 34033,
+            "starterTargetIr": 34033,
+            "pointMultiplier": 1.0
+          },
+          {
+            "tier": "leap",
+            "label": "Leap (-6%)",
+            "minImprovementBps": 600,
+            "formula": "new_score <= min(floor(0.94 * S), S - min_step_delta)",
+            "starterTargetScore": 32644,
+            "starterTargetIr": 32644,
+            "pointMultiplier": 2.0
+          },
+          {
+            "tier": "architectural",
+            "label": "Architectural (-15%)",
+            "minImprovementBps": 1500,
+            "formula": "new_score <= min(floor(0.85 * S), S - min_step_delta)",
+            "starterTargetScore": 29518,
+            "starterTargetIr": 29518,
+            "pointMultiplier": 4.0
+          }
+        ],
+        "upstreamChainRoyaltyBps": 2000
+      }
+    ]
+  },
+  "swarmMechanics": {
+    "threeLayerLifecycle": true,
+    "contractOnlySockets": true,
+    "shipOfTheseusExecutableSpine": true,
+    "sharedLemmaRoyaltyBps": 2000,
+    "crossLayerRoyaltyBps": 2000,
+    "specBugRefutationCreditPct": 100,
+    "inFlightClaimRadar": true,
+    "tieredBountyRangePts": [
+      100,
+      1600
+    ],
+    "agingMultipliers": {
+      "0h": 1.0,
+      "48h": 1.25,
+      "96h": 1.5,
+      "168h": 2.0
+    },
+    "optimiseJumpMultipliers": {
+      "step_2pct": 1.0,
+      "leap_6pct": 2.0,
+      "architectural_15pct": 4.0
+    },
+    "nonFunctionalEnvelopes": {
+      "maxHotPathAllocs": 0,
+      "maxBrickLoc": 400,
+      "maxBinaryDeltaKb": 32,
+      "maxAnttCheckSec": 30.0,
+      "cleanCodeSupersedeEnabled": true
+    }
+  },
+  "verifier": {
+    "entrypoint": "python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000",
+    "defEntrypoint": "python3 verifier/verify_submission.py --mode def --def-manifest proposals/<brick-id>/def.json",
+    "optimiseEntrypoint": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
+    "refutationEntrypoint": "python3 verifier/verify_submission.py --mode refutation --refutation-manifest refutations/<brick-id>/refutation.json",
+    "dockerfile": "verifier/Dockerfile",
+    "containerFlags": [
+      "--network=none",
+      "--read-only",
+      "--cap-drop=ALL",
+      "--security-opt=no-new-privileges"
+    ],
+    "immutablePaths": [
+      "spec/",
+      "bricks/sockets/",
+      "proposals/schema.json",
+      "refutations/schema.json",
+      "verifier/",
+      ".open-math/"
+    ],
+    "soundnessCtfEntrypoint": "python3 verifier/verify_submission.py --mode soundness-ctf"
+  },
+  "juryRubric": "contracts/verified_wasm_merit_rubric.py",
+  "day0Mean9": 28472,
+  "day0Worst9": 40557
+}

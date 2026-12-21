@@ -1,6 +1,15 @@
 {
-  "schemaVersion": 1,
-  "slug": "verified-wasm",
-  "payoutAttribution": "git-pr-author-plus-20pct-cross-layer-def-impl-lemma-optimise-dag",
-  "claims": []
+  "chainId": 61999,
+  "contract": "0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc",
+  "deployer": "0x997Ba1a182C64A38C0368aE26F654a88D50af794",
+  "deploymentTx": "0x51a00fc63f1887cd5edcc1591d90f196af7d20219f776682eca73285245d18bb",
+  "codeHash": "8a843bb389bb19dfe9eab000a132934428b01ea2eeeeb9ea4e9d0c96bb347370",
+  "config": {
+    "version": "wallet-intake-v1",
+    "problem": "verified-wasm",
+    "repository": "MuncleUscles/verified-wasm",
+    "ledger": "0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8",
+    "policy": "f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306"
+  },
+  "clientCommit": "ec93fb956f311132ace099720a9920038e09c8a7"
 }

@@ -5,6 +5,27 @@
   "url": "https://verifiedwasm.org",
   "repository": "https://github.com/MuncleUscles/verified-wasm",
   "platform": "https://pnp.fun",
+  "pnp_fun": {
+    "track_id": "verified-wasm",
+    "track_url": "https://pnp.fun/verified-wasm/",
+    "chain_id": 61999,
+    "rpc_url": "https://studio.genlayer.com/api",
+    "ledger_contract": "0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8",
+    "wallet_intake_contract": "0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc",
+    "policy_version": 8,
+    "policy_sha256": "f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306",
+    "protocol_commit": "ec93fb956f311132ace099720a9920038e09c8a7",
+    "enrolled_ratchets": [
+      "verified-wasm-bricks-180",
+      "verified-wasm-def-extensions",
+      "verified-wasm-lemmas",
+      "wasm-core20-x86-64-universal-9w-v2",
+      "verified-wasm-stage1-validator-x86",
+      "verified-wasm-stage3-core-jit-x86",
+      "antt-kernel-false-ctf"
+    ],
+    "pack_cli": "./pnp-wasm pack <slug> [--target <target-id>]"
+  },
   "license": "Apache-2.0",
   "scope": "W3C WebAssembly subset runtime + single-pass W^X x86-64-v3 baseline JIT (4/180 sockets proved = 2.2%, 164 open UNVERIFIED_STUB sockets, 12 Stage-4 speed ratchets) in Rattle + Dual-Kernel AnTT (x86-model, research preview)",
   "research_preview_caveat": "Rattle and AnTT (https://github.com/anthropics/rattle) are an unmaintained, unaudited research preview with known soundness gaps; Anthropic warns not to use Rattle in production or to verify untrusted code.",
@@ -80,7 +101,7 @@
     }
   },
   "security": {
-    "locked_tcb_files": 93,
+    "locked_tcb_files": 100,
     "redteam_exploits_caught": "98/98",
     "axioms_allowed": 0
   }

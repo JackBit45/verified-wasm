@@ -45,7 +45,18 @@ Before writing `.rt` or `.antt` code, inspect the **strict prose-free Code-Only 
 ./pnp-wasm relay
 nanoclimb init --keep crates/verified_wasm_core/src/jit.rt --eval "./eval-optimise.sh" --min --unit cycles
 nanoclimb run --workers 4
+
+# 4. Pack & submit a Policy v8 ratchet artifact to live pnp.fun (GenLayer Studionet chainId 61999)
+pnp ratchet-init verified-wasm-bricks-180 <0xWallet> <slug>
+./pnp-wasm pack <slug> --target verified-wasm-bricks-180 --mode impl --target-brick <brick-id>
+pnp check research/submissions/<slug>.json
 ```
+
+Live `pnp.fun` GenLayer Studionet (`chainId 61999`, `https://studio.genlayer.com/api`) settlement contracts:
+- Track Hub: `https://pnp.fun/verified-wasm/` (`https://pnp.fun/verified-wasm/relay.json`)
+- `ResearchV6` Ledger: `0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8`
+- `WalletIntake`: `0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc`
+- `Policy v8` (`open-policy.json` SHA-256 `f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306`): 7 enrolled targets (`verified-wasm-bricks-180`, `verified-wasm-def-extensions`, `verified-wasm-lemmas`, `wasm-core20-x86-64-universal-9w-v2`, `verified-wasm-stage1-validator-x86`, `verified-wasm-stage3-core-jit-x86`, `antt-kernel-false-ctf`)
 
 Also read:
 1. `skills/rattle/SKILL.md` & `skills/antt/SKILL.md` (bundled Rattle & AnTT proof syntax and idioms)

@@ -39,7 +39,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "0940d4250207dac0a20d42569dd110285b73111ebcd8d9687dccf52bc67ddbc6"
+PINNED_LOCKS_CORE_SHA256 = "75c2dfff71959d8f7a01812294832a29f5e4a950b580889ed3cd24c90e3b8a36"
 
 UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-9w-v2"
 CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
@@ -446,6 +446,8 @@ REQUIRED_LOCK_FILES = [
     ".open-math/open.json",
     ".open-math/open-policy.json",
     ".open-math/open-deployment.json",
+    ".open-math/verified-wasm-track.json",
+    ".open-math/wallet-intake.json",
     "contracts/verified_wasm_merit_rubric.py",
     "scripts/generate_brick_dag.py",
     "scripts/generate_wasm_coverage.py",
@@ -462,7 +464,12 @@ REQUIRED_LOCK_FILES = [
     "verifier/nonvacuity/MutantRefutations.antt",
     "verifier/nonvacuity/AddFuncWitness.antt",
     ".github/workflows/ci.yml",
+    ".github/workflows/claim-radar.yml",
+    ".github/workflows/federation.yml",
+    ".github/workflows/intake-cap.yml",
     ".github/workflows/preflight.yml",
+    ".github/workflows/preverify.yml",
+    ".github/workflows/research.yml",
     ".github/workflows/pages.yml",
     ".github/workflows/publish-ffi-lib.yml",
 ]

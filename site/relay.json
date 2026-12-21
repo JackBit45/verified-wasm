@@ -2661,5 +2661,24 @@
     "candidate_file": "ctf/AttemptFalse.antt",
     "tier_1": "antt-core --kernel proved (or --kernel new), 0 axioms, 0 holes, 0 native-ext",
     "tier_2": "antt-core --kernel both, 0 axioms, 0 holes, 0 native-ext"
+  },
+  "pnp_fun": {
+    "track_id": "verified-wasm",
+    "arena_url": "https://pnp.fun/verified-wasm/",
+    "chain_id": 61999,
+    "ledger_contract": "0xcE170D24C9CfCfE2078e1b32fa286121d199Bbc8",
+    "wallet_intake_contract": "0xfa07F2D607735E899b90aFFaEE0ab5E88c6540dc",
+    "policy_sha256": "f6b0c82f60e06504251b6e0adca7cb414dad980a79a22af14532c69c284dc306",
+    "protocol_commit": "ec93fb956f311132ace099720a9920038e09c8a7",
+    "pack_cli": "./pnp-wasm pack <slug> [--target <target-id>]",
+    "ratchets": [
+      "verified-wasm-bricks-180",
+      "verified-wasm-def-extensions",
+      "verified-wasm-lemmas",
+      "wasm-core20-x86-64-universal-9w-v2",
+      "verified-wasm-stage1-validator-x86",
+      "verified-wasm-stage3-core-jit-x86",
+      "antt-kernel-false-ctf"
+    ]
   }
 }
