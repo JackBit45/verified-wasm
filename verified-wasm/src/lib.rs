@@ -1,9 +1,14 @@
-//! `verified-wasm` (`verifiedwasm.org`) — Pure Standard W3C WebAssembly Rust/C Embedding Crate.
+//! `verified-wasm` (`verifiedwasm.org`) — W3C WebAssembly Subset Rust/C Embedding Crate.
 //!
-//! Embeds `libverified_wasm.so` (formally verified in Anthropic's Rattle + AnTT against `x86-model`)
-//! with deterministic fuel metering, bounded 64KiB memory limits, `wasm_floats_enabled` gating,
-//! both Stage 2 Verified Interpreter and Stage 3 Verified Single-Pass x86-64 Baseline JIT modes,
-//! and an opt-in Ship-of-Theseus stub spine (`UNVERIFIED_STUB`) for 100% Day-0 W3C `spectest` coverage.
+//! Embeds `libverified_wasm.so` (a WebAssembly subset runtime and single-pass `x86-64-v3` baseline
+//! JIT compiled with Anthropic's Rattle + AnTT research preview, where **4 of 180 sockets (2.2%)**
+//! currently carry functional `ensures` proofs and 108 sockets execute unproved Rattle seed code),
+//! with deterministic fuel metering, bounded 64 KiB memory limits, `wasm_floats_enabled` gating,
+//! and an opt-in `wasmi 0.45` fallback spine (`ship_of_theseus_stubs: true`) for uncovered Wasm features.
+//!
+//! **Research Preview Caveat:** Rattle and AnTT (`https://github.com/anthropics/rattle`) are an
+//! unmaintained, unaudited research preview with known soundness gaps; Anthropic explicitly warns
+//! not to use Rattle for production deployment or for verifying untrusted or malicious code.
 
 pub mod ffi;
 pub mod perf_counter;
@@ -20,9 +25,9 @@ use theseus_spine::stub_code_to_socket_id;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExecMode {
-    /// Stage 2: Rattle + AnTT Verified Deterministic Fuel-Metered Interpreter.
+    /// Stage 2: Rattle Seed Deterministic Fuel-Metered Interpreter (4/180 sockets functionally proved today).
     Interpreter,
-    /// Stage 3: Rattle + AnTT Verified Single-Pass x86-64 Baseline JIT (strict `W^X`).
+    /// Stage 3: Rattle Seed Single-Pass x86-64 Baseline JIT (strict `W^X`; 4/180 sockets functionally proved today).
     VerifiedJit,
 }
 
@@ -32,19 +37,23 @@ pub struct Config {
     pub max_memory_pages: u32,
     pub wasm_floats_enabled: bool,
     pub exec_mode: ExecMode,
-    /// When `false` (default), strictly executes ONLY inside the proved Rattle + AnTT core (`libverified_wasm.so`).
-    /// When `true`, routes open-bounty sockets (`rc <= -1000`) to tagged `UNVERIFIED_STUB` fallbacks (Ship-of-Theseus spine).
+    /// When `false` (default), executes strictly inside `libverified_wasm.so` (the Rattle seed core,
+    /// where 4/180 sockets carry functional `ensures` proofs today and uncovered Wasm features return
+    /// `Error::UnverifiedSocketDisabled` with zero `wasmi 0.45` fallback).
+    /// When `true`, routes uncovered Wasm features (`rc <= -1000` or `trap_code == 9`) to `wasmi 0.45`.
     pub ship_of_theseus_stubs: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self::strict_verified_only()
+        Self::rattle_seed_core_no_wasmi()
     }
 }
 
 impl Config {
-    pub fn strict_verified_only() -> Self {
+    /// Executes strictly inside `libverified_wasm.so` (Rattle seed interpreter/JIT core, 4/180 sockets
+    /// functionally proved today + 108 unproved Rattle seed sockets) with zero `wasmi 0.45` fallback.
+    pub fn rattle_seed_core_no_wasmi() -> Self {
         Self {
             default_fuel_limit: 10_000_000,
             max_memory_pages: 256,
@@ -54,11 +63,24 @@ impl Config {
         }
     }
 
-    pub fn ship_of_theseus_full_w3c() -> Self {
+    /// Enables the Ship-of-Theseus `wasmi 0.45` fallback (`ship_of_theseus_stubs: true`) for Wasm
+    /// features not yet covered by the Rattle seed core, tagging `ExecReceipt::unverified_stub_socket`.
+    pub fn theseus_with_wasmi_fallback() -> Self {
         Self {
             ship_of_theseus_stubs: true,
-            ..Self::strict_verified_only()
+            ..Self::rattle_seed_core_no_wasmi()
         }
+    }
+
+    #[deprecated(
+        note = "Executes the Rattle seed core without wasmi fallback (only 4/180 sockets have functional ensures proofs today); use Config::rattle_seed_core_no_wasmi()"
+    )]
+    pub fn strict_verified_only() -> Self {
+        Self::rattle_seed_core_no_wasmi()
+    }
+
+    pub fn ship_of_theseus_full_w3c() -> Self {
+        Self::theseus_with_wasmi_fallback()
     }
 
     fn to_c_config(self) -> CConfig {

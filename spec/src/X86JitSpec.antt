@@ -1,26 +1,42 @@
--- x86-64 Baseline JIT Correctness & SFI Sandbox Containment Specification
--- Anchored directly to Anthropic Rattle `x86-model` (`X86.Decode.Decoder.decode` & `X86.Insn.Instr.dispatch`).
+-- x86-64 Baseline JIT Execution, Calling Convention & SFI Sandbox Containment Specification.
+-- Anchored directly to Anthropic Rattle `x86-model` (`X86.Decode.Decoder.decode`, `X86.Insn.Instr.dispatch`,
+-- `X86.Machine.Prog.Prog`, `X86.Machine.Request.Req`, and `X86.Base.Address.Contents`).
+from X86.Base.Address use Bytes, Contents, Contents-read, Contents-write, Loc, Loc-Value, Loc-place
 use X86.Base.Bits
 from X86.Base.Bits use Byte
 from X86.Base.Prelude use compareNat, ◌<ᵇ◌, ◌≤ᵇ◌
+use X86.Base.Table
 from X86.Base.Table use Table, get
+from X86.Config.Choice use Choice
 from X86.Config.Config use CpuModel
 from X86.Decode.Decoder use decode
 from X86.Decode.Head use Dialect
 from X86.Init use
-    Bool, List, Nat, [], addBits, addNat, false, some, true, if◌then◌else◌, ◌&&◌, ◌++◌, ◌+◌, ◌<◌,
-    ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+    Bool, List, Nat, Option, [], addBits, addNat, eqBits, eqNat, false, mulNat, none,
+    some, subNat, suc, true, zero, !◌, if◌then◌else◌, ◌#◌, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌,
+    ◌<◌, ◌==◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌, ◌⊎◌, modNat
 from X86.Insn.Instr use dispatch
+from X86.Machine.Memory use Fence, RmwKind, StoreKind
 from X86.Machine.Prog use Prog
+from X86.Machine.Request use Req
 from X86.Proofs.Basics use by_cases
 from X86.Proofs.Encode.Feed use Parser-feed
-from X86.State.Mode use Mode
+from X86.State.Mode use
+    Mode, Regs-ignoresTags, Regs-inUserMode, Regs-mode, Regs-shadowActive, Regs-tracking,
+    Regs-trapPending
+use X86.State.Mxcsr
 from X86.State.Regs use Gpr, Regs
+from X86.State.Translation use
+    Access, Access-isShadow, Access-isUser, AccessKind, PageFaultCause, Translation
 use X86.Std.BitVec
+use X86.Std.List
 from X86.Syntax.Instr use Instr as X86Instr
-from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered
-from VerifiedWasmSpec.Syntax use U32, U64, WasmModule
+from VerifiedWasmSpec.Semantics use
+    ExecOutcome, Frame, Result, StepResult, Store, Trap, WasmVal, run_metered
+from VerifiedWasmSpec.Syntax use GlobalType, InstrSeq, U32, U64, ValType, WasmModule
 from VerifiedWasmSpec.Validation use validate_module
+
+-- ## 1. Sandbox Regions, W^X Disjointness & 64-Bit SFI Effective-Address Arithmetic
 pub data MemPerm : Type 0 where
   unmapped read_exec read_write : MemPerm
 unfoldable pub can_write_perm : MemPerm → Bool
@@ -71,6 +87,8 @@ pub sfi_bounds_guard_sound :
     → (sb.mem_base ≤ sb.mem_base + Bits.toNat (sfi_ea64 base32 offset32) + k)
       × (sb.mem_base + Bits.toNat (sfi_ea64 base32 offset32) + k < sb.mem_base + sb.mem_cap)
 sfi_bounds_guard_sound sb valid _ _ _ _ guard_ok k_lt = (omega, omega only (valid.mem_bounded, guard_ok, k_lt))
+
+-- ## 2. Registers, System V AMD64 ABI Preservation & `x86-model` Decoding Helpers
 abbrev pub RegTable : Type 0
 RegTable = Table Gpr U64
 pub record SysVCalleeSavedPreserved (before after : RegTable) : Type 0 where
@@ -81,6 +99,14 @@ pub record SysVCalleeSavedPreserved (before after : RegTable) : Type 0 where
   pub r14_eq : get after Gpr.r14 ≡ get before Gpr.r14
   pub r15_eq : get after Gpr.r15 ≡ get before Gpr.r15
   pub rsp_eq : get after Gpr.rsp ≡ get before Gpr.rsp
+pub record SysVReturnPreserved (before after : RegTable) : Type 0 where
+  pub rbx_eq : get after Gpr.rbx ≡ get before Gpr.rbx
+  pub rbp_eq : get after Gpr.rbp ≡ get before Gpr.rbp
+  pub r12_eq : get after Gpr.r12 ≡ get before Gpr.r12
+  pub r13_eq : get after Gpr.r13 ≡ get before Gpr.r13
+  pub r14_eq : get after Gpr.r14 ≡ get before Gpr.r14
+  pub r15_eq : get after Gpr.r15 ≡ get before Gpr.r15
+  pub rsp_popped : get after Gpr.rsp ≡ get before Gpr.rsp + 8 # 64
 abbrev pub x86_64_user_dialect : CpuModel → (has_apx : Bool) → Dialect
 x86_64_user_dialect cpu has_apx = record { cpu = cpu; mode = Mode.long64; apxEnabled = has_apx; allSegments = false }
 pub record DecodesX86 (cpu : CpuModel) (bytes : List Byte) (instruction : X86Instr) : Type 0 where
@@ -105,21 +131,361 @@ AccessContained sb acc =
 abbrev pub AllAccessesContained : SandboxRegions → List MemoryAccess → Type 0
 AllAccessesContained _ [] = Unit {0}
 AllAccessesContained sb (a ∷ rest) = AccessContained sb a × AllAccessesContained sb rest
-pub record JitMachineRun : Type 0 where
-  pub init_regs : RegTable
-  pub final_regs : RegTable
-  pub accesses : List MemoryAccess
-  pub outcome : ExecOutcome
-  pub clean_exit : Bool
-pub record Theorem1_SandboxContainment (sb : SandboxRegions) (emitted_bytes : List Byte) (x86_instrs : List X86Instr) (run : JitMachineRun) : Type 0 where
+
+-- ## 3. Machine State & Real Multi-Step Execution on Anthropic's `x86-model` (`ExecutesOnModel`)
+pub record X86MachineState : Type 0 where
+  pub regs : Regs
+  pub mem : Contents
+pub record IsUserState64 (r : Regs) : Type 0 where
+  pub long_mode : Regs-mode r ≡ Mode.long64
+  pub user_mode : Regs-inUserMode r ≡ true
+  pub df_clear : r.flags.df ≡ false
+  pub no_tf : r.systemFlags.tf ≡ false
+  pub no_ac : r.systemFlags.ac ≡ false
+  pub no_breakpoints : r.debug.dr7.enables ≡ 0 # 8
+  pub no_trap_pending : Regs-trapPending r ≡ false
+  pub no_shadow : Regs-shadowActive r ≡ false
+  pub no_tracking : Regs-tracking r ≡ false
+  pub no_uaie : r.efer.uaie ≡ false
+  pub no_ignores_tags : Regs-ignoresTags r ≡ false
+  pub no_pvi : r.cr4.pvi ≡ false
+  pub has_sse : r.cr4.osfxsr ≡ true
+  pub no_em : r.cr0.em ≡ false
+  pub no_ts : r.cr0.ts ≡ false
+  pub default_mxcsr : record r.mxcsr { raised = Table.const false } ≡ Mxcsr.initial
+unfoldable pub sandbox_allows_access : SandboxRegions → (loaded_code_len : Nat) → AccessKind → (addr : Nat) → Bool
+sandbox_allows_access sb code_len AccessKind.execute addr =
+    (sb.code_base ≤ᵇ addr) && (addr <ᵇ sb.code_base + code_len)
+sandbox_allows_access sb _ AccessKind.read addr =
+    ((sb.mem_base ≤ᵇ addr) && (addr <ᵇ sb.mem_base + sb.mem_cap))
+    || ((sb.scratch_base ≤ᵇ addr) && (addr <ᵇ sb.scratch_base + sb.scratch_cap))
+sandbox_allows_access sb _ AccessKind.write addr =
+    ((sb.mem_base ≤ᵇ addr) && (addr <ᵇ sb.mem_base + sb.mem_cap))
+    || ((sb.scratch_base ≤ᵇ addr) && (addr <ᵇ sb.scratch_base + sb.scratch_cap))
+sandbox_allows_access _ _ _ _ = false
+unfoldable pub flat_translate : SandboxRegions → (loaded_code_len : Nat) → U64 → Access → Translation
+flat_translate sb code_len la acc =
+    let addr = Bits.toNat la in
+    if Access-isUser acc && ! Access-isShadow acc && sandbox_allows_access sb code_len acc.kind addr
+    then Translation.ok addr
+    else Translation.pageFault PageFaultCause.permissions
+unfoldable pub loc_to_accesses : (is_w : Bool) → Loc → List MemoryAccess
+loc_to_accesses is_w loc = List.map (λ a. record { addr = a; width = 1; is_write = is_w }) loc
+unfoldable pub bytes_to_accesses : Bytes → List MemoryAccess
+bytes_to_accesses bs = List.map (λ x. record { addr = x.0; width = 1; is_write = true }) bs
+unfoldable pub read_code_loc : SandboxRegions → List Byte → Loc → Option (List Byte)
+read_code_loc _ _ [] = some []
+read_code_loc sb bytes (a ∷ rest) =
+    if (sb.code_base ≤ᵇ a) && (a <ᵇ sb.code_base + List.length bytes) then
+      elim (List.get? bytes (a - sb.code_base)) [
+        | none ↦ none
+        | some b ↦ elim (read_code_loc sb bytes rest) [ none ↦ none | some tail ↦ some (b ∷ tail) ]
+      ]
+    else none
+abbrev pub IsOrderedStore : StoreKind → Type 0
+IsOrderedStore StoreKind.nonTemporal = ⊥
+IsOrderedStore _ = Unit {0}
+-- Concrete single-instruction `Prog` step relation emitting `MemoryAccess`es strictly from `x86-model` effects.
+-- `Prog.exit` (faults `#DE`/`#UD`/`#GP`/`#PF`, `stop`, `stuck`) has NO constructor!
+pub data ProgStep (sb : SandboxRegions) (code_bytes : List Byte)
+    : Prog (Unit {0} × Regs) → Contents → Regs → Contents → List MemoryAccess → Type 0 where
+  ret : {r : Regs} {mem : Contents} → ProgStep sb code_bytes (Prog.ret (tt, r)) mem r mem []
+  ask_any : {bound : Nat} {k : Nat → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      (n : Nat) → n ≤ bound → ProgStep sb code_bytes (k n) mem r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.any bound) k) mem r' mem' acc
+  ask_choice : {d : Choice} {k : Bool → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      (b : Bool) → ProgStep sb code_bytes (k b) mem r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.choice d) k) mem r' mem' acc
+  ask_translate : {la : U64} {a : Access} {k : Translation → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      → ProgStep sb code_bytes (k (flat_translate sb (List.length code_bytes) la a)) mem r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.translate la a) k) mem r' mem' acc
+  ask_fetch : {loc : Loc} {k : Option (List Byte) → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      (fetched : List Byte) → read_code_loc sb code_bytes loc ≡ some fetched
+      → ProgStep sb code_bytes (k (some fetched)) mem r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.fetch loc) k) mem r' mem' acc
+  ask_load : {loc : Loc} {k : Loc-Value loc → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      → ProgStep sb code_bytes (k (Contents-read mem (8 * List.length loc) loc)) mem r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.load loc) k) mem r' mem' (loc_to_accesses false loc ++ acc)
+  ask_store : {kind : StoreKind} {bs : Bytes} {k : Unit {0} → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      → IsOrderedStore kind → ProgStep sb code_bytes (k tt) (Contents-write mem bs) r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.store kind bs) k) mem r' mem' (bytes_to_accesses bs ++ acc)
+  ask_rmw : {who : RmwKind} {loc : Loc} {upd : Loc-Value loc → Loc-Value loc} {k : Loc-Value loc → Prog (Unit {0} × Regs)}
+      {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      → ProgStep sb code_bytes
+          (k (Contents-read mem (8 * List.length loc) loc))
+          (Contents-write mem (Loc-place loc (upd (Contents-read mem (8 * List.length loc) loc))))
+          r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.rmw who loc upd) k) mem r' mem'
+          ((loc_to_accesses false loc ++ loc_to_accesses true loc) ++ acc)
+  ask_fence : {f : Fence} {k : Unit {0} → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      → ProgStep sb code_bytes (k tt) mem r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.fence f) k) mem r' mem' acc
+  ask_persist : {fn : Regs → Regs} {k : Unit {0} → Prog (Unit {0} × Regs)} {mem : Contents} {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+      → ProgStep sb code_bytes (k tt) mem r' mem' acc
+      → ProgStep sb code_bytes (Prog.ask (Req.persist fn) k) mem r' mem' acc
+unfoldable pub fetch_decode_at_rip : CpuModel → SandboxRegions → List Byte → Regs → Option (X86Instr × Nat)
+fetch_decode_at_rip cpu sb bytes r =
+    let addr = Bits.toNat r.rip in
+    if (sb.code_base ≤ᵇ addr) && (addr <ᵇ sb.code_base + List.length bytes) then
+      (let rem = List.drop (addr - sb.code_base) bytes in
+       elim (Parser-feed (decode (x86_64_user_dialect cpu (r.cr4.osxsave && r.xcr0.apx))) rem) [
+         | none ↦ none
+         | some (ins, tail) ↦ some (ins, List.length rem - List.length tail)
+       ])
+    else none
+pub record ModelStep (cpu : CpuModel) (sb : SandboxRegions) (bytes : List Byte)
+    (st next : X86MachineState) (accesses : List MemoryAccess) : Type 0 where
+  pub ins : X86Instr
+  pub step_len : Nat
+  pub fetched : fetch_decode_at_rip cpu sb bytes st.regs ≡ some (ins, step_len)
+  pub dispatched :
+      ProgStep sb bytes
+        (dispatch ins (record { cpu = cpu; start = st.regs })
+          (record st.regs { rip = st.regs.rip + Bits.ofNat 64 step_len }))
+        st.mem next.regs next.mem accesses
+pub data ExecutesOnModel (cpu : CpuModel) (sb : SandboxRegions) (bytes : List Byte) (stop_rip : U64)
+    : X86MachineState → X86MachineState → List MemoryAccess → Type 0 where
+  at_exit : {st : X86MachineState} → st.regs.rip ≡ stop_rip → ExecutesOnModel cpu sb bytes stop_rip st st []
+  step : {st mid final : X86MachineState} {a1 a2 : List MemoryAccess}
+      → (st.regs.rip == stop_rip) ≡ false
+      → ModelStep cpu sb bytes st mid a1
+      → ExecutesOnModel cpu sb bytes stop_rip mid final a2
+      → ExecutesOnModel cpu sb bytes stop_rip st final (a1 ++ a2)
+-- Total no-fault weakest precondition over `Prog` & multi-step execution (universally quantifying all nondeterminism).
+unfoldable pub ProgWp :
+    SandboxRegions → List Byte → Prog (Unit {0} × Regs) → Contents
+    → (Regs → Contents → List MemoryAccess → Type 0) → Type 0
+ProgWp _ _ (Prog.ret (_, r')) mem Post = Post r' mem []
+ProgWp _ _ (Prog.exit _) _ _ = ⊥
+ProgWp sb bytes (Prog.ask (Req.any bound) k) mem Post = (n : Nat) → n ≤ bound → ProgWp sb bytes (k n) mem Post
+ProgWp sb bytes (Prog.ask (Req.choice _) k) mem Post = (b : Bool) → ProgWp sb bytes (k b) mem Post
+ProgWp sb bytes (Prog.ask (Req.translate la a) k) mem Post =
+    ProgWp sb bytes (k (flat_translate sb (List.length bytes) la a)) mem Post
+ProgWp sb bytes (Prog.ask (Req.fetch loc) k) mem Post =
+    elim (read_code_loc sb bytes loc) [ none ↦ ⊥ | some fetched ↦ ProgWp sb bytes (k (some fetched)) mem Post ]
+ProgWp sb bytes (Prog.ask (Req.load loc) k) mem Post =
+    ProgWp sb bytes (k (Contents-read mem (8 * List.length loc) loc)) mem
+      (λ r' m' acc. Post r' m' (loc_to_accesses false loc ++ acc))
+ProgWp sb bytes (Prog.ask (Req.store kind bs) k) mem Post =
+    IsOrderedStore kind
+    × ProgWp sb bytes (k tt) (Contents-write mem bs) (λ r' m' acc. Post r' m' (bytes_to_accesses bs ++ acc))
+ProgWp sb bytes (Prog.ask (Req.rmw _ loc upd) k) mem Post =
+    let old = Contents-read mem (8 * List.length loc) loc in
+    let next_mem = Contents-write mem (Loc-place loc (upd old)) in
+    ProgWp sb bytes (k old) next_mem
+      (λ r' m' acc. Post r' m' ((loc_to_accesses false loc ++ loc_to_accesses true loc) ++ acc))
+ProgWp sb bytes (Prog.ask (Req.fence _) k) mem Post = ProgWp sb bytes (k tt) mem Post
+ProgWp sb bytes (Prog.ask (Req.persist _) k) mem Post = ProgWp sb bytes (k tt) mem Post
+ProgWp _ _ (Prog.ask _ _) _ _ = ⊥
+unfoldable pub ModelWp :
+    (steps : Nat) → CpuModel → SandboxRegions → List Byte → (stop_rip : U64)
+    → X86MachineState → (X86MachineState → List MemoryAccess → Type 0) → Type 0
+ModelWp zero _ _ _ stop_rip st Post = (st.regs.rip ≡ stop_rip) × Post st []
+ModelWp (suc k) cpu sb bytes stop_rip st Post =
+    elim (st.regs.rip == stop_rip) [
+      | true ↦ Post st []
+      | false ↦
+          elim (fetch_decode_at_rip cpu sb bytes st.regs) [
+            | none ↦ ⊥
+            | some (ins, step_len) ↦
+                ProgWp sb bytes
+                  (dispatch ins (record { cpu = cpu; start = st.regs })
+                    (record st.regs { rip = st.regs.rip + Bits.ofNat 64 step_len }))
+                  st.mem
+                  (λ next_r next_m a1.
+                    ModelWp k cpu sb bytes stop_rip (record { regs = next_r; mem = next_m })
+                      (λ final a2. Post final (a1 ++ a2)))
+          ]
+    ]
+
+-- ## 4. Spec-Owned JIT Entry Convention (`JitEntryState`) & Exit Decoder (`DecodeJitExit`)
+unfoldable pub read_u64_mem : Contents → (addr : Nat) → U64
+read_u64_mem mem addr = Contents-read mem 64 (List.range' addr 8)
+unfoldable pub read_bytes_mem : Contents → (addr len : Nat) → List Byte
+read_bytes_mem mem addr len = List.map (Table.get mem) (List.range' addr len)
+unfoldable pub encode_wasm_val64 : WasmVal → U64
+encode_wasm_val64 (WasmVal.v32 v) = Bits.zext 64 v
+encode_wasm_val64 (WasmVal.v64 v) = v
+encode_wasm_val64 (WasmVal.vf32 b) = Bits.zext 64 b
+encode_wasm_val64 (WasmVal.vf64 b) = b
+encode_wasm_val64 (WasmVal.vv128 b) = Bits.zext 64 b
+unfoldable pub decode_wasm_val64 : ValType → U64 → WasmVal
+decode_wasm_val64 ValType.i32 raw = WasmVal.v32 (Bits.zext 32 raw)
+decode_wasm_val64 ValType.i64 raw = WasmVal.v64 raw
+decode_wasm_val64 ValType.f32 raw = WasmVal.vf32 (Bits.zext 32 raw)
+decode_wasm_val64 ValType.f64 raw = WasmVal.vf64 raw
+decode_wasm_val64 ValType.v128 raw = WasmVal.vv128 (Bits.zext 128 raw)
+unfoldable pub val_has_type : WasmVal → ValType → Bool
+val_has_type (WasmVal.v32 _) ValType.i32 = true
+val_has_type (WasmVal.v64 _) ValType.i64 = true
+val_has_type (WasmVal.vf32 _) ValType.f32 = true
+val_has_type (WasmVal.vf64 _) ValType.f64 = true
+val_has_type (WasmVal.vv128 _) ValType.v128 = true
+val_has_type _ _ = false
+unfoldable pub vals_match_types : List WasmVal → List ValType → Bool
+vals_match_types [] [] = true
+vals_match_types (v ∷ vs) (t ∷ ts) = val_has_type v t && vals_match_types vs ts
+vals_match_types _ _ = false
+abbrev pub HasSlotVals : Contents → (base : Nat) → List WasmVal → Type 0
+HasSlotVals _ _ [] = Unit {0}
+HasSlotVals mem base (v ∷ rest) =
+    (read_u64_mem mem base ≡ encode_wasm_val64 v) × HasSlotVals mem (base + 8) rest
+unfoldable pub read_globals_mem : Contents → (base : Nat) → List GlobalType → List WasmVal
+read_globals_mem _ _ [] = []
+read_globals_mem mem base (gt ∷ rest) =
+    decode_wasm_val64 gt.val_type (read_u64_mem mem base) ∷ read_globals_mem mem (base + 8) rest
+unfoldable pub decode_trap_code : Nat → Option Trap
+decode_trap_code n =
+    if n == 0 then none
+    else if n == 1 then some Trap.Unreachable
+    else if n == 2 then some Trap.OutOfFuel
+    else if n == 3 then some Trap.OutOfBoundsMemory
+    else if n == 4 then some Trap.DivByZero
+    else if n == 5 then some Trap.IntegerOverflow
+    else if n == 6 then some Trap.CallStackExhausted
+    else if n == 7 then some Trap.IndirectCallMismatch
+    else some Trap.InvalidModule
+unfoldable pub func_result_types : WasmModule → (func_idx : Nat) → Option (List ValType)
+func_result_types m func_idx =
+    elim (List.get? m.funcs func_idx) [
+      | none ↦ none
+      | some fb ↦ elim (List.get? m.types fb.type_idx) [ none ↦ none | some ft ↦ some ft.results ]
+    ]
+unfoldable pub valid_jit_call_sig : WasmModule → (func_idx : Nat) → List WasmVal → Bool
+valid_jit_call_sig m func_idx args =
+    elim (List.get? m.funcs func_idx) [
+      | none ↦ false
+      | some fb ↦ elim (List.get? m.types fb.type_idx) [
+        | none ↦ false
+        | some ft ↦ vals_match_types args ft.params && (List.length ft.results ≤ᵇ 1)
+      ]
+    ]
+-- Spec-owned System V AMD64 `extern "C" fn(ctx: *mut JitVmCtx) -> u32` entry convention.
+pub record JitEntryState
+    (m : WasmModule) (func_idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
+    (ret_rip : U64) (fuel : Nat) (args : List WasmVal) (init_store : Store)
+    (entry : X86MachineState) : Type 0 where
   pub valid_sandbox : ValidSandbox sb
-  pub decodes_on_x86_model : EncodesX86Seq emitted_bytes x86_instrs
-  pub sfi_memory_contained : AllAccessesContained sb run.accesses
-  pub abi_callee_saved_and_rsp : SysVCalleeSavedPreserved run.init_regs run.final_regs
-  pub clean_termination : run.clean_exit ≡ true
-pub record Theorem2_SemanticEquivalence (m : WasmModule) (func_idx fuel : Nat) (args : List WasmVal) (init_store : Store) (run : JitMachineRun) : Type 0 where
+  pub code_fits : List.length bytes ≤ sb.code_len
+  pub user_mode64 : IsUserState64 entry.regs
+  pub sig_valid : valid_jit_call_sig m func_idx args ≡ true
+  pub globals_typed : vals_match_types init_store.globals (List.map (λ g. g.val_type) m.globals) ≡ true
+  pub entry_rip : entry.regs.rip ≡ Bits.ofNat 64 sb.code_base
+  pub ret_rip_canonical : Bits.toNat ret_rip < 2 ^ 47
+  pub ret_rip_outside_code : (Bits.toNat ret_rip < sb.code_base) ⊎ (sb.code_base + sb.code_len ≤ Bits.toNat ret_rip)
+  pub fuel_u64 : fuel < 2 ^ 64
+  pub mem_len_eq : sb.mem_len ≡ List.length init_store.mem
+  pub mem_cap_pages_ok : init_store.max_pages * 65536 ≤ sb.mem_cap
+  pub mem_aligned : sb.mem_base % 8 ≡ 0
+  pub ctx_addr : Nat
+  pub globals_addr : Nat
+  pub frames_addr : Nat
+  pub frames_cap : Nat
+  pub stack_low : Nat
+  pub rsp0_nat : Nat
+  pub rdi_is_ctx : get entry.regs.gpr Gpr.rdi ≡ Bits.ofNat 64 ctx_addr
+  pub rsp_is_rsp0 : get entry.regs.gpr Gpr.rsp ≡ Bits.ofNat 64 rsp0_nat
+  pub ctx_aligned : ctx_addr % 8 ≡ 0
+  pub globals_aligned : globals_addr % 8 ≡ 0
+  pub frames_aligned : frames_addr % 8 ≡ 0
+  pub rsp0_aligned : rsp0_nat % 8 ≡ 0
+  pub layout_ctx_in_scratch : sb.scratch_base ≤ ctx_addr
+  pub layout_ctx_before_globals : ctx_addr + 80 ≤ globals_addr
+  pub layout_globals_before_frames : globals_addr + 8 * List.length init_store.globals ≤ frames_addr
+  pub layout_frames_min : 4096 ≤ frames_cap
+  pub layout_frames_before_stack : frames_addr + frames_cap ≤ stack_low
+  pub layout_stack_reserve : stack_low + 640 ≤ rsp0_nat
+  pub layout_rsp_in_scratch : rsp0_nat + 8 ≤ sb.scratch_base + sb.scratch_cap
+  pub ret_slot_holds_ret_rip : read_u64_mem entry.mem rsp0_nat ≡ ret_rip
+  pub vmctx_mem_base : read_u64_mem entry.mem ctx_addr ≡ Bits.ofNat 64 sb.mem_base
+  pub vmctx_mem_len : read_u64_mem entry.mem (ctx_addr + 8) ≡ Bits.ofNat 64 sb.mem_len
+  pub vmctx_scratch_base : read_u64_mem entry.mem (ctx_addr + 16) ≡ Bits.ofNat 64 frames_addr
+  pub vmctx_fuel : read_u64_mem entry.mem (ctx_addr + 24) ≡ Bits.ofNat 64 fuel
+  pub vmctx_call_depth : read_u64_mem entry.mem (ctx_addr + 32) ≡ 0 # 64
+  pub vmctx_ret_val : read_u64_mem entry.mem (ctx_addr + 40) ≡ 0 # 64
+  pub vmctx_trap_code : read_u64_mem entry.mem (ctx_addr + 48) ≡ 0 # 64
+  pub vmctx_globals_base : read_u64_mem entry.mem (ctx_addr + 56) ≡ Bits.ofNat 64 globals_addr
+  pub vmctx_scratch_cap : read_u64_mem entry.mem (ctx_addr + 64) ≡ Bits.ofNat 64 frames_cap
+  pub vmctx_mem_cap_pages : read_u64_mem entry.mem (ctx_addr + 72) ≡ Bits.ofNat 64 init_store.max_pages
+  pub args_in_frame0 : HasSlotVals entry.mem frames_addr args
+  pub globals_in_mem : HasSlotVals entry.mem globals_addr init_store.globals
+  pub linear_mem_holds_store : read_bytes_mem entry.mem sb.mem_base sb.mem_len ≡ init_store.mem
+-- Spec-owned exit convention deterministically reading `ExecOutcome` at `rip == ret_rip`.
+unfoldable pub DecodeJitExit :
+    WasmModule → (func_idx : Nat) → SandboxRegions → (entry final : X86MachineState) → ExecOutcome
+DecodeJitExit m func_idx sb entry final =
+    let ctx_addr = Bits.toNat (get entry.regs.gpr Gpr.rdi) in
+    let cur_mem_len = Bits.toNat (read_u64_mem final.mem (ctx_addr + 8)) in
+    let rem_fuel = Bits.toNat (read_u64_mem final.mem (ctx_addr + 24)) in
+    let ret_bits = read_u64_mem final.mem (ctx_addr + 40) in
+    let trap_ctx = Bits.toNat (read_u64_mem final.mem (ctx_addr + 48)) in
+    let trap_rax = Bits.toNat (Bits.zext 32 (get final.regs.gpr Gpr.rax)) in
+    let trap_num = if trap_rax == 0 then trap_ctx else trap_rax in
+    let globals_addr = Bits.toNat (read_u64_mem final.mem (ctx_addr + 56)) in
+    let max_pages = Bits.toNat (read_u64_mem final.mem (ctx_addr + 72)) in
+    let out_store : Store = record {
+      mem = read_bytes_mem final.mem sb.mem_base cur_mem_len;
+      max_pages = max_pages;
+      globals = read_globals_mem final.mem globals_addr m.globals;
+    } in
+    let out_res : Result (List WasmVal) =
+      elim (decode_trap_code trap_num) [
+        | some tr ↦ Result.trap tr
+        | none ↦
+            elim (func_result_types m func_idx) [
+              | none ↦ Result.trap Trap.InvalidModule
+              | some [] ↦ Result.ok []
+              | some (rt ∷ []) ↦ Result.ok [ decode_wasm_val64 rt ret_bits ]
+              | some (_ ∷ _ ∷ _) ↦ Result.trap Trap.InvalidModule
+            ]
+      ] in
+    record { result = out_res; store = out_store; rem_fuel = rem_fuel }
+
+-- ## 5. Restated Whole-Function JIT Theorems & Reusable Per-Chunk Simulation Step
+pub record Theorem1_SandboxContainment
+    (sb : SandboxRegions) (emitted_bytes : List Byte)
+    (m : WasmModule) (func_idx fuel : Nat) (args : List WasmVal) (init_store : Store) : Type 0 where
+  pub valid_sandbox : ValidSandbox sb
+  pub code_fits_sandbox : List.length emitted_bytes ≤ sb.code_len
+  pub terminates_without_fault :
+      (cpu : CpuModel) (ret_rip : U64) (entry : X86MachineState)
+      → JitEntryState m func_idx sb emitted_bytes ret_rip fuel args init_store entry
+      → (steps : Nat) × ModelWp steps cpu sb emitted_bytes ret_rip entry (λ _ _. Unit {0})
+  pub exists_terminating_run :
+      (cpu : CpuModel) (ret_rip : U64) (entry : X86MachineState)
+      → JitEntryState m func_idx sb emitted_bytes ret_rip fuel args init_store entry
+      → (final : X86MachineState) × (accesses : List MemoryAccess)
+        × ExecutesOnModel cpu sb emitted_bytes ret_rip entry final accesses
+  pub every_run_contained_and_abi_safe :
+      (cpu : CpuModel) (ret_rip : U64) (entry final : X86MachineState) (accesses : List MemoryAccess)
+      → JitEntryState m func_idx sb emitted_bytes ret_rip fuel args init_store entry
+      → ExecutesOnModel cpu sb emitted_bytes ret_rip entry final accesses
+      → AllAccessesContained sb accesses × SysVReturnPreserved entry.regs.gpr final.regs.gpr
+pub record Theorem2_SemanticEquivalence
+    (sb : SandboxRegions) (emitted_bytes : List Byte)
+    (m : WasmModule) (func_idx fuel : Nat) (args : List WasmVal) (init_store : Store) : Type 0 where
   pub module_validated : validate_module m ≡ true
-  pub exact_result_eq : run.outcome.result ≡ (run_metered fuel m func_idx args init_store).result
-  pub exact_memory_eq : run.outcome.store.mem ≡ (run_metered fuel m func_idx args init_store).store.mem
-  pub exact_globals_eq : run.outcome.store.globals ≡ (run_metered fuel m func_idx args init_store).store.globals
-  pub exact_fuel_eq : run.outcome.rem_fuel ≡ (run_metered fuel m func_idx args init_store).rem_fuel
+  pub every_run_matches_spec :
+      (cpu : CpuModel) (ret_rip : U64) (entry final : X86MachineState) (accesses : List MemoryAccess)
+      → JitEntryState m func_idx sb emitted_bytes ret_rip fuel args init_store entry
+      → ExecutesOnModel cpu sb emitted_bytes ret_rip entry final accesses
+      → DecodeJitExit m func_idx sb entry final ≡ run_metered fuel m func_idx args init_store
+pub record WasmMachineConfig : Type 0 where
+  pub fuel : Nat
+  pub store : Store
+  pub frame : Frame
+  pub code : InstrSeq
+abbrev pub SimulatesChunkOnModel :
+    (sb : SandboxRegions) (chunk_bytes : List Byte)
+    (RelBefore : X86MachineState → Type 0) (stop_rip : U64) (RelAfter : X86MachineState → Type 0)
+    → Type 0
+SimulatesChunkOnModel sb chunk_bytes RelBefore stop_rip RelAfter =
+    (cpu : CpuModel) (st : X86MachineState)
+    → ValidSandbox sb → List.length chunk_bytes ≤ sb.code_len
+    → IsUserState64 st.regs → RelBefore st
+    → ((steps : Nat) × ModelWp steps cpu sb chunk_bytes stop_rip st (λ _ _. Unit {0}))
+      × ((final : X86MachineState) (accesses : List MemoryAccess)
+          → ExecutesOnModel cpu sb chunk_bytes stop_rip st final accesses
+          → AllAccessesContained sb accesses × RelAfter final)
+abbrev pub WasmStepRelation : Type 1
+WasmStepRelation = SandboxRegions → StepResult → X86MachineState → Type 0

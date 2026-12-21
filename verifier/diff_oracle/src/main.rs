@@ -1,7 +1,8 @@
 //! VerifiedWasm Differential Conformance & `wasm-smith` Fuzzing Oracle.
-//! Compares VerifiedWasm (Stage 2 Proved Interpreter, Stage 3 Proved x86-64 Baseline JIT,
-//! and Ship-of-Theseus Full 180-Socket Spine) directly against `wasmtime` across:
-//!   1. All 56 Per-Brick Isolated Differential Witness Probes (`brick_probes.rs`, supporting
+//! Compares VerifiedWasm (Stage 2 Rattle Seed Interpreter, Stage 3 Rattle Seed x86-64 Baseline JIT,
+//! and Ship-of-Theseus `wasmi 0.45` Fallback Spine — 4/180 sockets functionally proved today,
+//! 164 open `UNVERIFIED_STUB` sockets, 12 Stage-4 speed ratchets) directly against `wasmtime` across:
+//!   1. All 56 `wasmi`-fallback Per-Brick Isolated Differential Witness Probes (`brick_probes.rs`, supporting
 //!      `--require-proved-bricks <csv>` so every dissolved socket is proved in `ProvedCore`
 //!      without stub-shielding or `UnsupportedOpcode` stub-deletion grinding)
 //!   2. Official W3C `.wast` `spectest` suites (`verifier/spectest/*.wast`)
@@ -59,7 +60,7 @@ impl wasmtime::ResourceLimiter for WtHostLimits {
         desired: usize,
         maximum: Option<usize>,
     ) -> wasmtime::Result<bool> {
-        // Match `verified_wasm::Config::strict_verified_only().max_memory_pages` (256 * 64 KiB = 16 MiB)
+        // Match `verified_wasm::Config::rattle_seed_core_no_wasmi().max_memory_pages` (256 * 64 KiB = 16 MiB)
         const MAX_MEMORY_BYTES: usize = 256 * 65_536;
         if let Some(max) = maximum {
             if desired > max {
@@ -1919,7 +1920,7 @@ fn main() {
     let repo_root = repo_root_override.unwrap_or(default_root);
     let spectest_dir = repo_root.join("verifier/spectest");
 
-    let strict_eng = Engine::new(Config::strict_verified_only()).expect("strict engine");
+    let strict_eng = Engine::new(Config::rattle_seed_core_no_wasmi()).expect("strict engine");
     let theseus_eng = Engine::new(Config::ship_of_theseus_full_w3c()).expect("theseus engine");
 
     if let Some(ref pw) = proposal_wast {

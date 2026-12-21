@@ -1,7 +1,7 @@
 {
   "schemaVersion": 6,
   "slug": "verified-wasm",
-  "title": "VerifiedWasm \u2014 Formally Verified W3C WebAssembly Runtime & x86-64 Baseline JIT",
+  "title": "VerifiedWasm \u2014 W3C WebAssembly Subset Runtime & x86-64 Baseline JIT (4/180 Sockets Proved in Rattle + AnTT)",
   "domain": "https://verifiedwasm.org",
   "lockup": "verifiedwasm \u00b7 runs on pnp.fun",
   "repository": "MuncleUscles/verified-wasm",

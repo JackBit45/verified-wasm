@@ -44,9 +44,9 @@ DAY0_WORKLOAD_SCORES = {
 ROOT = Path(__file__).resolve().parents[1]
 
 STAGE_NAMES = {
-    1: "Stage 1: Verified Binary Decoder & Bytecode Validator",
-    2: "Stage 2: Verified Deterministic Interpreter & C-ABI (libverified_wasm)",
-    3: "Stage 3: Verified Single-Pass x86-64 Baseline JIT",
+    1: "Stage 1: Binary Decoder & Bytecode Validator",
+    2: "Stage 2: Deterministic Interpreter & C-ABI (libverified_wasm)",
+    3: "Stage 3: Single-Pass x86-64 Baseline JIT",
     4: "Stage 4: v128 SIMD & Cycle-Count Speed Ratchets",
 }
 
@@ -183,7 +183,7 @@ BRICKS = [
     b("s1-typecheck-br-table-indirect", 1, "typechecker", "Typechecker for br_table Homogeneous label-arity & call_indirect table check", ["s1-typecheck-control-calls", "s1-table-section"],
       "open_bounty", "pub fn check_br_table(ctx: &ValContext, targets: &[u32], default_lbl: u32, st: &mut PolyStack) -> bool",
       "⊤", "SoundBrTableTyping ctx.now targets.now default_lbl st.old st.new result"),
-    b("s1-module-validator", 1, "typechecker", "End-to-end W3C module decoder + validator soundness compositor (wasmparser replacement)",
+    b("s1-module-validator", 1, "typechecker", "End-to-end subset Wasm module decoder + validator soundness compositor",
       ["s1-type-section", "s1-func-section", "s1-memory-section", "s1-export-section", "s1-code-section", "s1-data-section", "s1-typecheck-control-calls"],
       "proved_day0", "pub fn decode_and_validate_module(wasm: &[u8]) -> Result<VerifiedModule, DecodeValidateErr>",
       "⊤", "IsOk result → VerifiedWasmSpec.Validation.validate_module (to_spec_mod (unwrap result)) ≡ true", "crates/verified_wasm_core/src/validator.rt"),
@@ -438,171 +438,171 @@ BRICKS = [
       ["s3-x86-enc-mem-disp32"],
       "proved_day0", "pub fn vmctx_offset(field: VmCtxField) -> i32",
       "⊤", "ValidVmCtxOffset field result", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-sysv-prologue-epilogue", 3, "sfi-abi", "System V AMD64 entry prologue (`push rbx; push rbp`) & trap/ok epilogue (`pop rbp; pop rbx; ret`)",
+    b("s3-sysv-prologue-epilogue", 3, "sfi-abi", "System V AMD64 entry prologue (`push rbx; push rbp`) & trap/ok epilogue (`pop rbp; pop rbx; ret`) on `x86-model`",
       ["s3-x86-enc-mov", "s3-x86-enc-stack-branch", "s3-abi-vmctx-layout"],
       "proved_day0", "pub fn emit_entry_prologue(buf: &mut Vec<u8>)",
-      "⊤", "PreservesSysVCalleeSavedAndRsp (added_bytes buf.old buf.new)", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-fuel-check-lowering", 3, "sfi-abi", "Per-instruction deterministic fuel decrement (`ctx.fuel == 0` -> `Trap::OutOfFuel` bailout)",
+      "⊤", "SimulatesSysVPrologueEpilogueOnX86Model (added_bytes buf.old buf.new)", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-fuel-check-lowering", 3, "sfi-abi", "Per-instruction deterministic fuel decrement (`ctx.fuel == 0` -> `Trap::OutOfFuel` bailout) simulated on `x86-model`",
       ["s3-abi-vmctx-layout", "s3-x86-enc-alu64", "s3-x86-enc-cmp-setcc", "s3-x86-enc-stack-branch", "s2-fuel-meter"],
       "proved_day0", "pub fn emit_fuel_tick(buf: &mut Vec<u8>, patches: &mut Vec<TrapPatch>)",
-      "⊤", "SimulatesSpecFuelTick (added_bytes buf.old buf.new)", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-sfi-bounds-lowering", 3, "sfi-abi", "64-bit zero-extended SFI guard (`zext64(addr) + zext64(offset) + width <= ctx.mem_len`) lowering",
+      "⊤", "SimulatesSpecFuelTickOnX86Model (added_bytes buf.old buf.new) patches.old patches.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-sfi-bounds-lowering", 3, "sfi-abi", "64-bit zero-extended SFI guard (`zext64(addr) + zext64(offset) + width <= ctx.mem_len`) simulated on `x86-model`",
       ["s3-abi-vmctx-layout", "s3-x86-enc-mov", "s3-x86-enc-alu64", "s3-x86-enc-cmp-setcc", "s3-x86-enc-stack-branch", "s2-mem-ea-guard"],
       "proved_day0", "pub fn emit_sfi_check(buf: &mut Vec<u8>, offset: u32, width: u32, patches: &mut Vec<TrapPatch>)",
-      "width ≤ 16", "GuaranteesSfiGuestContainment offset width (added_bytes buf.old buf.new)", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-sfi-4gib-guard-lowering", 3, "sfi-abi", "8GiB virtual-memory reservation + 4GiB `PROT_NONE` guard-page zero-branch SFI lowering",
+      "width ≤ 16", "SimulatesSfiBoundsGuardOnX86Model offset width (added_bytes buf.old buf.new) patches.old patches.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-sfi-4gib-guard-lowering", 3, "sfi-abi", "8GiB virtual-memory reservation + 4GiB `PROT_NONE` guard-page zero-branch SFI lowering on `x86-model`",
       ["s3-sfi-bounds-lowering"],
       "open_bounty", "pub fn emit_guard_page_ea(buf: &mut Vec<u8>, offset: u32)",
-      "GuardRegionReserved 0x2_0000_0000", "FaultsOnlyInsideProtNoneGuard offset (added_bytes buf.old buf.new)"),
-    b("s3-scratch-vstack-ops", 3, "sfi-abi", "Scratch-arena virtual operand stack (`RSI`) push/pop lowering proved disjoint from `RSP`",
+      "GuardRegionReserved 0x2_0000_0000", "Simulates4GiBGuardEaOnX86Model offset (added_bytes buf.old buf.new)"),
+    b("s3-scratch-vstack-ops", 3, "sfi-abi", "Scratch-arena virtual operand stack (`RSI`) push/pop lowering simulated on `x86-model` disjoint from `RSP`",
       ["s3-abi-vmctx-layout", "s3-x86-enc-mem-disp32", "s3-x86-enc-alu64"],
       "proved_day0", "pub fn emit_vpush_rax(buf: &mut Vec<u8>, slot: u32)",
-      "8 * slot + 8 ≤ SCRATCH_CAP", "ScratchContainedAccess (8 * slot) (added_bytes buf.old buf.new)", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-reloc-label-patcher", 3, "sfi-abi", "Verified 32-bit PC-relative forward/backward branch & trap-landing relocation patcher",
+      "8 * slot + 8 ≤ SCRATCH_CAP", "SimulatesScratchVstackPushOnX86Model (8 * slot) (added_bytes buf.old buf.new)", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-reloc-label-patcher", 3, "sfi-abi", "Verified 32-bit PC-relative forward/backward branch & trap-landing relocation patcher simulated on `x86-model`",
       ["s3-x86-enc-stack-branch"],
       "proved_day0", "pub fn patch_rel32(code: &mut [u8], patch_pos: usize, target_pos: usize) -> bool",
-      "patch_pos + 4 ≤ length code.old × target_pos ≤ length code.old", "ValidPcRel32Target code.old patch_pos target_pos code.new result", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-call-depth-guard-lowering", 3, "sfi-abi", "Wasm `call` activation depth check (`ctx.call_depth < 64`) & scratch frame advance lowering",
+      "patch_pos + 4 ≤ length code.old × target_pos ≤ length code.old", "PatchedBranchExecutesToTargetOnX86Model code.old patch_pos target_pos code.new result", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-call-depth-guard-lowering", 3, "sfi-abi", "Wasm `call` activation depth check (`ctx.call_depth < 64`) & scratch frame advance simulated on `x86-model`",
       ["s3-abi-vmctx-layout", "s3-scratch-vstack-ops", "s2-call-frame-stack"],
       "proved_day0", "pub fn emit_call_depth_enter(buf: &mut Vec<u8>, frame_bytes: u32, patches: &mut Vec<TrapPatch>)",
-      "frame_bytes ≤ 4096", "BoundsCallScratchGrowth frame_bytes (added_bytes buf.old buf.new)", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-trap-landing-pads", 3, "sfi-abi", "Deterministic trap landing pads writing `OutOfFuel`, `DivByZero`, `IntegerOverflow`, `OutOfBoundsMemory`",
+      "frame_bytes ≤ 4096", "SimulatesCallDepthGuardOnX86Model frame_bytes (added_bytes buf.old buf.new) patches.old patches.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-trap-landing-pads", 3, "sfi-abi", "Deterministic trap landing pads writing `OutOfFuel`, `DivByZero`, `IntegerOverflow`, `OutOfBoundsMemory` on `x86-model`",
       ["s3-sysv-prologue-epilogue", "s3-reloc-label-patcher"],
       "proved_day0", "pub fn emit_trap_epilogues(buf: &mut Vec<u8>, patches: &[TrapPatch]) -> bool",
-      "⊤", "AllTrapsWriteExactCodeAndRestoreSysV buf.old patches.now buf.new result", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-multi-func-call-linker", 3, "sfi-abi", "Single-pass multi-function `call rel32` offset table & post-pass linker",
+      "⊤", "SimulatesTrapLandingPadsOnX86Model buf.old patches.now buf.new result", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-multi-func-call-linker", 3, "sfi-abi", "Single-pass multi-function `call rel32` offset table & post-pass linker simulated on `x86-model`",
       ["s3-reloc-label-patcher", "s3-call-depth-guard-lowering"],
       "proved_day0", "pub fn link_direct_calls(code: &mut [u8], func_offsets: &[usize], call_sites: &[CallPatch]) -> bool",
-      "⊤", "AllCallSitesTargetVerifiedFuncEntries code.old func_offsets.now call_sites.now code.new result", "crates/verified_wasm_core/src/jit.rt"),
+      "⊤", "LinkedDirectCallsExecuteCalleeEntryOnX86Model code.old func_offsets.now call_sites.now code.new result", "crates/verified_wasm_core/src/jit.rt"),
 
-    # Per-Opcode Wasm -> x86-64 Lowering Bricks (28 bricks)
-    b("s3-lower-const", 3, "wasm-x86-lowering", "Lowering `i32.const` & `i64.const` proved equivalent to Stage 2",
+    # Per-Opcode Wasm -> x86-64 Lowering Bricks (27 bricks — every lowering contract bound directly to `ExecutesOnModel`)
+    b("s3-lower-const", 3, "wasm-x86-lowering", "Lowering `i32.const` & `i64.const` simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-mov"],
       "proved_day0", "pub fn lower_i64_const(st: &mut JitFuncState, val: u64)",
-      "ValidJitState st.old", "EquivToStage2Instr (Instr.i64_const (val # 64)) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-locals", 3, "wasm-x86-lowering", "Lowering `local.get`, `local.set`, `local.tee` via `[rbp + 8*idx]` proved SFI-contained & equivalent",
+      "ValidJitState st.old", "SimulatesWasmChunkOnX86Model (Instr.i64_const (val # 64)) (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-locals", 3, "wasm-x86-lowering", "Lowering `local.get`, `local.set`, `local.tee` via `[rbp + 8*idx]` simulated & SFI-contained on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s2-locals-frame"],
       "proved_day0", "pub fn lower_local_op(st: &mut JitFuncState, kind: LocalOpKind, idx: u32) -> bool",
-      "idx < st.old.num_locals", "EquivAndScratchContainedLocal kind idx st.old st.new result", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-drop-select-nop", 3, "wasm-x86-lowering", "Lowering `nop`, `drop`, `select`, and `unreachable` trap",
+      "idx < st.old.num_locals", "SimulatesLocalOpOnX86Model kind idx (added_bytes st.old.code st.new.code) st.old st.new result", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-drop-select-nop", 3, "wasm-x86-lowering", "Lowering `nop`, `drop`, `select`, and `unreachable` trap simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s2-parametric-ops"],
       "proved_day0", "pub fn lower_select(st: &mut JitFuncState)",
-      "st.old.sp ≥ 3", "EquivToStage2Instr Instr.select st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i32-add-sub-mul", 3, "wasm-x86-lowering", "Lowering `i32.add`, `i32.sub`, `i32.mul` proved equivalent to Stage 2",
+      "st.old.sp ≥ 3", "SimulatesWasmChunkOnX86Model Instr.select (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i32-add-sub-mul", 3, "wasm-x86-lowering", "Lowering `i32.add`, `i32.sub`, `i32.mul` simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-alu32", "s2-i32-add-sub-mul"],
       "proved_day0", "pub fn lower_i32_arith(st: &mut JitFuncState, op: u8)",
-      "st.old.sp ≥ 2 × op < 3", "EquivToStage2I32Arith op st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i32-div-s", 3, "wasm-x86-lowering", "Lowering `i32.div_s` with zero-check, `INT_MIN / -1` guard & `cdq; idiv ecx` (#DE-free!)",
+      "st.old.sp ≥ 2 × op < 3", "SimulatesI32ArithChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i32-div-s", 3, "wasm-x86-lowering", "Lowering `i32.div_s` with zero-check, `INT_MIN / -1` guard & `cdq; idiv ecx` (#DE-free on `x86-model`)",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-div-idiv", "s3-x86-enc-extend-cwd", "s2-i32-div-s"],
       "proved_day0", "pub fn lower_i32_div_s(st: &mut JitFuncState)",
-      "st.old.sp ≥ 2", "EquivToStage2Instr (Instr.i32_binop I32BinOp.div_s) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i32-div-u-rem-u", 3, "wasm-x86-lowering", "Lowering `i32.div_u` & `i32.rem_u` with zero-divisor check & `xor edx,edx; div ecx`",
+      "st.old.sp ≥ 2", "SimulatesWasmChunkOnX86Model (Instr.i32_binop I32BinOp.div_s) (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i32-div-u-rem-u", 3, "wasm-x86-lowering", "Lowering `i32.div_u` & `i32.rem_u` with zero-divisor check & `xor edx,edx; div ecx` on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-div-idiv", "s2-i32-div-u", "s2-i32-rem-u"],
       "proved_day0", "pub fn lower_i32_udiv_urem(st: &mut JitFuncState, is_rem: bool)",
-      "st.old.sp ≥ 2", "EquivToStage2I32UdivUrem is_rem st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i32-rem-s", 3, "wasm-x86-lowering", "Lowering `i32.rem_s` with zero-check & `INT_MIN % -1 -> 0` bypass avoiding x86 `#DE`",
+      "st.old.sp ≥ 2", "SimulatesI32UdivUremChunkOnX86Model is_rem (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i32-rem-s", 3, "wasm-x86-lowering", "Lowering `i32.rem_s` with zero-check & `INT_MIN % -1 -> 0` bypass avoiding `#DE` on `x86-model`",
       ["s3-lower-i32-div-s", "s2-i32-rem-s"],
       "proved_day0", "pub fn lower_i32_rem_s(st: &mut JitFuncState)",
-      "st.old.sp ≥ 2", "EquivToStage2Instr (Instr.i32_binop I32BinOp.rem_s) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i32-bitwise", 3, "wasm-x86-lowering", "Lowering `i32.and`, `i32.or`, `i32.xor` proved equivalent to Stage 2",
+      "st.old.sp ≥ 2", "SimulatesWasmChunkOnX86Model (Instr.i32_binop I32BinOp.rem_s) (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i32-bitwise", 3, "wasm-x86-lowering", "Lowering `i32.and`, `i32.or`, `i32.xor` simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-alu32", "s2-i32-bitwise"],
       "proved_day0", "pub fn lower_i32_bitwise(st: &mut JitFuncState, op: u8)",
-      "st.old.sp ≥ 2 × op < 3", "EquivToStage2I32Bitwise op st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i32-shifts-rotates", 3, "wasm-x86-lowering", "Lowering `i32.shl`, `i32.shr_s`, `i32.shr_u`, `i32.rotl`, `i32.rotr` via `CL` hardware masking",
+      "st.old.sp ≥ 2 × op < 3", "SimulatesI32BitwiseChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i32-shifts-rotates", 3, "wasm-x86-lowering", "Lowering `i32.shl`, `i32.shr_s`, `i32.shr_u`, `i32.rotl`, `i32.rotr` via `CL` masking simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-shift-rot", "s2-i32-shifts", "s2-i32-rotates"],
       "proved_day0", "pub fn lower_i32_shift_rot(st: &mut JitFuncState, kind: X86ShiftKind)",
-      "st.old.sp ≥ 2", "EquivToStage2I32ShiftRot kind st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i32-comparisons", 3, "wasm-x86-lowering", "Lowering `i32.eqz` & all 10 `i32` relational comparisons (`cmp` + `setcc al` + `movzx eax,al`)",
+      "st.old.sp ≥ 2", "SimulatesI32ShiftRotChunkOnX86Model kind (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i32-comparisons", 3, "wasm-x86-lowering", "Lowering `i32.eqz` & all 10 `i32` relational comparisons (`cmp` + `setcc al` + `movzx eax,al`) on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-cmp-setcc", "s3-x86-enc-extend-cwd", "s2-i32-comparisons"],
       "proved_day0", "pub fn lower_i32_relop(st: &mut JitFuncState, cond: X86Cond)",
-      "st.old.sp ≥ 2", "EquivToStage2I32Relop cond st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i64-add-sub-mul", 3, "wasm-x86-lowering", "Lowering `i64.add`, `i64.sub`, `i64.mul` proved equivalent to Stage 2",
+      "st.old.sp ≥ 2", "SimulatesI32RelopChunkOnX86Model cond (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i64-add-sub-mul", 3, "wasm-x86-lowering", "Lowering `i64.add`, `i64.sub`, `i64.mul` simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-alu64", "s2-i64-add-sub-mul"],
       "proved_day0", "pub fn lower_i64_arith(st: &mut JitFuncState, op: I64ArithOp)",
-      "st.old.sp ≥ 2", "EquivToStage2I64Arith op st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i64-div-rem", 3, "wasm-x86-lowering", "Lowering `i64.div_s/u` & `i64.rem_s/u` with zero-check, `INT64_MIN / -1` guard & `cqo; idiv rcx`",
+      "st.old.sp ≥ 2", "SimulatesI64ArithChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i64-div-rem", 3, "wasm-x86-lowering", "Lowering `i64.div_s/u` & `i64.rem_s/u` with zero-check, `INT64_MIN / -1` guard & `cqo; idiv rcx` on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-div-idiv", "s3-x86-enc-extend-cwd", "s2-i64-div-rem-s", "s2-i64-div-rem-u"],
       "proved_day0", "pub fn lower_i64_div_rem(st: &mut JitFuncState, signed: bool, is_rem: bool)",
-      "st.old.sp ≥ 2", "EquivToStage2I64DivRem signed is_rem st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-i64-bitwise-shifts", 3, "wasm-x86-lowering", "Lowering `i64.and/or/xor` & modulo-64 `i64.shl/shr_s/shr_u/rotl/rotr`",
+      "st.old.sp ≥ 2", "SimulatesI64DivRemChunkOnX86Model signed is_rem (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-i64-bitwise-shifts", 3, "wasm-x86-lowering", "Lowering `i64.and/or/xor` & modulo-64 `i64.shl/shr_s/shr_u/rotl/rotr` simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-alu64", "s3-x86-enc-shift-rot", "s2-i64-bitwise-shifts"],
       "proved_day0", "pub fn lower_i64_bit_shift(st: &mut JitFuncState, op: I64BitOp)",
-      "st.old.sp ≥ 2", "EquivToStage2I64BitShift op st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-int-bitcount", 3, "wasm-x86-lowering", "Lowering `i32`/`i64` `clz`, `ctz`, `popcnt` with zero-input `lzcnt`/`tzcnt` width guard",
+      "st.old.sp ≥ 2", "SimulatesI64BitShiftChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-int-bitcount", 3, "wasm-x86-lowering", "Lowering `i32`/`i64` `clz`, `ctz`, `popcnt` with zero-input `lzcnt`/`tzcnt` width guard on `x86-model`",
       ["s3-x86-enc-bitscan-popcnt", "s2-i32-bitcount", "s2-i64-bitcount"],
       "open_bounty", "pub fn lower_int_bitcount(st: &mut JitFuncState, is_64: bool, op: IntUnOp) -> Result<(), JitCompileErr>",
-      "ValidJitState st.old", "BitcountLoweringEquivStage2 is_64 op st.old st.new"),
-    b("s3-lower-i64-comparisons", 3, "wasm-x86-lowering", "Lowering `i64.eqz` & all 10 `i64` relational comparisons proved equivalent to Stage 2",
+      "ValidJitState st.old", "SimulatesIntBitcountChunkOnX86Model is_64 op (added_bytes st.old.code st.new.code) st.old st.new result"),
+    b("s3-lower-i64-comparisons", 3, "wasm-x86-lowering", "Lowering `i64.eqz` & all 10 `i64` relational comparisons simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-cmp-setcc", "s3-x86-enc-extend-cwd", "s2-i64-comparisons"],
       "proved_day0", "pub fn lower_i64_relop(st: &mut JitFuncState, cond: X86Cond)",
-      "st.old.sp ≥ 2", "EquivToStage2I64Relop cond st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-int-conversions", 3, "wasm-x86-lowering", "Lowering `i32.wrap_i64`, `i64.extend_i32_s` (`movsxd`), `i64.extend_i32_u` (`mov eax,eax`)",
+      "st.old.sp ≥ 2", "SimulatesI64RelopChunkOnX86Model cond (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-int-conversions", 3, "wasm-x86-lowering", "Lowering `i32.wrap_i64`, `i64.extend_i32_s` (`movsxd`), `i64.extend_i32_u` (`mov eax,eax`) on `x86-model`",
       ["s3-fuel-check-lowering", "s3-scratch-vstack-ops", "s3-x86-enc-extend-cwd", "s2-int-conversions"],
       "proved_day0", "pub fn lower_int_conv(st: &mut JitFuncState, kind: IntConvKind)",
-      "st.old.sp ≥ 1", "EquivToStage2IntConv kind st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-mem-load32-store32", 3, "wasm-x86-lowering", "SFI-guarded `i32.load` & `i32.store` (`[rdx + rax]`) proved SFI-contained & Stage-2 equivalent",
+      "st.old.sp ≥ 1", "SimulatesIntConvChunkOnX86Model kind (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-mem-load32-store32", 3, "wasm-x86-lowering", "SFI-guarded `i32.load` & `i32.store` (`[rdx + rax]`) simulated & SFI-contained on `x86-model`",
       ["s3-fuel-check-lowering", "s3-sfi-bounds-lowering", "s3-x86-enc-sfi-sib", "s2-mem-load-i32", "s2-mem-store-i32"],
       "proved_day0", "pub fn lower_i32_load(st: &mut JitFuncState, offset: u32)",
-      "st.old.sp ≥ 1", "SfiContainedAndEquivLoad32 offset st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-mem-load8-store8", 3, "wasm-x86-lowering", "SFI-guarded `i32.load8_u` & `i32.store8` byte access lowering (for Adler-32 & Blake2s!)",
+      "st.old.sp ≥ 1", "SimulatesSfiLoad32ChunkOnX86Model offset (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-mem-load8-store8", 3, "wasm-x86-lowering", "SFI-guarded `i32.load8_u` & `i32.store8` byte access lowering simulated on `x86-model`",
       ["s3-lower-mem-load32-store32", "s2-mem-load8-store8"],
       "proved_day0", "pub fn lower_i32_load8_u(st: &mut JitFuncState, offset: u32)",
-      "st.old.sp ≥ 1", "SfiContainedAndEquivLoad8U offset st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-mem-load16-store16", 3, "wasm-x86-lowering", "SFI-guarded 16-bit sign/zero-extending load & wrapping store lowering",
+      "st.old.sp ≥ 1", "SimulatesSfiLoad8UChunkOnX86Model offset (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-mem-load16-store16", 3, "wasm-x86-lowering", "SFI-guarded 16-bit sign/zero-extending load & wrapping store lowering simulated on `x86-model`",
       ["s3-lower-mem-load32-store32", "s2-mem-load16-store16"],
       "open_bounty", "pub fn lower_i32_load16(st: &mut JitFuncState, signed: bool, offset: u32)",
-      "st.old.sp ≥ 1", "SfiContainedAndEquivLoad16 signed offset st.old st.new"),
-    b("s3-lower-mem-load64-store64", 3, "wasm-x86-lowering", "SFI-guarded `i64.load` & `i64.store` (`[rdx + rax]`) lowering",
+      "st.old.sp ≥ 1", "SimulatesSfiLoad16ChunkOnX86Model signed offset (added_bytes st.old.code st.new.code) st.old st.new"),
+    b("s3-lower-mem-load64-store64", 3, "wasm-x86-lowering", "SFI-guarded `i64.load` & `i64.store` (`[rdx + rax]`) lowering simulated on `x86-model`",
       ["s3-lower-mem-load32-store32", "s2-mem-load64-store64"],
       "proved_day0", "pub fn lower_i64_load(st: &mut JitFuncState, offset: u32)",
-      "st.old.sp ≥ 1", "SfiContainedAndEquivLoad64 offset st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-globals-mem-grow", 3, "wasm-x86-lowering", "Lowering `global.get`/`global.set` & `memory.size`/`memory.grow` helper callouts",
+      "st.old.sp ≥ 1", "SimulatesSfiLoad64ChunkOnX86Model offset (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-globals-mem-grow", 3, "wasm-x86-lowering", "Lowering `global.get`/`global.set` & `memory.size`/`memory.grow` simulated on `x86-model`",
       ["s3-abi-vmctx-layout", "s2-mem-size-grow", "s2-globals-store"],
       "open_bounty", "pub fn lower_global_or_mem_op(st: &mut JitFuncState, op: GlobalOrMemOp) -> Result<(), JitCompileErr>",
-      "ValidJitState st.old", "GlobalAndMemOpEquivStage2 op st.old st.new"),
-    b("s3-lower-fp-canon-ops", 3, "wasm-x86-lowering", "Lowering `f32`/`f64` IEEE-754 SSE/AVX scalar arithmetic with branchless canonical quiet-NaN blend",
+      "ValidJitState st.old", "SimulatesGlobalOrMemChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new result"),
+    b("s3-lower-fp-canon-ops", 3, "wasm-x86-lowering", "Lowering `f32`/`f64` IEEE-754 SSE/AVX scalar arithmetic with canonical quiet-NaN simulated on `x86-model`",
       ["s3-x86-enc-sse-avx2-scalar", "s2-f32-canon-nan", "s2-f64-canon-nan"],
       "open_bounty", "pub fn lower_fp_canon_binop(st: &mut JitFuncState, is_f64: bool, op: FloatBinOp) -> Result<(), JitCompileErr>",
-      "ValidJitState st.old", "FpLoweringBitExactCanonNaN is_f64 op st.old st.new"),
-    b("s3-lower-block-loop-if", 3, "wasm-x86-lowering", "Structured `block`, `loop`, `if`/`else`/`end` label lowering & stack-height restoration",
+      "ValidJitState st.old", "SimulatesFpCanonBinopChunkOnX86Model is_f64 op (added_bytes st.old.code st.new.code) st.old st.new result"),
+    b("s3-lower-block-loop-if", 3, "wasm-x86-lowering", "Structured `block`, `loop`, `if`/`else`/`end` label lowering & stack restoration simulated on `x86-model`",
       ["s3-fuel-check-lowering", "s3-reloc-label-patcher", "s2-ctrl-block-if"],
       "proved_day0", "pub fn lower_ctrl_frame(st: &mut JitFuncState, kind: JitCtrlKind, arity: u32)",
-      "ValidJitState st.old", "EquivCtrlFrameTransition kind arity st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-br-br-if-return", 3, "wasm-x86-lowering", "Lowering `br`, `br_if`, and `return` with result-slot shuffle & forward/backedge patching",
+      "ValidJitState st.old", "SimulatesCtrlFrameChunkOnX86Model kind arity (added_bytes st.old.code st.new.code) st.old st.new", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-br-br-if-return", 3, "wasm-x86-lowering", "Lowering `br`, `br_if`, and `return` with result-slot shuffle & PC-relative branch simulated on `x86-model`",
       ["s3-lower-block-loop-if", "s2-ctrl-loop-br"],
       "proved_day0", "pub fn lower_branch(st: &mut JitFuncState, cond_only: bool, label_depth: u32) -> bool",
-      "ValidJitState st.old", "EquivToStage2Branch cond_only label_depth st.old st.new result", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-br-table", 3, "wasm-x86-lowering", "Bounds-clamped PC-relative jump-table lowering for `br_table`",
+      "ValidJitState st.old", "SimulatesBranchChunkOnX86Model cond_only label_depth (added_bytes st.old.code st.new.code) st.old st.new result", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-br-table", 3, "wasm-x86-lowering", "Bounds-clamped PC-relative jump-table lowering for `br_table` simulated on `x86-model`",
       ["s3-lower-br-br-if-return", "s2-ctrl-br-table"],
       "open_bounty", "pub fn lower_br_table(st: &mut JitFuncState, targets: &[u32], def_lbl: u32) -> bool",
-      "st.old.sp ≥ 1", "SfiContainedAndEquivBrTable targets.now def_lbl st.old st.new result"),
-    b("s3-lower-direct-call", 3, "wasm-x86-lowering", "Lowering direct Wasm `call` (arg copy to callee frame, depth guard, `call rel32`, result push)",
+      "st.old.sp ≥ 1", "SimulatesBrTableChunkOnX86Model targets.now def_lbl (added_bytes st.old.code st.new.code) st.old st.new result"),
+    b("s3-lower-direct-call", 3, "wasm-x86-lowering", "Lowering direct Wasm `call` (arg copy, depth guard, `call rel32`, result push) simulated on `x86-model`",
       ["s3-multi-func-call-linker", "s3-lower-br-br-if-return"],
       "proved_day0", "pub fn lower_direct_call(st: &mut JitFuncState, callee_idx: u32) -> bool",
-      "ValidJitState st.old", "SfiContainedAndEquivCall callee_idx st.old st.new result", "crates/verified_wasm_core/src/jit.rt"),
-    b("s3-lower-call-indirect", 3, "wasm-x86-lowering", "SFI-guarded funcref table bounds & type-id check lowering for `call_indirect`",
+      "ValidJitState st.old", "SimulatesDirectCallChunkOnX86Model callee_idx (added_bytes st.old.code st.new.code) st.old st.new result", "crates/verified_wasm_core/src/jit.rt"),
+    b("s3-lower-call-indirect", 3, "wasm-x86-lowering", "SFI-guarded funcref table bounds & type-id check lowering for `call_indirect` simulated on `x86-model`",
       ["s3-lower-direct-call", "s2-tables-call-indirect"],
       "open_bounty", "pub fn lower_call_indirect(st: &mut JitFuncState, type_idx: u32) -> bool",
-      "st.old.sp ≥ 1", "SfiContainedAndEquivCallIndirect type_idx st.old st.new result"),
+      "st.old.sp ≥ 1", "SimulatesCallIndirectChunkOnX86Model type_idx (added_bytes st.old.code st.new.code) st.old st.new result"),
 
     # Whole-Module JIT Compiler & Strict W^X Runner (4 bricks)
-    b("s3-jit-module-compiler", 3, "wx-runner", "Single-pass Wasm module -> x86-64 machine-code compiler proved for Theorems 1 & 2 (`Winch`/`Liftoff` replacement)",
+    b("s3-jit-module-compiler", 3, "wx-runner", "Single-pass Wasm module -> x86-64 machine-code compiler satisfying Theorems 1 & 2 over `ExecutesOnModel`",
       ["s3-trap-landing-pads", "s3-lower-const", "s3-lower-locals", "s3-lower-i32-rem-s", "s3-lower-i64-div-rem", "s3-lower-mem-load8-store8", "s3-lower-direct-call"],
       "proved_day0", "pub fn compile_module_x86_64(mod_ref: &VerifiedModule) -> Result<CompiledJitImage, JitCompileErr>",
       "VerifiedWasmSpec.Validation.validate_module (to_spec_mod mod_ref.now) ≡ true",
-      "IsOk result → SatisfiesTheorems1And2 mod_ref.now (unwrap result)", "crates/verified_wasm_core/src/jit.rt"),
+      "IsOk result → SatisfiesTheorems1And2OnX86Model (to_spec_mod mod_ref.now) (unwrap result)", "crates/verified_wasm_core/src/jit.rt"),
     b("s3-wx-mmap-mprotect", 3, "wx-runner", "Strict `W^X` anonymous page allocator (`mmap` `PROT_READ|PROT_WRITE` -> `mprotect` `PROT_READ|PROT_EXEC`, never RWX)",
       ["s3-jit-module-compiler"],
       "proved_day0", "int verified_wasm_wx_prepare(const uint8_t *code, size_t len, void **rx_out)",
       "len > 0", "NeverSimultaneouslyWritableAndExecutable rx_out len", "crates/verified_wasm_ffi/wx_runner.c"),
-    b("s3-wx-native-trampoline", 3, "wx-runner", "System V AMD64 `JitVmCtx` native execution launcher & deterministic `munmap` teardown",
+    b("s3-wx-native-trampoline", 3, "wx-runner", "System V AMD64 `JitVmCtx` native execution launcher bridging `JitEntryState` -> hardware x86-64 -> `DecodeJitExit`",
       ["s3-wx-mmap-mprotect", "s3-sysv-prologue-epilogue"],
       "proved_day0", "int verified_wasm_wx_invoke(const void *rx_base, size_t entry_off, JitVmCtx *ctx)",
-      "ValidRxMapping rx_base", "ExactJitReceiptMatchesStage2 rx_base entry_off ctx", "crates/verified_wasm_ffi/wx_runner.c"),
-    b("s3-cabi-call-jit-metered", 3, "wx-runner", "C-ABI `verified_wasm_call_jit_metered` end-to-end verified x86-64 JIT execution export",
+      "ValidRxMapping rx_base", "ExecutesMappedBytesFromJitEntryToDecodeJitExit rx_base entry_off ctx", "crates/verified_wasm_ffi/wx_runner.c"),
+    b("s3-cabi-call-jit-metered", 3, "wx-runner", "C-ABI `verified_wasm_call_jit_metered` end-to-end x86-64 JIT execution export matching `run_metered` via `ExecutesOnModel`",
       ["s3-wx-native-trampoline", "s2-cabi-call-metered"],
       "proved_day0", "pub extern \"C\" fn verified_wasm_call_jit_metered(h: *mut VerifiedHandle, name_ptr: *const u8, name_len: usize, args_ptr: *const u64, args_len: usize, fuel: u64, out: *mut CExecReceipt) -> i32",
-      "ValidHandle h", "JitCAbiReceiptIdenticalToInterp h fuel out result", "crates/verified_wasm_ffi/src/lib.rt"),
+      "ValidHandle h", "JitCAbiMarshalsJitEntryAndDecodeJitExitMatchingRunMetered h fuel out result", "crates/verified_wasm_ffi/src/lib.rt"),
 
     # =========================================================================
     # STAGE 4 — v128 SIMD & Cycle-Count Speed Ratchets (32 bricks: 20 SIMD + 12 Ratchets)
@@ -683,48 +683,48 @@ BRICKS = [
       ["s4-simd-f32x4-canon-nan", "s4-simd-f64x2-canon-nan"],
       "open_bounty", "pub fn eval_i32x4_trunc_sat_f32x4_s(a: [u32; 4]) -> [i32; 4]",
       "⊤", "MatchesW3CI32x4TruncSatF32x4S a result"),
-    b("s4-simd-x86-avx2-jit-lowering", 4, "v128-simd", "Verified Stage 3 x86-64 AVX2/SSE `xmm0..xmm7` lowering for all `v128` SIMD ops against `X86.Syntax.Simd`",
+    b("s4-simd-x86-avx2-jit-lowering", 4, "v128-simd", "Stage 3 x86-64 AVX2/SSE `xmm0..xmm7` lowering for `v128` SIMD ops simulated on `x86-model`",
       ["s4-simd-i8x16-shuffle-swizzle", "s4-simd-i32x4-cmp-shifts", "s4-simd-i64x2-arith-shifts", "s4-simd-f32x4-canon-nan", "s3-jit-module-compiler"],
       "open_bounty", "pub fn lower_v128_simd_instr(st: &mut JitFuncState, op: SimdOpcode) -> bool",
-      "ValidJitState st.old", "DecodesAndEquivSimdX86Model op st.old st.new result"),
+      "ValidJitState st.old", "SimulatesAvx2SimdChunkOnX86Model op (added_bytes st.old.code st.new.code) st.old st.new result"),
 
     # 12 Quantitative Speed Ratchet Targets (must beat standing retired x86 `instructions:u` & median cycles by >= 2%!)
-    b("s4-ratchet-baseline-rung0", 4, "speed-ratchet", "Day-0 Rung-0 Verified Single-Pass Baseline JIT Reference Record (Fibonacci + Adler32 + Blake2s corpus)",
+    b("s4-ratchet-baseline-rung0", 4, "speed-ratchet", "Day-0 Rung-0 Single-Pass Baseline JIT Speed Ratchet Target (Theorems 1 & 2 over `ExecutesOnModel`)",
       ["s3-jit-module-compiler", "s3-cabi-call-jit-metered"],
       "proved_day0", "pub fn compile_module_x86_64(mod_ref: &VerifiedModule) -> Result<CompiledJitImage, JitCompileErr>",
       "VerifiedWasmSpec.Validation.validate_module (to_spec_mod mod_ref.now) ≡ true",
-      "IsOk result → SatisfiesTheorems1And2 mod_ref.now (unwrap result)",
+      "IsOk result → SatisfiesTheorems1And2OnX86Model (to_spec_mod mod_ref.now) (unwrap result)",
       "crates/verified_wasm_core/src/jit.rt",
       {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-jit-module-compiler"}),
-    b("s4-ratchet-superblock-fuel", 4, "speed-ratchet", "Speed Ratchet 1: Basic-Block Superblock Fuel Coalescing (1 fuel check per straight-line block, exact trap rollback!)",
+    b("s4-ratchet-superblock-fuel", 4, "speed-ratchet", "Speed Ratchet 1: Basic-Block Superblock Fuel Coalescing (1 fuel check per straight-line block, exact trap rollback on `x86-model`)",
       ["s4-ratchet-baseline-rung0", "s3-fuel-check-lowering"],
       "open_bounty", "pub fn emit_coalesced_block_fuel(st: &mut JitFuncState, block_len: u32)",
-      "block_len ≥ 1", "ExactRemainingFuelRollbackOnMidBlockTrap block_len st.old st.new",
+      "block_len ≥ 1", "SimulatesCoalescedBlockFuelOnX86Model block_len (added_bytes st.old.code st.new.code) st.old st.new",
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-fuel-check-lowering"}),
-    b("s4-ratchet-tos-reg-cache", 4, "speed-ratchet", "Speed Ratchet 2: Top-of-Stack 2-Register Caching (keep top 2 Wasm stack slots in RAX/RCX without `[rsi]` memory traffic)",
+    b("s4-ratchet-tos-reg-cache", 4, "speed-ratchet", "Speed Ratchet 2: Top-of-Stack 2-Register Caching (keep top 2 Wasm stack slots in RAX/RCX simulated on `x86-model`)",
       ["s4-ratchet-baseline-rung0", "s3-scratch-vstack-ops"],
       "open_bounty", "pub fn flush_tos_cache(st: &mut JitFuncState)",
-      "ValidTosCacheState st.old", "ScratchStackMatchesAbstractStack st.old st.new",
+      "ValidTosCacheState st.old", "SimulatesTosCacheFlushOnX86Model (added_bytes st.old.code st.new.code) st.old st.new",
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-scratch-vstack-ops"}),
-    b("s4-ratchet-local-reg-pinning", 4, "speed-ratchet", "Speed Ratchet 3: Hot Wasm Local Register Pinning (`R12..R15` callee-saved pinning with prologue save/restore proof)",
+    b("s4-ratchet-local-reg-pinning", 4, "speed-ratchet", "Speed Ratchet 3: Hot Wasm Local Register Pinning (`R12..R15` callee-saved pinning simulated on `x86-model`)",
       ["s4-ratchet-tos-reg-cache", "s3-lower-locals"],
       "open_bounty", "pub fn assign_pinned_locals(fb: &WasmCodeBody) -> [Option<u32>; 4]",
-      "⊤", "PreservesSysVAndEquivLocalAccess fb.now result",
+      "⊤", "PinnedLocalsPreserveSysVAndSimulateOnX86Model fb.now result",
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-lower-locals"}),
-    b("s4-ratchet-peephole-cmp-br-if", 4, "speed-ratchet", "Speed Ratchet 4: Peephole `i32.relop` / `i32.eqz` + `br_if` Direct Flag-Jump Fusion (eliminates `setcc` + `movzx` + `test`)",
+    b("s4-ratchet-peephole-cmp-br-if", 4, "speed-ratchet", "Speed Ratchet 4: Peephole `i32.relop` / `i32.eqz` + `br_if` Direct Flag-Jump Fusion simulated on `x86-model`",
       ["s4-ratchet-baseline-rung0", "s3-lower-i32-comparisons", "s3-lower-br-br-if-return"],
       "open_bounty", "pub fn lower_fused_cmp_br_if(st: &mut JitFuncState, rel: WasmRelOp, label_depth: u32) -> bool",
-      "st.old.sp ≥ 2", "EquivToRelopThenBrIf rel label_depth st.old st.new result",
+      "st.old.sp ≥ 2", "SimulatesFusedCmpBrIfOnX86Model rel label_depth (added_bytes st.old.code st.new.code) st.old st.new result",
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-lower-br-br-if-return"}),
-    b("s4-ratchet-imm-alu-encoding", 4, "speed-ratchet", "Speed Ratchet 5: Immediate Operand Fusion (`i32.const k` + `add/sub/and/cmp/shl` -> short x86 `imm8`/`imm32` forms)",
+    b("s4-ratchet-imm-alu-encoding", 4, "speed-ratchet", "Speed Ratchet 5: Immediate Operand Fusion (`i32.const k` + `add/sub/and/cmp/shl` -> short x86 `imm8`/`imm32` on `x86-model`)",
       ["s4-ratchet-tos-reg-cache", "s3-lower-i32-add-sub-mul"],
       "open_bounty", "pub fn lower_fused_alu_imm32(st: &mut JitFuncState, op: X86AluOp, imm: i32)",
-      "st.old.sp ≥ 1", "DecodesAndEquivAluImm32 op imm st.old st.new",
+      "st.old.sp ≥ 1", "SimulatesFusedAluImm32OnX86Model op imm (added_bytes st.old.code st.new.code) st.old st.new",
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-lower-i32-add-sub-mul"}),
-    b("s4-ratchet-4gib-zero-branch-sfi", 4, "speed-ratchet", "Speed Ratchet 6: Zero-Branch 8GiB Guard-Region SFI (eliminates per-load/store `cmp + ja` bounds check via `SIGSEGV` proof)",
+    b("s4-ratchet-4gib-zero-branch-sfi", 4, "speed-ratchet", "Speed Ratchet 6: Zero-Branch 8GiB Guard-Region SFI (eliminates per-load/store `cmp + ja` bounds check on `x86-model`)",
       ["s4-ratchet-baseline-rung0", "s3-sfi-4gib-guard-lowering"],
       "open_bounty", "pub fn lower_guard_sfi_load32(st: &mut JitFuncState, offset: u32)",
-      "GuardArenaActive st.old", "ExactTrapOnPageFaultAndZeroBranchInBounds offset st.old st.new",
+      "GuardArenaActive st.old", "SimulatesZeroBranchGuardLoad32OnX86Model offset (added_bytes st.old.code st.new.code) st.old st.new",
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-lower-mem-load32-store32"}),
     b("s4-ratchet-strength-div-const", 4, "speed-ratchet", "Speed Ratchet 7: Verified Granlund-Montgomery Magic-Multiplier Division by Constant (replaces 20-cycle `idiv`/`div`)",
       ["s4-ratchet-baseline-rung0", "s3-lower-i32-div-u-rem-u", "s3-lower-i32-div-s"],
@@ -736,20 +736,20 @@ BRICKS = [
       "open_bounty", "pub fn decode_u32_leb_bmi2(bytes: &[u8], pos: usize) -> Option<(u32, usize)>",
       "pos ≤ length bytes.now", "result ≡ decode_u32_leb bytes.now pos",
       None, {"metric": "validation_instructions_u_per_mb", "secondary_metric": "validation_mb_per_sec", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s1-leb128-u32"}),
-    b("s4-ratchet-singlepass-validate-jit", 4, "speed-ratchet", "Speed Ratchet 9: Fused Single-Pass Streaming Bytecode Validator + x86-64 Emitter (zero intermediate `Vec<WasmInstr>` AST)",
+    b("s4-ratchet-singlepass-validate-jit", 4, "speed-ratchet", "Speed Ratchet 9: Fused Single-Pass Streaming Bytecode Validator + x86-64 Emitter (Theorems 1 & 2 over `ExecutesOnModel`)",
       ["s1-module-validator", "s4-ratchet-baseline-rung0"],
       "open_bounty", "pub fn validate_and_compile_streaming(wasm: &[u8]) -> Result<CompiledJitImage, DecodeValidateErr>",
-      "⊤", "StreamingOutputEquivStaged wasm.now result",
+      "⊤", "IsOk result → ValidatedAndSatisfiesTheorems1And2OnX86Model wasm.now (unwrap result)",
       None, {"metric": "compile_instructions_u_per_kb", "secondary_metric": "compile_latency_us", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-jit-module-compiler"}),
     b("s4-ratchet-threaded-interp-dispatch", 4, "speed-ratchet", "Speed Ratchet 10: Stage 2 Pre-Resolved Flat Bytecode & Threaded Handler Table (eliminates AST tree chase in interpreter)",
       ["s2-interp-step-engine"],
       "open_bounty", "pub fn interpret_flat_bytecode(inst: &mut VerifiedInstance, func_idx: usize, args: &[WasmRuntimeVal], fuel: u64) -> MeteredReceipt",
       "ValidInstance inst.old", "MatchesSpecRunMetered fuel inst.old func_idx args.now inst.new result",
       None, {"metric": "interp_instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s2-interp-step-engine"}),
-    b("s4-ratchet-leaf-call-inlining", 4, "speed-ratchet", "Speed Ratchet 11: Verified Small-Leaf Function Inliner (eliminates frame setup & `call/ret` for leaf helpers <= 8 ops)",
+    b("s4-ratchet-leaf-call-inlining", 4, "speed-ratchet", "Speed Ratchet 11: Verified Small-Leaf Function Inliner (exact fuel & call-depth simulation on `x86-model` for leaf helpers <= 8 ops)",
       ["s4-ratchet-tos-reg-cache", "s3-lower-direct-call"],
       "open_bounty", "pub fn try_inline_leaf_call(st: &mut JitFuncState, callee: &WasmCodeBody) -> bool",
-      "IsLeafUnder8Ops callee.now", "PreservesExactFuelAndCallDepthSemantics callee.now st.old st.new result",
+      "IsLeafUnder8Ops callee.now", "SimulatesInlinedLeafCallOnX86Model callee.now (added_bytes st.old.code st.new.code) st.old st.new result",
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-lower-direct-call"}),
 ]
 
@@ -1002,7 +1002,7 @@ manifest = {
             "1_def": {
                 "id": "def",
                 "label": "1. Build Def",
-                "role": "Frozen W3C socket contract (requires/ensures sound-anchored to VerifiedWasmSpec) + UNVERIFIED_STUB fallback + isolated .wast vs wasmtime differential probe",
+                "role": "Frozen subset & stub socket contract (requires/ensures sound-anchored to VerifiedWasmSpec & ExecutesOnModel) + UNVERIFIED_STUB fallback + isolated .wast vs wasmtime differential probe",
                 "submission_mode": "python3 verifier/verify_submission.py --mode def --def-manifest proposals/<brick-id>/def.json",
                 "proposals_dir": "proposals/",
                 "schema": "proposals/schema.json",
@@ -1100,177 +1100,25 @@ out_path.write_text(json.dumps(manifest, indent=2) + "\n")
 print("Generated", out_path, "sha256=", hashlib.sha256(out_path.read_bytes()).hexdigest()[:16])
 print("Summary:", json.dumps(manifest["summary"], indent=2))
 
-# Emit frozen machine-checked AnTT typed socket interfaces only when `--emit-sockets` is explicitly requested
+# Verify `bricks/sockets/src/Sockets.antt` exists (hand-maintained & dual-kernel checked)
 if "--emit-sockets" in sys.argv:
-    sockets_dir = ROOT / "bricks" / "sockets" / "src"
-    sockets_dir.mkdir(parents=True, exist_ok=True)
-    (ROOT / "bricks" / "sockets" / "antt-project.json").write_text(json.dumps({
-        "name": "VerifiedWasmSockets",
-        "mounts": {
-            "VerifiedWasmSpec": "../spec",
-            "X86": "../compiler/backend/refinement/model/source/x86",
-            "native": "../antt/lib/native",
-            "std": "../antt/lib",
-        },
-        "native-extensions": ["nat", "char", "string"],
-    }, indent=2) + "\n")
-    (ROOT / "bricks" / "sockets" / "BUILD.bazel").write_text("""load("@rattle//bazel:antt.bzl", "antt_library")
-
-    antt_library(
-        name = "sockets",
-        folder = "sockets",
-        jobs = 4,
-        visibility = ["//visibility:public"],
-        deps = [
-            "//spec",
-            "@rattle//compiler/backend/refinement/model/source:x86",
-        ],
-    )
-    """)
-
-    (sockets_dir / "Lib.antt").write_text("pub mod Sockets\npub mod Refutation\n")
-    (sockets_dir / "Sockets.antt").write_text("""-- Frozen AnTT Typed Socket Interfaces for the 180-Brick VerifiedWasm Compositional DAG.
-    -- Downstream bricks on pnp.fun compose purely through these immutable socket contracts,
-    -- unlocking all open sockets in parallel on Hour 1 and attributing 20% upstream royalties.
-    use X86.Base.Bits
-    from X86.Base.Bits use Byte
-    from X86.Base.Table use get
-    from X86.Init use List, Nat, Option, [], mulNat, some, true, ◌*◌, ◌<◌, ◌∷◌, ◌≡◌
-    from X86.State.Regs use Gpr
-    from X86.Syntax.Instr use Instr
-    from VerifiedWasmSpec.Semantics use
-        ExecOutcome, Result, Store, WasmVal, eval_f32_binop, eval_i32_binop, eval_i64_binop,
-        eval_simd_binop, mem_load_bytes, run_metered
-    from VerifiedWasmSpec.Syntax use
-        FloatBinOp, I32BinOp, I64BinOp, Instr as WasmInstr, MemArg, SimdOp, U32, U64, V128, WasmModule
-    from VerifiedWasmSpec.Validation use
-        EngineConfig, StackState, ValCtx, check_instr, decode_uleb32, validate_module,
-        validate_module_cfg
-    from VerifiedWasmSpec.X86JitSpec use
-        EncodesX86Seq, JitMachineRun, RegTable, SandboxRegions, Theorem1_SandboxContainment,
-        Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches, sfi_ea64
-
-    -- Stage 1 Granular Sockets (LEB128, Opcode Typechecker & Full Binary Module Validator)
-    pub record Stage1Leb128Socket : Type 0 where
-      pub decode : List Byte → Option (Nat × List Byte)
-      pub exact_uleb32 : (raw : List Byte) → decode raw ≡ decode_uleb32 raw
-
-    pub record Stage1OpcodeTypecheckSocket : Type 0 where
-      pub check : ValCtx → WasmInstr → StackState → Option StackState
-      pub exact_typing : (ctx : ValCtx) (ins : WasmInstr) (st : StackState) → check ctx ins st ≡ check_instr ctx ins st
-
-    pub record Stage1ValidatorSocket : Type 0 where
-      pub decode_and_validate : EngineConfig → List Byte → Option WasmModule
-      pub sound_wrt_spec :
-          (cfg : EngineConfig) (raw : List Byte) (m : WasmModule)
-          → decode_and_validate cfg raw ≡ some m
-          → validate_module_cfg cfg m ≡ true
-
-    -- Stage 2 Granular Sockets (32/64-bit Integer ALU, IEEE-754 Canonical-NaN Float ALU, SFI Memory & Interpreter)
-    pub record Stage2Alu32Socket (op : I32BinOp) : Type 0 where
-      pub eval : U32 → U32 → Result U32
-      pub exact_w3c : (a b : U32) → eval a b ≡ eval_i32_binop op a b
-
-    pub record Stage2Alu64Socket (op : I64BinOp) : Type 0 where
-      pub eval : U64 → U64 → Result U64
-      pub exact_w3c : (a b : U64) → eval a b ≡ eval_i64_binop op a b
-
-    pub record Stage2Float32Socket (op : FloatBinOp) : Type 0 where
-      pub eval : U32 → U32 → U32
-      pub exact_ieee_canon_nan : (a b : U32) → eval a b ≡ eval_f32_binop op a b
-
-    pub record Stage2MemoryLoadSocket : Type 0 where
-      pub load : List Byte → U32 → MemArg → (width : Nat) → Result (List Byte)
-      pub exact_bounds :
-          (mem : List Byte) (base : U32) (arg : MemArg) (w : Nat)
-          → load mem base arg w ≡ mem_load_bytes mem base arg w
-
-    pub record Stage2InterpreterSocket : Type 0 where
-      pub exec_export : (fuel : Nat) → WasmModule → (func_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome
-      pub exact_spec_refinement :
-          (fuel : Nat) (m : WasmModule) (func_idx : Nat) (args : List WasmVal) (st : Store)
-          → validate_module m ≡ true
-          → exec_export fuel m func_idx args st ≡ run_metered fuel m func_idx args st
-
-    -- Stage 3 Per-Opcode x86-64 Lowering Sockets:
-    -- Directly bridge emitted bytes -> `X86.Decode.Decoder.decode` -> `X86.Insn.Instr.dispatch` -> W3C `Semantics.antt`!
-    pub record Stage3RegAlu64Socket (op : I64BinOp) : Type 0 where
-      pub emitted_bytes : List Byte
-      pub step_len : U64
-      pub x86_instr : Instr
-      pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-      pub executes_on_x86_model :
-          X86Dispatches x86_instr step_len (λ r t.
-            Result.ok (get t.gpr Gpr.rax) ≡ eval_i64_binop op (get r.gpr Gpr.rax) (get r.gpr Gpr.rcx))
-
-    pub record Stage3RegAlu32Socket (op : I32BinOp) : Type 0 where
-      pub emitted_bytes : List Byte
-      pub step_len : U64
-      pub x86_instr : Instr
-      pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-      pub executes_and_zero_extends_on_x86_model :
-          X86Dispatches x86_instr step_len (λ r t.
-            (out32 : U32)
-            × (eval_i32_binop op (Bits.zext 32 (get r.gpr Gpr.rax)) (Bits.zext 32 (get r.gpr Gpr.rcx)) ≡ Result.ok out32)
-            × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32))
-
-    pub record Stage3SfiAddrSocket : Type 0 where
-      pub emitted_bytes : List Byte
-      pub step_len : U64
-      pub x86_instr : Instr
-      pub decodes_universally : EncodesX86Seq emitted_bytes [ x86_instr ]
-      pub executes_sfi_ea64_on_x86_model :
-          X86Dispatches x86_instr step_len (λ r t.
-            (base32 off32 : U32)
-            → get r.gpr Gpr.rax ≡ Bits.zext 64 base32
-            → get r.gpr Gpr.rdx ≡ Bits.zext 64 off32
-            → get t.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
-
-    -- Stage 3 Whole-Function Baseline JIT Socket (Consistent, Non-Vacuous Execution Binding)
-    pub record Stage3BaselineJitSocket : Type 0 where
-      pub compile_func : WasmModule → (func_idx : Nat) → Option (List Byte)
-      pub trace_x86 : WasmModule → (func_idx : Nat) → List Instr
-      pub run_compiled :
-          WasmModule → (func_idx : Nat) → SandboxRegions → (fuel : Nat) → List WasmVal → Store → RegTable → JitMachineRun
-      pub init_regs_bound :
-          (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-          → (run_compiled m idx sb fuel args st iregs).init_regs ≡ iregs
-      pub containment :
-          (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
-          (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-          → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
-          → Theorem1_SandboxContainment sb bytes (trace_x86 m idx) (run_compiled m idx sb fuel args st iregs)
-      pub equivalence :
-          (m : WasmModule) (idx : Nat) (sb : SandboxRegions) (bytes : List Byte)
-          (fuel : Nat) (args : List WasmVal) (st : Store) (iregs : RegTable)
-          → validate_module m ≡ true → ValidSandbox sb → compile_func m idx ≡ some bytes
-          → Theorem2_SemanticEquivalence m idx fuel args st (run_compiled m idx sb fuel args st iregs)
-
-    -- Stage 4 Sockets: v128 SIMD Lane Equivalence & >= 2% (200 bps) Retired-Instruction Speed Ratchet
-    pub record Stage4SimdLaneSocket (op : SimdOp) : Type 0 where
-      pub eval : V128 → V128 → V128
-      pub exact_lanes : (a b : V128) → eval a b ≡ eval_simd_binop op a b
-
-    pub record Stage4RatchetSocket (A B : Type 0) : Type 0 where
-      pub baseline : A → B
-      pub candidate : A → B
-      pub semantic_equiv : (x : A) → candidate x ≡ baseline x
-      pub baseline_ir : Nat
-      pub candidate_ir : Nat
-      pub min_2pct_improvement : candidate_ir * 10000 < baseline_ir * 9801
-    """)
+    sockets_path = ROOT / "bricks" / "sockets" / "src" / "Sockets.antt"
+    if not sockets_path.is_file():
+        raise SystemExit(f"Missing frozen socket interface file: {sockets_path}")
+    print("Verified frozen socket interfaces:", sockets_path)
 
 
 (ROOT / "bricks" / "README.md").write_text(
     f"# VerifiedWasm 180-Brick Compositional Swarm DAG (3-Layer `Def -> Impl -> Optimise` Lifecycle)\n\n"
     f"- **Manifest:** `bricks/manifest.json` (`{manifest['summary']['total_bricks']}` bricks across 4 stages, `{manifest['summary']['total_dependency_edges']}` DAG edges, max depth `{manifest['summary']['max_dag_depth']}`)\n"
-    f"- **Layer 1 (`Build Def`):** `{manifest['summary']['layers']['def_sealed_day0']}` sealed Day-0 W3C Core 2.0 + `v128` SIMD sockets + `OPEN_DEF` post-Core-2.0 W3C extension lane (`proposals/schema.json`, `--mode def`)\n"
-    f"- **Layer 2 (`Build Impl`):** `{manifest['summary']['proved_day0_bricks']}` Day-0 proved bricks + `{manifest['summary']['layers']['impl_open_bounty']}` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)\n"
-    f"- **Layer 3 (`Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-9w-v2`):** `{manifest['summary']['layers']['optimise_total_open']}` live open speed ratchets (`{manifest['summary']['layers']['optimise_open_socket_ratchets']}` proved-socket ratchets + `{manifest['summary']['layers']['optimise_open_arch_ratchets']}` Stage-4 architectural ratchets) scored on 9-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_9 + worst_9) // 2` (`Day-0 S = {DAY0_UNIVERSAL_SCORE:,}`, `mean_9 = {DAY0_MEAN_9:,}`, `worst_9 = {DAY0_WORST_9:,}` on `{DAY0_WORST_WORKLOAD}`, `min_step_delta = {OPTIMISE_MIN_STEP_DELTA}`, per-workload regression cap `<= +20%`):\n"
+    f"- **Current Proof Progress:** `{manifest['summary']['proved_day0_bricks']} / {manifest['summary']['total_bricks']}` sockets functionally proved (`2.2%`); `{manifest['summary']['layers']['impl_open_bounty']}` open `UNVERIFIED_STUB` bounties; `{manifest['summary']['layers']['optimise_open_arch_ratchets']}` Stage-4 architectural speed ratchets (`{manifest['summary']['layers']['optimise_total_open']}` total open Layer-3 speed ratchets)\n"
+    f"- **Layer 1 (`Build Def`):** `{manifest['summary']['layers']['def_sealed_day0']}` sealed Day-0 Wasm subset & stub socket contracts (see `docs/WASM_COVERAGE.md` for exact `Syntax.antt` coverage) + `OPEN_DEF` extension lane (`proposals/schema.json`, `--mode def`)\n"
+    f"- **Layer 2 (`Build Impl`):** `{manifest['summary']['proved_day0_bricks']}` Day-0 proved bricks (`s1-leb128-u32`, `s2-fuel-meter`, `s2-mem-ea-guard`, `s3-x86-reg-modrm`) + `{manifest['summary']['layers']['impl_open_bounty']}` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)\n"
+    f"- **Layer 3 (`Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-9w-v2`):** `{manifest['summary']['layers']['optimise_total_open']}` live open speed ratchets (`{manifest['summary']['layers']['optimise_open_socket_ratchets']}` proved-socket ratchets + `{manifest['summary']['layers']['optimise_open_arch_ratchets']}` Stage-4 architectural ratchets) scored on 9-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_9 + worst_9) // 2` (`Day-0 S = {DAY0_UNIVERSAL_SCORE:,}`, `mean_9 = {DAY0_MEAN_9:,}`, `worst_9 = {DAY0_WORST_9:,}` on `{DAY0_WORST_WORKLOAD}`, `min_step_delta = {OPTIMISE_MIN_STEP_DELTA}`, per-workload regression cap `<= +20%`, lower is better):\n"
     f"  - **`Step (-2% -> 1.0x)`**: `<= {STEP_TARGET_IR:,}`\n"
     f"  - **`Leap (-6% -> 2.0x)`**: `<= {LEAP_TARGET_IR:,}`\n"
     f"  - **`Architectural (-15% -> 4.0x)`**: `<= {ARCH_TARGET_IR:,}`\n"
-    f"  - **Boss Lines (`cg_universal_score`):** `Cranelift (9-wl) = {DAY0_BOSS_MARKERS['wasmtime_cranelift']:,}` · `wasmi = {DAY0_BOSS_MARKERS['wasmi']:,}` · `Winch = {DAY0_BOSS_MARKERS['wasmtime_winch']:,}` · `Cranelift (exec_mean8) = {DAY0_BOSS_MARKERS['wasmtime_cranelift_exec_mean8']:,}`\n"
+    f"  - **Boss Lines (`cg_universal_score`, lower is better):** `Cranelift (9-wl) = {DAY0_BOSS_MARKERS['wasmtime_cranelift']:,}` · `wasmi = {DAY0_BOSS_MARKERS['wasmi']:,}` · `Winch = {DAY0_BOSS_MARKERS['wasmtime_winch']:,}` · `Cranelift (exec_mean8) = {DAY0_BOSS_MARKERS['wasmtime_cranelift_exec_mean8']:,}`\n"
     f"- **Cross-Layer Royalty Attribution:** `20%` (`2,000 bps`) recurring attribution across `Layer 1 Def -> Layer 2 Impl + VerifiedWasmLemmas -> Layer 3 Optimise` rungs\n"
-    f"- **Frozen Socket Interfaces:** `bricks/sockets/src/Sockets.antt` (machine-checked against `VerifiedWasmSpec` & `X86`)\n"
+    f"- **Frozen Socket Interfaces:** `bricks/sockets/src/Sockets.antt` (machine-checked against `VerifiedWasmSpec` & `X86`, with all Stage-3/4 code-generating sockets bound directly to `ExecutesOnModel`; see `docs/SOCKET_AUDIT_S3_S4.md`)\n"
 )

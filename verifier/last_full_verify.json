@@ -7,6 +7,10 @@
       "passed": true,
       "errors": []
     },
+    "repo_consistency_and_coverage": {
+      "passed": true,
+      "errors": []
+    },
     "static_and_envelopes": {
       "passed": true,
       "errors": [],
@@ -50,8 +54,13 @@
       "errors": [],
       "dual_kernel_passed": true,
       "modules_checked": 423,
-      "kernel_items_checked": 32007,
-      "elapsed_sec": 6.566
+      "kernel_items_checked": 32232,
+      "elapsed_sec": 5.55
+    },
+    "nonvacuity_dual_kernel": {
+      "passed": true,
+      "errors": [],
+      "summary": "[NON-VACUITY PASS] Dual-kernel AnTT (`antt` + `antt-core --kernel both`) verified:\n  1. TrivialJitInhabitant.antt REJECTED (rc=1)\n  2. MutantRefutations.antt (3 `-> Prim.\u22a5` lowerings) PASSED (`axioms: none`)\n  3. AddFuncWitness.antt (`Stage3CompiledFuncSocket add_i32_module 0`) PASSED (`axioms: none`)\n  Elapsed: 8.716s"
     },
     "rattle_crate_proofs": {
       "passed": true,
@@ -63,10 +72,10 @@
         "//crates/verified_wasm_verdict",
         "//crates/verified_wasm_ffi:libverified_wasm.so"
       ],
-      "elapsed_sec": 0.563,
+      "elapsed_sec": 0.515,
       "closure_caches_checked": 21,
       "closure_modules_checked": 7339,
-      "closure_kernel_items_checked": 1442335,
+      "closure_kernel_items_checked": 1442560,
       "verdict_elf_exit_code": 0,
       "libverified_wasm_so_bytes": 344720,
       "verified_wasm_verdict_bytes": 232480
@@ -75,22 +84,22 @@
       "passed": true,
       "conformance_tests_passed": true,
       "stats": {
-        "brick_probes_checked": 56,
+        "brick_probes_checked": 164,
         "brick_probes_open_theseus_passed": 48,
-        "brick_probes_proved_core_passed": 8,
+        "brick_probes_proved_core_passed": 116,
         "wast_files_passed": 4,
         "wast_assertions_passed": 66,
         "wast_proved_core_assertions": 53,
         "wast_theseus_stub_assertions": 13,
-        "fuzz_modules_tested": 2500,
-        "fuzz_extended_feature_modules": 250,
-        "fuzz_simd_modules": 250,
-        "fuzz_simd_ops_observed": 13363,
-        "fuzz_proved_core_modules": 1893,
-        "fuzz_theseus_stub_modules": 1107,
-        "fuzz_invocations_checked": 1836,
-        "fuzz_non_oof_verified": 755,
-        "fuzz_memory_snapshots_verified": 233,
+        "fuzz_modules_tested": 10000,
+        "fuzz_extended_feature_modules": 1000,
+        "fuzz_simd_modules": 1000,
+        "fuzz_simd_ops_observed": 53054,
+        "fuzz_proved_core_modules": 7467,
+        "fuzz_theseus_stub_modules": 4533,
+        "fuzz_invocations_checked": 7366,
+        "fuzz_non_oof_verified": 2931,
+        "fuzz_memory_snapshots_verified": 874,
         "salted_withheld_checks_passed": 32,
         "mismatches": 0
       }

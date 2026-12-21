@@ -1,9 +1,11 @@
--- Machine-Checked AnTT Proofs of Stage 3 Wasm -> x86-64 Baseline JIT Lowering:
---   1. Compositional `EncodesX86Seq` concatenation over `x86-model` (`EncodesX86Seq_append`)
+-- Machine-Checked AnTT Proofs of Stage 3 Wasm -> x86-64 Baseline JIT Lowering on `x86-model`:
+--   1. Compositional `EncodesX86Seq` concatenation over `x86-model` (`encodes_append`)
 --   2. System V AMD64 Callee-Saved (`RBX, RBP, R12..R15`) & `RSP` Preservation (`prologue_epilogue_preserves_sysv`)
---   3. SFI Memory Access Containment for Guest Linear Memory (`sfi_guest_access_contained`) & Scratch Arena (`scratch_access_contained`)
---   4. Division/Remainder Host-#DE Freedom & Exact W3C Trap Agreement (`jit_sdiv32_equiv`, `jit_srem32_equiv`, `jit_udiv32_equiv`)
---   5. End-to-End Composition of Theorem 1 (`Theorem1_SandboxContainment`) & Theorem 2 (`Theorem2_SemanticEquivalence`)
+--   3. SFI Memory Access Containment for Guest Linear Memory (`sfi_guest_access_contained`) & Scratch Arena (`scratch_slot_access_contained`)
+--   4. Division/Remainder Host-#DE Freedom & Exact W3C Trap Agreement (`jit_i32_div_s_equiv_stage2`, `jit_i32_rem_s_int_min_safe`)
+--   5. Soundness & Completeness of `ModelWp` with respect to `ExecutesOnModel` (`model_wp_exists_exec`, `model_wp_every_exec`)
+--   6. End-to-End Composition of Restated `Theorem1_SandboxContainment` & `Theorem2_SemanticEquivalence` (`prove_jit_theorems_1_and_2`)
+--   7. Concrete `ExecutesOnModel` Socket Inhabitants (`proved_socket_s3_i64_add`, `proved_socket_s3_i32_add`, `proved_socket_s3_sfi_ea64`)
 
 from VerifiedWasmJitProofs.X86EncoderProofs use
     LowGpr, as_bytes, decode_add32, decode_add64, decode_mov64, decode_pop64, decode_push64,
@@ -18,26 +20,34 @@ from VerifiedWasmSpec.Semantics use
 from VerifiedWasmSpec.Syntax use FloatBinOp, I32BinOp, I64BinOp, U32, U64, WasmModule
 from VerifiedWasmSpec.Validation use decode_uleb32, validate_module
 from VerifiedWasmSpec.X86JitSpec use
-    AccessContained, AllAccessesContained, EncodesX86Seq, JitMachineRun, MemoryAccess, RegTable,
-    SandboxRegions, SysVCalleeSavedPreserved, Theorem1_SandboxContainment,
-    Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches, sfi_ea64
-from X86.Config.Config use CpuModel
-from X86.Insn.Instr use dispatch
-from X86.Machine.Prog use Prog
-from X86.Proofs.Encode.Address use zext_self
-use X86.Proofs.Unfold
-from X86.State.Regs use Regs
-from X86.Syntax.General use AluOp
+    AccessContained, AllAccessesContained, DecodeJitExit, DecodesX86, EncodesX86Seq,
+    ExecutesOnModel, JitEntryState, MemoryAccess, ModelWp, ProgStep, ProgWp, RegTable,
+    SandboxRegions, SimulatesChunkOnModel, SysVCalleeSavedPreserved, SysVReturnPreserved,
+    Theorem1_SandboxContainment, Theorem2_SemanticEquivalence, ValidSandbox, X86Dispatches,
+    X86MachineState, bytes_to_accesses, fetch_decode_at_rip, flat_translate, loc_to_accesses,
+    read_code_loc, sfi_ea64
+from X86.Base.Address use Contents, Contents-read, Contents-write, Loc-place
 use X86.Base.Bits
 from X86.Base.Bits use Byte
+from X86.Base.Prelude use compareNat, ◌<ᵇ◌, ◌≤ᵇ◌
 from X86.Base.Table use get, set
+from X86.Config.Config use CpuModel
 from X86.Init use
-    Bool, List, Nat, [], addBits, addNat, eqBits, inl, inr, refl, subBits, true, if◌then◌else◌, ◌-◌,
-    ◌#◌, ◌&&◌, ◌++◌, ◌+◌, ◌==◌, ◌∷◌, ◌≡◌, ◌≤◌
-from X86.Proofs.Basics use by_cases
-from X86.State.Regs use Gpr, eqGpr
+    Bool, List, Nat, Option, [], addBits, addNat, eqBits, false, inl, inr, mulNat, none, refl,
+    some, subBits, subNat, suc, true, zero, if◌then◌else◌, ◌#◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌,
+    ◌==◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌
+from X86.Insn.Instr use dispatch
+from X86.Machine.Prog use Prog
+from X86.Machine.Request use Req
+from X86.Proofs.Basics use beq_self, by_cases, eq_of_beq
+from X86.Proofs.Encode.Address use zext_self
+use X86.Proofs.Unfold
+from X86.State.Regs use Gpr, Regs, eqGpr
 use X86.Std.BitVec
+use X86.Std.List
+from X86.Syntax.General use AluOp
 from X86.Syntax.Instr use Instr as X86Instr
+from std.Bool use false≢true
 from std.List use append-nil, append_assoc
 from std.Path use ap, sym, ◌∙◌
 
@@ -45,21 +55,20 @@ from std.Path use ap, sym, ◌∙◌
 
 pub encodes_single :
     (bytes : List Byte) (ins : X86Instr)
-    → ((cpu : X86.Config.Config.CpuModel) → VerifiedWasmSpec.X86JitSpec.DecodesX86 cpu bytes ins)
+    → ((cpu : CpuModel) → DecodesX86 cpu bytes ins)
     → EncodesX86Seq bytes [ ins ]
-encodes_single bytes ins dec = (bytes, [], sym (append-nil bytes), dec, refl)
+encodes_single bytes _ dec = (bytes, [], sym (append-nil bytes), dec, refl)
 
 pub encodes_append :
     (b1 b2 : List Byte) (i1 i2 : List X86Instr)
     → EncodesX86Seq b1 i1
     → EncodesX86Seq b2 i2
     → EncodesX86Seq (b1 ++ b2) (i1 ++ i2)
-encodes_append b1 b2 [] i2 e1 e2 = rw e1 e2
-encodes_append b1 b2 (ins ∷ rest) i2 (chunk, tail, eq1, dec, erest) e2 =
+encodes_append b1 _ [] _ e1 e2 = rw e1 e2
+encodes_append _ b2 (_ ∷ rest) i2 (chunk, tail, eq1, dec, erest) e2 =
     (chunk, tail ++ b2, ap (◌++ b2) eq1 ∙ append_assoc chunk tail b2, dec,
       encodes_append tail b2 rest i2 erest e2)
 
--- Concrete `x86-model` decoding proof for the System V AMD64 JIT Prologue (`push rbx; push rbp; mov rbx, rdi`):
 pub prologue_decodes_on_x86_model :
     EncodesX86Seq (as_bytes [ 0x53, 0x55, 0x48, 0x89, 0xFB ])
       [ x86_push64 Gpr.rbx, x86_push64 Gpr.rbp, x86_mov64 Gpr.rbx Gpr.rdi ]
@@ -70,7 +79,6 @@ prologue_decodes_on_x86_model =
         universal_decode _ (decode_push64 LowGpr.rbp),
         encodes_single _ _ (universal_decode _ (decode_mov64 LowGpr.rbx LowGpr.rdi))))
 
--- Concrete `x86-model` decoding proof for the System V AMD64 JIT Epilogue (`pop rbp; pop rbx; ret`):
 pub epilogue_decodes_on_x86_model :
     EncodesX86Seq (as_bytes [ 0x5D, 0x5B, 0xC3 ])
       [ x86_pop64 Gpr.rbp, x86_pop64 Gpr.rbx, x86_ret ]
@@ -83,9 +91,6 @@ epilogue_decodes_on_x86_model =
 
 -- ## 2. System V AMD64 Callee-Saved Register & `RSP` Preservation Proof
 
--- Stage 3 JIT touches ONLY low registers {RAX, RCX, RDX, RBX, RSP, RBP, RSI, RDI} (never R12..R15!),
--- saves old RBX and RBP on entry (`push rbx; push rbp`), and restores them before `ret` (`pop rbp; pop rbx; ret`),
--- restoring RSP from `rsp0 - 16` -> `rsp0 - 8` -> `rsp0`!
 pub roundtrip_rsp : (rsp0 : U64) → ((rsp0 - 8 # 64) - 8 # 64) + 8 # 64 + 8 # 64 ≡ rsp0
 unfolding BitVec.add BitVec.sub BitVec.toNat BitVec.ofNat
 roundtrip_rsp rsp0 = BitVec.ext _ _ (omega (BitVec.toNat_lt rsp0))
@@ -95,7 +100,6 @@ pub prologue_epilogue_preserves_sysv :
     → let saved_rbx = get init Gpr.rbx in
       let saved_rbp = get init Gpr.rbp in
       let rsp_pushed = (get init Gpr.rsp - 8 # 64) - 8 # 64 in
-      -- Arbitrary clobbers of caller-saved scratch registers + RBX/RBP during JIT body:
       let body_regs =
         set (set (set (set (set (set (set (set init
           Gpr.rsp rsp_pushed)
@@ -106,7 +110,6 @@ pub prologue_epilogue_preserves_sysv :
           Gpr.rdi rdi_f)
           Gpr.rbx (0x1234 # 64))
           Gpr.rbp (0x5678 # 64) in
-      -- Epilogue `pop rbp; pop rbx` restores RBP, RBX, and RSP:
       let after_epilogue =
         set (set (set body_regs
           Gpr.rbp saved_rbp)
@@ -132,10 +135,9 @@ pub accesses_contained_append :
     → AllAccessesContained sb a2
     → AllAccessesContained sb (a1 ++ a2)
 accesses_contained_append _ [] _ _ c2 = c2
-accesses_contained_append sb (x ∷ xs) a2 (hx, hxs) c2 =
+accesses_contained_append sb (_ ∷ xs) a2 (hx, hxs) c2 =
     (hx, accesses_contained_append sb xs a2 hxs c2)
 
--- Every SFI-guarded guest linear memory load/store (`ea64 + width <= mem_len`) is strictly contained in `[mem_base, mem_base + mem_cap)`!
 pub sfi_guest_access_contained :
     (sb : SandboxRegions) (valid : ValidSandbox sb) (base32 offset32 : U32) (width : Nat) (is_w : Bool)
     → Bits.toNat (sfi_ea64 base32 offset32) + width ≤ sb.mem_len
@@ -147,8 +149,6 @@ pub sfi_guest_access_contained :
 sfi_guest_access_contained sb valid _ _ _ _ guard_ok =
     inl (omega, omega only (valid.mem_bounded, guard_ok))
 
--- Every Wasm local (`[rbp + 8*idx]`) and operand-stack slot (`[rsi + 8*slot]`) access within validated frame bounds
--- is strictly contained in `[scratch_base, scratch_base + scratch_cap)`!
 pub scratch_slot_access_contained :
     (sb : SandboxRegions) (slot_offset : Nat) (is_w : Bool)
     → slot_offset + 8 ≤ sb.scratch_cap
@@ -161,10 +161,6 @@ scratch_slot_access_contained _ _ _ fits = inr (omega, omega only fits)
 
 -- ## 4. Lowered Division / Remainder Host `#DE` Safety & Exact Stage 2 Equivalence
 
--- Models the exact branch sequence emitted by Stage 3 JIT for `i32.div_s`:
---   1. `test ecx, ecx; jz trap_div_zero`
---   2. `cmp eax, 0x80000000; jne run_idiv; cmp ecx, 0xFFFFFFFF; je trap_int_overflow`
---   3. `cdq; idiv ecx`
 unfoldable pub jit_lowered_i32_div_s : U32 → U32 → Result U32
 jit_lowered_i32_div_s eax ecx =
     if ecx == 0 # 32 then Result.trap Trap.DivByZero
@@ -182,10 +178,6 @@ jit_i32_div_s_equiv_stage2 a b =
           (λ hov. rw hov)
           (λ hov. rw hov)))
 
--- Models the exact branch sequence emitted by Stage 3 JIT for `i32.rem_s`:
---   1. `test ecx, ecx; jz trap_div_zero`
---   2. `cmp eax, 0x80000000; jne run_idiv; cmp ecx, 0xFFFFFFFF; je rem_zero_out` (prevents x86 `#DE`!)
---   3. `cdq; idiv ecx` (remainder in EDX)
 unfoldable pub jit_lowered_i32_rem_s : U32 → U32 → Result U32
 jit_lowered_i32_rem_s eax ecx =
     if ecx == 0 # 32 then Result.trap Trap.DivByZero
@@ -199,48 +191,325 @@ unfolding jit_lowered_i32_rem_s BitVec.toNat BitVec.ofNat
 jit_i32_rem_s_int_min_safe =
     sym VerifiedWasmSpec.Semantics.i32_rem_s_int_min_neg1_zero
 
--- ## 5. Master End-to-End Constructors for Theorem 1 & Theorem 2
+-- ## 5. Soundness & Completeness Bridging `ModelWp` and `ExecutesOnModel`
 
--- Given a verified x86-64 lowering witness (`valid_sandbox`, `decodes`, `contained`, `sysv`) and
--- verified single-pass simulation (`sim_eq : run.outcome ≡ run_metered fuel m func_idx args init_store`),
--- produces both `Theorem1_SandboxContainment` and `Theorem2_SemanticEquivalence` simultaneously!
+pub prog_wp_exists_step :
+    {sb : SandboxRegions} {bytes : List Byte}
+    (tree : Prog (Unit {0} × Regs)) (mem : Contents)
+    (Post : Regs → Contents → List MemoryAccess → Type 0)
+    → ProgWp sb bytes tree mem Post
+    → (r' : Regs) × (mem' : Contents) × (acc : List MemoryAccess)
+      × ProgStep sb bytes tree mem r' mem' acc × Post r' mem' acc
+unfolding ProgWp
+prog_wp_exists_step (Prog.ret (_, r')) mem _ wp = (r', mem, [], ProgStep.ret, wp)
+prog_wp_exists_step (Prog.exit _) _ _ wp = absurd wp
+prog_wp_exists_step (Prog.ask (Req.any _) k) mem Post wp =
+    let (r', m', acc, stp, pst) = prog_wp_exists_step (k zero) mem Post (wp zero omega) in
+    (r', m', acc, ProgStep.ask_any zero omega stp, pst)
+prog_wp_exists_step (Prog.ask (Req.choice _) k) mem Post wp =
+    let (r', m', acc, stp, pst) = prog_wp_exists_step (k false) mem Post (wp false) in
+    (r', m', acc, ProgStep.ask_choice false stp, pst)
+prog_wp_exists_step {sb} {bytes} (Prog.ask (Req.translate la a) k) mem Post wp =
+    let (r', m', acc, stp, pst) =
+      prog_wp_exists_step (k (flat_translate sb (List.length bytes) la a)) mem Post wp in
+    (r', m', acc, ProgStep.ask_translate stp, pst)
+prog_wp_exists_step {sb} {bytes} (Prog.ask (Req.fetch loc) k) mem Post wp =
+    go (λ fetched w. prog_wp_exists_step (k (some fetched)) mem Post w) (read_code_loc sb bytes loc) refl wp
+  where
+    go : ((fetched : List Byte)
+            → ProgWp sb bytes (k (some fetched)) mem Post
+            → (r' : Regs) × (mem' : Contents) × (acc : List MemoryAccess)
+              × ProgStep sb bytes (k (some fetched)) mem r' mem' acc × Post r' mem' acc)
+        → (opt : Option (List Byte))
+        → read_code_loc sb bytes loc ≡ opt
+        → elim opt [ none ↦ ⊥ | some fetched ↦ ProgWp sb bytes (k (some fetched)) mem Post ]
+        → (r' : Regs) × (mem' : Contents) × (acc : List MemoryAccess)
+          × ProgStep sb bytes (Prog.ask (Req.fetch loc) k) mem r' mem' acc × Post r' mem' acc
+    go _ none _ w = absurd w
+    go rec (some fetched) h_eq w =
+        let (r', m', acc, stp, pst) = rec fetched w in
+        (r', m', acc, ProgStep.ask_fetch fetched h_eq stp, pst)
+prog_wp_exists_step (Prog.ask (Req.load loc) k) mem Post wp =
+    let (r', m', acc, stp, pst) =
+      prog_wp_exists_step (k (Contents-read mem (8 * List.length loc) loc)) mem
+        (λ r1 m1 a1. Post r1 m1 (loc_to_accesses false loc ++ a1)) wp in
+    (r', m', loc_to_accesses false loc ++ acc, ProgStep.ask_load stp, pst)
+prog_wp_exists_step (Prog.ask (Req.store _ bs) k) mem Post wp =
+    let (r', m', acc, stp, pst) =
+      prog_wp_exists_step (k tt) (Contents-write mem bs)
+        (λ r1 m1 a1. Post r1 m1 (bytes_to_accesses bs ++ a1)) wp.1 in
+    (r', m', bytes_to_accesses bs ++ acc, ProgStep.ask_store wp.0 stp, pst)
+prog_wp_exists_step (Prog.ask (Req.rmw _ loc upd) k) mem Post wp =
+    let old = Contents-read mem (8 * List.length loc) loc in
+    let next_mem = Contents-write mem (Loc-place loc (upd old)) in
+    let (r', m', acc, stp, pst) =
+      prog_wp_exists_step (k old) next_mem
+        (λ r1 m1 a1. Post r1 m1 ((loc_to_accesses false loc ++ loc_to_accesses true loc) ++ a1)) wp in
+    (r', m', (loc_to_accesses false loc ++ loc_to_accesses true loc) ++ acc, ProgStep.ask_rmw stp, pst)
+prog_wp_exists_step (Prog.ask (Req.fence _) k) mem Post wp =
+    let (r', m', acc, stp, pst) = prog_wp_exists_step (k tt) mem Post wp in
+    (r', m', acc, ProgStep.ask_fence stp, pst)
+prog_wp_exists_step (Prog.ask (Req.persist _) k) mem Post wp =
+    let (r', m', acc, stp, pst) = prog_wp_exists_step (k tt) mem Post wp in
+    (r', m', acc, ProgStep.ask_persist stp, pst)
+prog_wp_exists_step (Prog.ask (Req.translatePhysical _ _) _) _ _ wp = absurd wp
+prog_wp_exists_step (Prog.ask (Req.changeTlb _) _) _ _ wp = absurd wp
+prog_wp_exists_step (Prog.ask Req.readApic _) _ _ wp = absurd wp
+prog_wp_exists_step (Prog.ask (Req.writeApic _) _) _ _ wp = absurd wp
+prog_wp_exists_step (Prog.ask (Req.platform _) _) _ _ wp = absurd wp
+prog_wp_exists_step (Prog.ask (Req.virt _) _) _ _ wp = absurd wp
+
+pub prog_wp_every_step :
+    {sb : SandboxRegions} {bytes : List Byte} {tree : Prog (Unit {0} × Regs)} {mem : Contents}
+    {r' : Regs} {mem' : Contents} {acc : List MemoryAccess}
+    {Post : Regs → Contents → List MemoryAccess → Type 0}
+    → ProgWp sb bytes tree mem Post
+    → ProgStep sb bytes tree mem r' mem' acc
+    → Post r' mem' acc
+unfolding ProgWp
+prog_wp_every_step wp ProgStep.ret = wp
+prog_wp_every_step wp (ProgStep.ask_any n h_le stp) = prog_wp_every_step (wp n h_le) stp
+prog_wp_every_step wp (ProgStep.ask_choice b stp) = prog_wp_every_step (wp b) stp
+prog_wp_every_step wp (ProgStep.ask_translate stp) = prog_wp_every_step wp stp
+prog_wp_every_step wp (ProgStep.ask_fetch _ h_eq stp) = prog_wp_every_step (rw h_eq at wp) stp
+prog_wp_every_step wp (ProgStep.ask_load stp) = prog_wp_every_step wp stp
+prog_wp_every_step wp (ProgStep.ask_store _ stp) = prog_wp_every_step wp.1 stp
+prog_wp_every_step wp (ProgStep.ask_rmw stp) = prog_wp_every_step wp stp
+prog_wp_every_step wp (ProgStep.ask_fence stp) = prog_wp_every_step wp stp
+prog_wp_every_step wp (ProgStep.ask_persist stp) = prog_wp_every_step wp stp
+
+pub prog_wp_mono :
+    {sb : SandboxRegions} {bytes : List Byte}
+    (tree : Prog (Unit {0} × Regs)) (mem : Contents)
+    {P Q : Regs → Contents → List MemoryAccess → Type 0}
+    → ((r : Regs) (m : Contents) (a : List MemoryAccess) → P r m a → Q r m a)
+    → ProgWp sb bytes tree mem P
+    → ProgWp sb bytes tree mem Q
+unfolding ProgWp
+prog_wp_mono (Prog.ret (_, r')) mem imp wp = imp r' mem [] wp
+prog_wp_mono (Prog.exit _) _ _ wp = wp
+prog_wp_mono (Prog.ask (Req.any _) k) mem imp wp = λ n h. prog_wp_mono (k n) mem imp (wp n h)
+prog_wp_mono (Prog.ask (Req.choice _) k) mem imp wp = λ b. prog_wp_mono (k b) mem imp (wp b)
+prog_wp_mono {sb} {bytes} (Prog.ask (Req.translate la a) k) mem imp wp =
+    prog_wp_mono (k (flat_translate sb (List.length bytes) la a)) mem imp wp
+prog_wp_mono {sb} {bytes} (Prog.ask (Req.fetch loc) k) mem {P} {Q} imp wp =
+    go (λ fetched w. prog_wp_mono (k (some fetched)) mem imp w) (read_code_loc sb bytes loc) wp
+  where
+    go : ((fetched : List Byte)
+            → ProgWp sb bytes (k (some fetched)) mem P
+            → ProgWp sb bytes (k (some fetched)) mem Q)
+        → (opt : Option (List Byte))
+        → elim opt [ none ↦ ⊥ | some fetched ↦ ProgWp sb bytes (k (some fetched)) mem P ]
+        → elim opt [ none ↦ ⊥ | some fetched ↦ ProgWp sb bytes (k (some fetched)) mem Q ]
+    go _ none w = w
+    go rec (some fetched) w = rec fetched w
+prog_wp_mono (Prog.ask (Req.load loc) k) mem imp wp =
+    prog_wp_mono (k (Contents-read mem (8 * List.length loc) loc)) mem
+      (λ r m a. imp r m (loc_to_accesses false loc ++ a)) wp
+prog_wp_mono (Prog.ask (Req.store _ bs) k) mem imp wp =
+    (wp.0, prog_wp_mono (k tt) (Contents-write mem bs) (λ r m a. imp r m (bytes_to_accesses bs ++ a)) wp.1)
+prog_wp_mono (Prog.ask (Req.rmw _ loc upd) k) mem imp wp =
+    let old = Contents-read mem (8 * List.length loc) loc in
+    let next_mem = Contents-write mem (Loc-place loc (upd old)) in
+    prog_wp_mono (k old) next_mem
+      (λ r m a. imp r m ((loc_to_accesses false loc ++ loc_to_accesses true loc) ++ a)) wp
+prog_wp_mono (Prog.ask (Req.fence _) k) mem imp wp = prog_wp_mono (k tt) mem imp wp
+prog_wp_mono (Prog.ask (Req.persist _) k) mem imp wp = prog_wp_mono (k tt) mem imp wp
+prog_wp_mono (Prog.ask (Req.translatePhysical _ _) _) _ _ wp = wp
+prog_wp_mono (Prog.ask (Req.changeTlb _) _) _ _ wp = wp
+prog_wp_mono (Prog.ask Req.readApic _) _ _ wp = wp
+prog_wp_mono (Prog.ask (Req.writeApic _) _) _ _ wp = wp
+prog_wp_mono (Prog.ask (Req.platform _) _) _ _ wp = wp
+prog_wp_mono (Prog.ask (Req.virt _) _) _ _ wp = wp
+
+pub model_wp_mono :
+    (steps : Nat) {cpu : CpuModel} {sb : SandboxRegions} {bytes : List Byte} {stop_rip : U64}
+    (st : X86MachineState) {P Q : X86MachineState → List MemoryAccess → Type 0}
+    → ((fin : X86MachineState) (acc : List MemoryAccess) → P fin acc → Q fin acc)
+    → ModelWp steps cpu sb bytes stop_rip st P
+    → ModelWp steps cpu sb bytes stop_rip st Q
+unfolding ModelWp
+model_wp_mono zero st imp (h_rip, p) = (h_rip, imp st [] p)
+model_wp_mono (suc k) {cpu} {sb} {bytes} {stop_rip} st {P} {Q} imp wp =
+    by_cases (st.regs.rip == stop_rip)
+      (λ h_eq. rw h_eq (imp st [] (rw h_eq at wp)))
+      (λ h_neq. rw h_neq (
+        go (λ nr nm a1 w_rest.
+              model_wp_mono k (record { regs = nr; mem = nm })
+                (λ fin a2. imp fin (a1 ++ a2)) w_rest)
+          (fetch_decode_at_rip cpu sb bytes st.regs) (rw h_neq at wp)))
+  where
+    go : ((nr : Regs) (nm : Contents) (a1 : List MemoryAccess)
+            → ModelWp k cpu sb bytes stop_rip (record { regs = nr; mem = nm }) (λ fin a2. P fin (a1 ++ a2))
+            → ModelWp k cpu sb bytes stop_rip (record { regs = nr; mem = nm }) (λ fin a2. Q fin (a1 ++ a2)))
+        → (opt : Option (X86Instr × Nat))
+        → elim opt [
+            | none ↦ ⊥
+            | some (ins, step_len) ↦
+                ProgWp sb bytes
+                  (dispatch ins (record { cpu = cpu; start = st.regs })
+                    (record st.regs { rip = st.regs.rip + Bits.ofNat 64 step_len }))
+                  st.mem
+                  (λ nr nm a1.
+                    ModelWp k cpu sb bytes stop_rip (record { regs = nr; mem = nm })
+                      (λ fin a2. P fin (a1 ++ a2)))
+          ]
+        → elim opt [
+            | none ↦ ⊥
+            | some (ins, step_len) ↦
+                ProgWp sb bytes
+                  (dispatch ins (record { cpu = cpu; start = st.regs })
+                    (record st.regs { rip = st.regs.rip + Bits.ofNat 64 step_len }))
+                  st.mem
+                  (λ nr nm a1.
+                    ModelWp k cpu sb bytes stop_rip (record { regs = nr; mem = nm })
+                      (λ fin a2. Q fin (a1 ++ a2)))
+          ]
+    go _ none w = w
+    go rec (some (ins, step_len)) w =
+        prog_wp_mono
+          (dispatch ins (record { cpu = cpu; start = st.regs })
+            (record st.regs { rip = st.regs.rip + Bits.ofNat 64 step_len }))
+          st.mem
+          rec
+          w
+
+pub model_wp_exists_exec :
+    (steps : Nat) {cpu : CpuModel} {sb : SandboxRegions} {bytes : List Byte} {stop_rip : U64}
+    {st : X86MachineState} {Post : X86MachineState → List MemoryAccess → Type 0}
+    → ModelWp steps cpu sb bytes stop_rip st Post
+    → (final : X86MachineState) × (accesses : List MemoryAccess)
+      × ExecutesOnModel cpu sb bytes stop_rip st final accesses × Post final accesses
+unfolding ModelWp
+model_wp_exists_exec zero {st} (h_rip, pst) = (st, [], ExecutesOnModel.at_exit h_rip, pst)
+model_wp_exists_exec (suc k) {cpu} {sb} {bytes} {stop_rip} {st} {Post} wp =
+    by_cases (st.regs.rip == stop_rip)
+      (λ h_eq.
+        let rip_eq : st.regs.rip ≡ stop_rip = eq_of_beq st.regs.rip stop_rip h_eq in
+        (st, [], ExecutesOnModel.at_exit rip_eq, rw h_eq at wp))
+      (λ h_neq.
+        go_fetch
+          (λ next_r next_m a1 w_rest.
+            model_wp_exists_exec k {st = record { regs = next_r; mem = next_m }}
+              {Post = λ final a2. Post final (a1 ++ a2)} w_rest)
+          (fetch_decode_at_rip cpu sb bytes st.regs) refl h_neq (rw h_neq at wp))
+  where
+    go_fetch :
+        ((next_r : Regs) (next_m : Contents) (a1 : List MemoryAccess)
+          → ModelWp k cpu sb bytes stop_rip (record { regs = next_r; mem = next_m })
+              (λ final a2. Post final (a1 ++ a2))
+          → (final : X86MachineState) × (a2 : List MemoryAccess)
+            × ExecutesOnModel cpu sb bytes stop_rip (record { regs = next_r; mem = next_m }) final a2
+            × Post final (a1 ++ a2))
+        → (opt : Option (X86Instr × Nat))
+        → fetch_decode_at_rip cpu sb bytes st.regs ≡ opt
+        → (st.regs.rip == stop_rip) ≡ false
+        → elim opt [
+            | none ↦ ⊥
+            | some (ins, step_len) ↦
+                ProgWp sb bytes
+                  (dispatch ins (record { cpu = cpu; start = st.regs })
+                    (record st.regs { rip = st.regs.rip + Bits.ofNat 64 step_len }))
+                  st.mem
+                  (λ next_r next_m a1.
+                    ModelWp k cpu sb bytes stop_rip (record { regs = next_r; mem = next_m })
+                      (λ final a2. Post final (a1 ++ a2)))
+          ]
+        → (final : X86MachineState) × (accesses : List MemoryAccess)
+          × ExecutesOnModel cpu sb bytes stop_rip st final accesses × Post final accesses
+    go_fetch _ none _ _ w = absurd w
+    go_fetch rec (some (ins, step_len)) h_f h_neq w =
+        let (nr, nm, a1, p_stp, rest_wp) =
+          prog_wp_exists_step
+            (dispatch ins (record { cpu = cpu; start = st.regs })
+              (record st.regs { rip = st.regs.rip + Bits.ofNat 64 step_len }))
+            st.mem
+            (λ next_r next_m a_step.
+              ModelWp k cpu sb bytes stop_rip (record { regs = next_r; mem = next_m })
+                (λ final a2. Post final (a_step ++ a2)))
+            w in
+        let (fin, a2, rest_ex, pst) = rec nr nm a1 rest_wp in
+        (fin, a1 ++ a2,
+          ExecutesOnModel.step h_neq
+            (record { ins = ins; step_len = step_len; fetched = h_f; dispatched = p_stp })
+            rest_ex,
+          pst)
+
+pub model_wp_every_exec :
+    (steps : Nat) {cpu : CpuModel} {sb : SandboxRegions} {bytes : List Byte} {stop_rip : U64}
+    {st final : X86MachineState} {accesses : List MemoryAccess}
+    {Post : X86MachineState → List MemoryAccess → Type 0}
+    → ModelWp steps cpu sb bytes stop_rip st Post
+    → ExecutesOnModel cpu sb bytes stop_rip st final accesses
+    → Post final accesses
+unfolding ModelWp
+model_wp_every_exec zero (_, pst) (ExecutesOnModel.at_exit _) = pst
+model_wp_every_exec zero {stop_rip} (h_eq, _) (ExecutesOnModel.step h_neq _ _) =
+    absurd (false≢true (sym h_neq ∙ rw h_eq (beq_self stop_rip)))
+model_wp_every_exec (suc _) {stop_rip} {st} wp (ExecutesOnModel.at_exit h_eq) =
+    let eq_b : (st.regs.rip == stop_rip) ≡ true = rw h_eq (beq_self stop_rip) in
+    rw eq_b at wp
+model_wp_every_exec (suc k) wp (ExecutesOnModel.step h_neq mstep rest_exec) =
+    let step_wp = rw (h_neq, mstep.fetched) at wp in
+    let mid_wp = prog_wp_every_step step_wp mstep.dispatched in
+    model_wp_every_exec k mid_wp rest_exec
+
+-- ## 6. Master End-to-End Constructors for Restated `Theorem1` & `Theorem2` and `SimulatesChunkOnModel`
+
+pub prove_chunk_sim_via_wp :
+    {sb : SandboxRegions} {chunk_bytes : List Byte}
+    {RelBefore : X86MachineState → Type 0} {stop_rip : U64} {RelAfter : X86MachineState → Type 0}
+    → ((cpu : CpuModel) (st : X86MachineState)
+        → ValidSandbox sb → List.length chunk_bytes ≤ sb.code_len
+        → VerifiedWasmSpec.X86JitSpec.IsUserState64 st.regs → RelBefore st
+        → (steps : Nat) × ModelWp steps cpu sb chunk_bytes stop_rip st
+            (λ final accesses. AllAccessesContained sb accesses × RelAfter final))
+    → SimulatesChunkOnModel sb chunk_bytes RelBefore stop_rip RelAfter
+prove_chunk_sim_via_wp h_wp cpu st vsb fits usr pre =
+    let (steps, wp) = h_wp cpu st vsb fits usr pre in
+    ((steps, model_wp_mono steps st (λ _ _ _. tt) wp),
+      λ _ _ exec. model_wp_every_exec steps wp exec)
+
 pub prove_jit_theorems_1_and_2 :
-    (sb : SandboxRegions)
-    (m : WasmModule)
-    (func_idx fuel : Nat)
-    (args : List WasmVal)
-    (init_store : Store)
-    (emitted_bytes : List Byte)
-    (x86_instrs : List X86Instr)
-    (run : JitMachineRun)
+    (sb : SandboxRegions) (emitted_bytes : List Byte)
+    (m : WasmModule) (func_idx fuel : Nat) (args : List WasmVal) (init_store : Store)
     → ValidSandbox sb
+    → List.length emitted_bytes ≤ sb.code_len
     → validate_module m ≡ true
-    → EncodesX86Seq emitted_bytes x86_instrs
-    → AllAccessesContained sb run.accesses
-    → SysVCalleeSavedPreserved run.init_regs run.final_regs
-    → run.clean_exit ≡ true
-    → run.outcome ≡ run_metered fuel m func_idx args init_store
-    → Theorem1_SandboxContainment sb emitted_bytes x86_instrs run
-      × Theorem2_SemanticEquivalence m func_idx fuel args init_store run
-prove_jit_theorems_1_and_2 sb m func_idx fuel args init_store bytes instrs run
-    vsb vmod dec cont sysv clean eq_out =
+    → ((cpu : CpuModel) (ret_rip : U64) (entry : X86MachineState)
+        → JitEntryState m func_idx sb emitted_bytes ret_rip fuel args init_store entry
+        → (steps : Nat) × ModelWp steps cpu sb emitted_bytes ret_rip entry
+            (λ final accesses.
+              AllAccessesContained sb accesses
+              × SysVReturnPreserved entry.regs.gpr final.regs.gpr
+              × (DecodeJitExit m func_idx sb entry final ≡ run_metered fuel m func_idx args init_store)))
+    → Theorem1_SandboxContainment sb emitted_bytes m func_idx fuel args init_store
+      × Theorem2_SemanticEquivalence sb emitted_bytes m func_idx fuel args init_store
+prove_jit_theorems_1_and_2 sb bytes m func_idx fuel args init_store vsb fits vmod h_wp =
     (record {
       valid_sandbox = vsb;
-      decodes_on_x86_model = dec;
-      sfi_memory_contained = cont;
-      abi_callee_saved_and_rsp = sysv;
-      clean_termination = clean;
+      code_fits_sandbox = fits;
+      terminates_without_fault = λ cpu ret_rip entry jent.
+        let (steps, wp) = h_wp cpu ret_rip entry jent in
+        (steps, model_wp_mono steps entry (λ _ _ _. tt) wp);
+      exists_terminating_run = λ cpu ret_rip entry jent.
+        let (steps, wp) = h_wp cpu ret_rip entry jent in
+        let (fin, acc, ex, _) = model_wp_exists_exec steps wp in
+        (fin, acc, ex);
+      every_run_contained_and_abi_safe = λ cpu ret_rip entry _ _ jent exec.
+        let (steps, wp) = h_wp cpu ret_rip entry jent in
+        let (cont, sysv, _) = model_wp_every_exec steps wp exec in
+        (cont, sysv);
     },
     record {
       module_validated = vmod;
-      exact_result_eq = ap (λ o. o.result) eq_out;
-      exact_memory_eq = ap (λ o. o.store.mem) eq_out;
-      exact_globals_eq = ap (λ o. o.store.globals) eq_out;
-      exact_fuel_eq = ap (λ o. o.rem_fuel) eq_out;
+      every_run_matches_spec = λ cpu ret_rip entry _ _ jent exec.
+        let (steps, wp) = h_wp cpu ret_rip entry jent in
+        let (_, _, eq_out) = model_wp_every_exec steps wp exec in
+        eq_out;
     })
 
-
--- ## 6. Concrete `x86-model` Instruction Execution (`X86.Insn.Instr.dispatch`) & Socket Inhabitants
+-- ## 7. Concrete `x86-model` Single-Instruction & `ExecutesOnModel` Socket Inhabitants
 
 pub x86_i64_add_dispatch :
     X86Dispatches (x86_alu64 AluOp.add Gpr.rax Gpr.rcx) (3 # 64)
@@ -290,17 +559,40 @@ x86_sfi_ea64_dispatch _ r =
       ∙ ap (λ x. x + get r.gpr Gpr.rdx) ha
       ∙ ap (λ y. Bits.zext 64 base32 + y) hd)
 
-pub x86_mov_rbx_rdi_dispatch :
-    (cpu : CpuModel) (r : Regs)
+-- Reusable helper stepping a single deterministic register instruction at `sb.code_base` through `ModelWp 1`!
+pub single_instr_at_code_base_wp :
+    {sb : SandboxRegions} {bytes : List Byte} {ins : X86Instr}
+    (cpu : CpuModel) (st : X86MachineState)
+    (Post : X86MachineState → List MemoryAccess → Type 0)
+    → ValidSandbox sb
+    → List.length bytes ≤ sb.code_len
+    → 0 < List.length bytes
+    → st.regs.rip ≡ Bits.ofNat 64 sb.code_base
+    → DecodesX86 cpu bytes ins
     → (t : Regs)
-      × (dispatch (x86_mov64 Gpr.rbx Gpr.rdi) (record { cpu = cpu; start = r }) (record r { rip = r.rip + 3 # 64 }) ≡ Prog.ret (tt, t))
-      × (get t.gpr Gpr.rbx ≡ get r.gpr Gpr.rdi)
-      × (get t.gpr Gpr.rbp ≡ get r.gpr Gpr.rbp)
-      × (get t.gpr Gpr.rsp ≡ get r.gpr Gpr.rsp)
-unfolding Unfold.all
-x86_mov_rbx_rdi_dispatch _ r = (_, refl, λ i. zext_self 64 (zext_self 64 (get r.gpr Gpr.rdi) i) i, refl, refl)
+    → dispatch ins (record { cpu = cpu; start = st.regs })
+        (record st.regs { rip = Bits.ofNat 64 (sb.code_base + List.length bytes) })
+      ≡ Prog.ret (tt, t)
+    → t.rip ≡ Bits.ofNat 64 (sb.code_base + List.length bytes)
+    → Post (record { regs = t; mem = st.mem }) []
+    → ModelWp 1 cpu sb bytes (Bits.ofNat 64 (sb.code_base + List.length bytes)) st Post
+unfolding ModelWp fetch_decode_at_rip ProgWp Unfold.all
+single_instr_at_code_base_wp {sb} {bytes} cpu st _ vsb fits nonempty h_rip dec _ h_disp h_trip h_post =
+    let stop_rip = Bits.ofNat 64 (sb.code_base + List.length bytes) in
+    let bound : sb.code_base + List.length bytes < 2 ^ 64 = omega only (vsb.code_canonical, fits) in
+    let rip_nat : Bits.toNat st.regs.rip ≡ sb.code_base =
+      ap Bits.toNat h_rip ∙ omega only bound in
+    let neq_stop : (st.regs.rip == stop_rip) ≡ false =
+      rw rip_nat (grind_qf only (bound, nonempty)) in
+    let in_range : ((sb.code_base ≤ᵇ Bits.toNat st.regs.rip) && (Bits.toNat st.regs.rip <ᵇ sb.code_base + List.length bytes)) ≡ true =
+      rw rip_nat (grind_qf only nonempty) in
+    let zero_off : Bits.toNat st.regs.rip - sb.code_base ≡ 0 = omega only rip_nat in
+    let step_sub : List.length bytes - 0 ≡ List.length bytes = omega in
+    let add_rip : st.regs.rip + Bits.ofNat 64 (List.length bytes) ≡ stop_rip =
+      rw h_rip (BitVec.ext _ _ (omega only bound)) in
+    rw (neq_stop, in_range, zero_off, dec.out (st.regs.cr4.osxsave && st.regs.xcr0.apx), step_sub, add_rip, h_disp)
+      (h_trip, h_post)
 
--- Machine-checked proofs that Stage 1, Stage 2, and Stage 3 Socket Contracts are inhabited (non-vacuous!):
 pub proved_socket_s1_uleb32 : Stage1Leb128Socket
 proved_socket_s1_uleb32 = record { decode = decode_uleb32; exact_uleb32 = λ _. refl }
 
@@ -311,46 +603,172 @@ pub proved_socket_s2_f32_add : Stage2Float32Socket FloatBinOp.add
 proved_socket_s2_f32_add = record { eval = eval_f32_binop FloatBinOp.add; exact_ieee_canon_nan = λ _ _. refl }
 
 pub proved_socket_s3_i64_add : Stage3RegAlu64Socket I64BinOp.add
+unfolding eval_i64_binop
 proved_socket_s3_i64_add = record {
   emitted_bytes = as_bytes [ 0x48, 0x01, 0xC8 ];
-  step_len = 3 # 64;
-  x86_instr = x86_alu64 AluOp.add Gpr.rax Gpr.rcx;
-  decodes_universally = encodes_single _ _ (universal_decode _ (decode_add64 LowGpr.rax LowGpr.rcx));
-  executes_on_x86_model = x86_i64_add_dispatch;
+  simulates_on_x86_model = λ sb g0 a b out64 h_eval.
+    prove_chunk_sim_via_wp λ cpu st vsb fits _ (h_rip, h_g0, ha, hb).
+      let ok_inj : a + b ≡ out64 = cc only h_eval in
+      let next_rip = Bits.ofNat 64 (sb.code_base + 3) in
+      let (t, h_disp, h_rip_t, h_rax, h_sysv) :
+        (t : Regs)
+        × (dispatch (x86_alu64 AluOp.add Gpr.rax Gpr.rcx)
+            (record { cpu = cpu; start = st.regs })
+            (record st.regs { rip = next_rip }) ≡ Prog.ret (tt, t))
+        × (t.rip ≡ next_rip)
+        × (get t.gpr Gpr.rax ≡ out64)
+        × SysVCalleeSavedPreserved g0 t.gpr =
+        unfold Unfold.all get set in
+        (_, refl, refl,
+          (λ i. zext_self 64 (zext_self 64 (get st.regs.gpr Gpr.rax) i + zext_self 64 (get st.regs.gpr Gpr.rcx) i) i)
+          ∙ ap (λ x. x + get st.regs.gpr Gpr.rcx) ha
+          ∙ ap (λ y. a + y) hb
+          ∙ ok_inj,
+          rw (← h_g0) (record {
+            rbx_eq = refl; rbp_eq = refl; r12_eq = refl;
+            r13_eq = refl; r14_eq = refl; r15_eq = refl; rsp_eq = refl;
+          })) in
+      (1, single_instr_at_code_base_wp {sb = sb} {bytes = as_bytes [ 0x48, 0x01, 0xC8 ]}
+            cpu st _ vsb fits (unfold Unfold.all in omega) h_rip
+            (universal_decode _ (decode_add64 LowGpr.rax LowGpr.rcx) cpu)
+            t h_disp h_rip_t (tt, (h_rax, h_sysv)));
 }
 
 pub proved_socket_s3_i64_sub : Stage3RegAlu64Socket I64BinOp.sub
+unfolding eval_i64_binop
 proved_socket_s3_i64_sub = record {
   emitted_bytes = as_bytes [ 0x48, 0x29, 0xC8 ];
-  step_len = 3 # 64;
-  x86_instr = x86_alu64 AluOp.sub Gpr.rax Gpr.rcx;
-  decodes_universally = encodes_single _ _ (universal_decode _ (decode_sub64 LowGpr.rax LowGpr.rcx));
-  executes_on_x86_model = x86_i64_sub_dispatch;
+  simulates_on_x86_model = λ sb g0 a b out64 h_eval.
+    prove_chunk_sim_via_wp λ cpu st vsb fits _ (h_rip, h_g0, ha, hb).
+      let ok_inj : a - b ≡ out64 = cc only h_eval in
+      let next_rip = Bits.ofNat 64 (sb.code_base + 3) in
+      let (t, h_disp, h_rip_t, h_rax, h_sysv) :
+        (t : Regs)
+        × (dispatch (x86_alu64 AluOp.sub Gpr.rax Gpr.rcx)
+            (record { cpu = cpu; start = st.regs })
+            (record st.regs { rip = next_rip }) ≡ Prog.ret (tt, t))
+        × (t.rip ≡ next_rip)
+        × (get t.gpr Gpr.rax ≡ out64)
+        × SysVCalleeSavedPreserved g0 t.gpr =
+        unfold Unfold.all get set in
+        (_, refl, refl,
+          (λ i. zext_self 64 (zext_self 64 (get st.regs.gpr Gpr.rax) i - zext_self 64 (get st.regs.gpr Gpr.rcx) i) i)
+          ∙ ap (λ x. x - get st.regs.gpr Gpr.rcx) ha
+          ∙ ap (λ y. a - y) hb
+          ∙ ok_inj,
+          rw (← h_g0) (record {
+            rbx_eq = refl; rbp_eq = refl; r12_eq = refl;
+            r13_eq = refl; r14_eq = refl; r15_eq = refl; rsp_eq = refl;
+          })) in
+      (1, single_instr_at_code_base_wp {sb = sb} {bytes = as_bytes [ 0x48, 0x29, 0xC8 ]}
+            cpu st _ vsb fits (unfold Unfold.all in omega) h_rip
+            (universal_decode _ (decode_sub64 LowGpr.rax LowGpr.rcx) cpu)
+            t h_disp h_rip_t (tt, (h_rax, h_sysv)));
 }
 
 pub proved_socket_s3_i32_add : Stage3RegAlu32Socket I32BinOp.add
+unfolding eval_i32_binop
 proved_socket_s3_i32_add = record {
   emitted_bytes = as_bytes [ 0x01, 0xC8 ];
-  step_len = 2 # 64;
-  x86_instr = x86_alu32 AluOp.add Gpr.rax Gpr.rcx;
-  decodes_universally = encodes_single _ _ (universal_decode _ (decode_add32 LowGpr.rax LowGpr.rcx));
-  executes_and_zero_extends_on_x86_model = x86_i32_add_dispatch_zext;
+  simulates_and_zero_extends_on_x86_model = λ sb g0 a b out32 h_eval.
+    prove_chunk_sim_via_wp λ cpu st vsb fits _ (h_rip, h_g0, ha, hb).
+      let ok_inj : a + b ≡ out32 = cc only h_eval in
+      let low_a : Bits.zext 32 (Bits.zext 64 a) ≡ a =
+        unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in
+        BitVec.ext _ _ (omega (BitVec.toNat_lt a)) in
+      let low_b : Bits.zext 32 (Bits.zext 64 b) ≡ b =
+        unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in
+        BitVec.ext _ _ (omega (BitVec.toNat_lt b)) in
+      let next_rip = Bits.ofNat 64 (sb.code_base + 2) in
+      let (t, h_disp, h_rip_t, h_rax, h_sysv) :
+        (t : Regs)
+        × (dispatch (x86_alu32 AluOp.add Gpr.rax Gpr.rcx)
+            (record { cpu = cpu; start = st.regs })
+            (record st.regs { rip = next_rip }) ≡ Prog.ret (tt, t))
+        × (t.rip ≡ next_rip)
+        × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32)
+        × SysVCalleeSavedPreserved g0 t.gpr =
+        unfold Unfold.all get set in
+        (_, refl, refl,
+          ap (λ x. Bits.zext 64 (Bits.zext 32 x + Bits.zext 32 (get st.regs.gpr Gpr.rcx))) ha
+          ∙ ap (λ y. Bits.zext 64 (Bits.zext 32 (Bits.zext 64 a) + Bits.zext 32 y)) hb
+          ∙ ap (λ x. Bits.zext 64 (x + Bits.zext 32 (Bits.zext 64 b))) low_a
+          ∙ ap (λ y. Bits.zext 64 (a + y)) low_b
+          ∙ ap (Bits.zext 64) ok_inj,
+          rw (← h_g0) (record {
+            rbx_eq = refl; rbp_eq = refl; r12_eq = refl;
+            r13_eq = refl; r14_eq = refl; r15_eq = refl; rsp_eq = refl;
+          })) in
+      (1, single_instr_at_code_base_wp {sb = sb} {bytes = as_bytes [ 0x01, 0xC8 ]}
+            cpu st _ vsb fits (unfold Unfold.all in omega) h_rip
+            (universal_decode _ (decode_add32 LowGpr.rax LowGpr.rcx) cpu)
+            t h_disp h_rip_t (tt, (h_rax, h_sysv)));
 }
 
 pub proved_socket_s3_i32_sub : Stage3RegAlu32Socket I32BinOp.sub
+unfolding eval_i32_binop
 proved_socket_s3_i32_sub = record {
   emitted_bytes = as_bytes [ 0x29, 0xC8 ];
-  step_len = 2 # 64;
-  x86_instr = x86_alu32 AluOp.sub Gpr.rax Gpr.rcx;
-  decodes_universally = encodes_single _ _ (universal_decode _ (decode_sub32 LowGpr.rax LowGpr.rcx));
-  executes_and_zero_extends_on_x86_model = x86_i32_sub_dispatch_zext;
+  simulates_and_zero_extends_on_x86_model = λ sb g0 a b out32 h_eval.
+    prove_chunk_sim_via_wp λ cpu st vsb fits _ (h_rip, h_g0, ha, hb).
+      let ok_inj : a - b ≡ out32 = cc only h_eval in
+      let low_a : Bits.zext 32 (Bits.zext 64 a) ≡ a =
+        unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in
+        BitVec.ext _ _ (omega (BitVec.toNat_lt a)) in
+      let low_b : Bits.zext 32 (Bits.zext 64 b) ≡ b =
+        unfold Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat in
+        BitVec.ext _ _ (omega (BitVec.toNat_lt b)) in
+      let next_rip = Bits.ofNat 64 (sb.code_base + 2) in
+      let (t, h_disp, h_rip_t, h_rax, h_sysv) :
+        (t : Regs)
+        × (dispatch (x86_alu32 AluOp.sub Gpr.rax Gpr.rcx)
+            (record { cpu = cpu; start = st.regs })
+            (record st.regs { rip = next_rip }) ≡ Prog.ret (tt, t))
+        × (t.rip ≡ next_rip)
+        × (get t.gpr Gpr.rax ≡ Bits.zext 64 out32)
+        × SysVCalleeSavedPreserved g0 t.gpr =
+        unfold Unfold.all get set in
+        (_, refl, refl,
+          ap (λ x. Bits.zext 64 (Bits.zext 32 x - Bits.zext 32 (get st.regs.gpr Gpr.rcx))) ha
+          ∙ ap (λ y. Bits.zext 64 (Bits.zext 32 (Bits.zext 64 a) - Bits.zext 32 y)) hb
+          ∙ ap (λ x. Bits.zext 64 (x - Bits.zext 32 (Bits.zext 64 b))) low_a
+          ∙ ap (λ y. Bits.zext 64 (a - y)) low_b
+          ∙ ap (Bits.zext 64) ok_inj,
+          rw (← h_g0) (record {
+            rbx_eq = refl; rbp_eq = refl; r12_eq = refl;
+            r13_eq = refl; r14_eq = refl; r15_eq = refl; rsp_eq = refl;
+          })) in
+      (1, single_instr_at_code_base_wp {sb = sb} {bytes = as_bytes [ 0x29, 0xC8 ]}
+            cpu st _ vsb fits (unfold Unfold.all in omega) h_rip
+            (universal_decode _ (decode_sub32 LowGpr.rax LowGpr.rcx) cpu)
+            t h_disp h_rip_t (tt, (h_rax, h_sysv)));
 }
 
 pub proved_socket_s3_sfi_ea64 : Stage3SfiAddrSocket
 proved_socket_s3_sfi_ea64 = record {
   emitted_bytes = as_bytes [ 0x48, 0x01, 0xD0 ];
-  step_len = 3 # 64;
-  x86_instr = x86_alu64 AluOp.add Gpr.rax Gpr.rdx;
-  decodes_universally = encodes_single _ _ (universal_decode _ (decode_add64 LowGpr.rax LowGpr.rdx));
-  executes_sfi_ea64_on_x86_model = x86_sfi_ea64_dispatch;
+  simulates_sfi_ea64_on_x86_model = λ sb g0 base32 off32.
+    prove_chunk_sim_via_wp λ cpu st vsb fits _ (h_rip, h_g0, ha, hd).
+      let next_rip = Bits.ofNat 64 (sb.code_base + 3) in
+      let (t, h_disp, h_rip_t, h_rax, h_sysv) :
+        (t : Regs)
+        × (dispatch (x86_alu64 AluOp.add Gpr.rax Gpr.rdx)
+            (record { cpu = cpu; start = st.regs })
+            (record st.regs { rip = next_rip }) ≡ Prog.ret (tt, t))
+        × (t.rip ≡ next_rip)
+        × (get t.gpr Gpr.rax ≡ sfi_ea64 base32 off32)
+        × SysVCalleeSavedPreserved g0 t.gpr =
+        unfold Unfold.all sfi_ea64 get set in
+        (_, refl, refl,
+          (λ i. zext_self 64 (zext_self 64 (get st.regs.gpr Gpr.rax) i + zext_self 64 (get st.regs.gpr Gpr.rdx) i) i)
+          ∙ ap (λ x. x + get st.regs.gpr Gpr.rdx) ha
+          ∙ ap (λ y. Bits.zext 64 base32 + y) hd,
+          rw (← h_g0) (record {
+            rbx_eq = refl; rbp_eq = refl; r12_eq = refl;
+            r13_eq = refl; r14_eq = refl; r15_eq = refl; rsp_eq = refl;
+          })) in
+      (1, single_instr_at_code_base_wp {sb = sb} {bytes = as_bytes [ 0x48, 0x01, 0xD0 ]}
+            cpu st _ vsb fits (unfold Unfold.all in omega) h_rip
+            (universal_decode _ (decode_add64 LowGpr.rax LowGpr.rdx) cpu)
+            t h_disp h_rip_t (tt, (h_rax, h_sysv)));
 }

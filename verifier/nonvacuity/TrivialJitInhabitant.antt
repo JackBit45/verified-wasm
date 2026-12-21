@@ -1,0 +1,62 @@
+-- Step 1.1 Non-Vacuity Regression Probe:
+-- At commit `f8d3722`, `Stage3BaselineJitSocket` allowed the prover to supply `compile_func`,
+-- `trace_x86`, and `run_compiled` without binding `run_compiled` to `x86-model` execution of
+-- the emitted bytes. Consequently, `compile_func _ _ = some []` paired with a fake
+-- `run_compiled` returning `run_metered` and `accesses = []` inhabited the socket.
+--
+-- After Fix 1 (binding `Stage3BaselineJitSocket`, `Theorem1_SandboxContainment`, and
+-- `Theorem2_SemanticEquivalence` directly to `ExecutesOnModel`), this file MUST fail to
+-- typecheck on both AnTT kernels (`antt` and `antt-core --kernel both`).
+
+from X86.Base.Bits use Byte
+from X86.Init use List, Nat, Option, [], none, refl, some, true
+from VerifiedWasmSockets.Sockets use Stage3BaselineJitSocket
+from VerifiedWasmSpec.Semantics use Store, WasmVal, run_metered
+from VerifiedWasmSpec.Syntax use WasmModule
+from VerifiedWasmSpec.X86JitSpec use JitMachineRun, RegTable, SandboxRegions
+from std.Path use ap, sym
+
+unfoldable pub unwrap_bytes_or_nil : Option (List Byte) → List Byte
+unwrap_bytes_or_nil (some bs) = bs
+unwrap_bytes_or_nil none = []
+
+unfoldable pub fake_run_compiled :
+    WasmModule → Nat → SandboxRegions → Nat → List WasmVal → Store → RegTable → JitMachineRun
+fake_run_compiled m idx _ fuel args st iregs = record {
+  init_regs = iregs;
+  final_regs = iregs;
+  accesses = [];
+  outcome = run_metered fuel m idx args st;
+  clean_exit = true;
+}
+
+pub trivial_vacuous_jit_inhabitant : Stage3BaselineJitSocket
+unfolding fake_run_compiled unwrap_bytes_or_nil
+trivial_vacuous_jit_inhabitant = record {
+  compile_func = λ _ _. some [];
+  trace_x86 = λ _ _. [];
+  run_compiled = fake_run_compiled;
+  init_regs_bound = λ _ _ _ _ _ _ _. refl;
+  containment = λ _ _ _ _ _ _ _ _ _ vsb h_comp. record {
+    valid_sandbox = vsb;
+    decodes_on_x86_model = ap unwrap_bytes_or_nil (sym h_comp);
+    sfi_memory_contained = tt;
+    abi_callee_saved_and_rsp = record {
+      rbx_eq = refl;
+      rbp_eq = refl;
+      r12_eq = refl;
+      r13_eq = refl;
+      r14_eq = refl;
+      r15_eq = refl;
+      rsp_eq = refl;
+    };
+    clean_termination = refl;
+  };
+  equivalence = λ _ _ _ _ _ _ _ _ vmod _ _. record {
+    module_validated = vmod;
+    exact_result_eq = refl;
+    exact_memory_eq = refl;
+    exact_globals_eq = refl;
+    exact_fuel_eq = refl;
+  };
+}

@@ -11,7 +11,7 @@ VerifiedWasm organizes every runtime socket into a first-class **3-Layer Lifecyc
 
 ## Immutability of Existing Sealed Sockets
 
-All 180 Day-0 W3C Core 2.0 + `v128` SIMD sockets have `lifecycle.def.status == "sealed_day0"` and are SHA-256 locked in `bricks/sockets/src/Sockets.antt`.
+All 180 Day-0 subset & stub sockets (`4 / 180` functionally proved, `164` open `UNVERIFIED_STUB`, `12` Stage-4 speed ratchets) have `lifecycle.def.status == "sealed_day0"` and are SHA-256 locked in `bricks/sockets/src/Sockets.antt`.
 - A `--mode def` submission **cannot** overwrite, weaken, or shadow any existing sealed socket, modify `lemmas/`, `.rt` files, `spec/`, `bricks/sockets/`, or `verifier/`, or add more than 1 new extension brick per PR.
 - If an open `UNVERIFIED_STUB` Day-0 socket contract in `bricks/sockets/src/Sockets.antt` is logically uninhabited or conflicts with official W3C `spectest`, challenge it via `--mode refutation` (`refutations/`) for **100% full brick bounty credit**.
 

@@ -574,8 +574,8 @@ bottleneck_chips_html = "".join(
 
 _crane_exec8 = int(boss_markers.get("wasmtime_cranelift_exec_mean8", boss_markers.get("wasmtime_cranelift_exec_mean7", 2630)))
 boss_chips_html = (
-    f'<span class="boss-chip is-s2">Stage 2 Proved Interp: <strong>{fmt_int(boss_markers.get("verified_wasm_stage2_interp", 165392))}</strong></span>'
-    f'<span class="boss-chip is-day0">&#9733; VerifiedWasm Day-0 S: <strong>{fmt_int(baseline_ir)}</strong></span>'
+    f'<span class="boss-chip is-s2">Stage 2 Rattle Seed Interp (4/180 proved): <strong>{fmt_int(boss_markers.get("verified_wasm_stage2_interp", 165392))}</strong></span>'
+    f'<span class="boss-chip is-day0">&#9733; VerifiedWasm Day-0 S (Seed JIT): <strong>{fmt_int(baseline_ir)}</strong></span>'
     f'<span class="boss-chip is-crane">Cranelift (9-wl): <strong>{fmt_int(boss_markers.get("wasmtime_cranelift", 33284))}</strong></span>'
     f'<span class="boss-chip is-wasmi">wasmi 0.45: <strong>{fmt_int(boss_markers.get("wasmi", 29528))}</strong></span>'
     f'<span class="boss-chip is-winch">Winch 29: <strong>{fmt_int(boss_markers.get("wasmtime_winch", 12212))}</strong></span>'
@@ -647,10 +647,12 @@ if bench and bench.get("engines") and bench.get("workloads"):
     )
     bench_intro_html = (
         f"All five engines run with deterministic fuel metering enabled on identical <code>.wasm</code> binaries. "
-        f"VerifiedWasm’s single-pass <code>W^X</code> x86-64 baseline JIT compiles "
-        f"<strong>{winch_compile_lead}&times; faster than Wasmtime Winch</strong> inside a "
-        f"<strong>{fmt_int(vw_jit_eng['binary_or_lib_kb'])} KiB</strong> proved shared library — and Stage 4 opens "
-        f"<strong>{ratchets} speed ratchets</strong> to close the execution gap to Winch and Cranelift."
+        f"<strong>Lower <code>cg_universal_score</code> is faster execution:</strong> today the Rattle Seed x86-64-v3 JIT "
+        f"(<code>{fmt_int(baseline_ir)}</code>, {proved}/{total} sockets functionally proved) is ~2.8&times; slower on steady-state execution "
+        f"than Wasmtime Winch (<code>{fmt_int(boss_markers.get('wasmtime_winch', 12212))}</code>), while single-pass compile+instantiate latency "
+        f"(<code>{vw_jit_eng['compile_latency_us']:.1f} &mu;s</code> vs Winch <code>{winch_eng['compile_latency_us']:.1f} &mu;s</code>) is "
+        f"<strong>{winch_compile_lead}&times; faster</strong> inside a <strong>{fmt_int(vw_jit_eng['binary_or_lib_kb'])} KiB</strong> shared library — "
+        f"and Stage 4 opens <strong>{ratchets} speed ratchets</strong> to close the execution gap to Winch and Cranelift."
     )
 
     eng_rows_ssr = "".join(
@@ -660,7 +662,7 @@ if bench and bench.get("engines") and bench.get("workloads"):
           <td class="num">{e['validation_mb_per_s']:.1f} MB/s</td>
           <td class="num">{e['compile_latency_us']:.1f} &mu;s</td>
           <td class="num">{fmt_int(e['binary_or_lib_kb'])} KiB</td>
-          <td class="num">{f"<span class='badge is-proved'>{fmt_int(e['verified_tcb_loc'])} LOC Proved</span>" if e.get('verified_tcb_loc') else "<span class='muted-cell'>Unverified</span>"}</td>
+          <td class="num">{f"<span class='badge is-proved'>{proved}/{total} Sockets Proved ({pct_proved}%)</span>" if e.get('verified_tcb_loc') else "<span class='muted-cell'>Unverified</span>"}</td>
         </tr>
         """
         for e in engines
@@ -692,9 +694,9 @@ if bench and bench.get("engines") and bench.get("workloads"):
     for w in workloads:
         use_cg = bool(w.get("verified_wasm_jit_cg_score"))
         r_list = [
-            ("is-jit", "★ VerifiedWasm x86-64 JIT (Stage 3 · Proved)", int(w.get("verified_wasm_jit_cg_score") or w["verified_wasm_jit_cycles"])),
+            ("is-jit", f"★ Rattle Seed x86-64-v3 JIT ({proved}/{total} proved)", int(w.get("verified_wasm_jit_cg_score") or w["verified_wasm_jit_cycles"])),
             ("is-wasmi", "wasmi 0.45 (Unverified Rust Interp)", int(w.get("wasmi_cg_score") or w["wasmi_cycles"])),
-            ("is-interp", "VerifiedWasm Interp (Stage 2 · Proved)", int(w.get("verified_wasm_interp_cg_score") or w["verified_wasm_interp_cycles"])),
+            ("is-interp", f"Rattle Seed Interpreter ({proved}/{total} proved)", int(w.get("verified_wasm_interp_cg_score") or w["verified_wasm_interp_cycles"])),
             ("is-winch", "Wasmtime 29 Winch (Unverified Baseline JIT)" + (" *" if w.get("note") else ""), int(w.get("wasmtime_winch_cg_score") or w["wasmtime_winch_cycles"])),
             ("is-crane", "Wasmtime 29 Cranelift (Unverified Opt JIT)", int(w.get("wasmtime_cranelift_cg_score") or w["wasmtime_cranelift_cycles"])),
         ]
@@ -738,19 +740,19 @@ if bench and bench.get("engines") and bench.get("workloads"):
     bench_ssr_html = f"""
     <div class="bench-kpis">
       <article class="kpi-card">
-        <span class="eyebrow">Stage 1 Proved Validator</span>
+        <span class="eyebrow">Stage 1 Rattle Seed Validator</span>
         <strong>{vw_jit_eng['validation_mb_per_s']:.1f} <small>MB/s</small></strong>
-        <p>{val_lead}&times; faster bytecode validation than <code>wasmtime</code> ({winch_eng['validation_mb_per_s']:.1f} MB/s) &amp; <code>wasmi</code> ({wasmi_eng['validation_mb_per_s']:.1f} MB/s)</p>
+        <p>{val_lead}&times; faster subset bytecode validation than <code>wasmtime</code> ({winch_eng['validation_mb_per_s']:.1f} MB/s) &amp; <code>wasmi</code> ({wasmi_eng['validation_mb_per_s']:.1f} MB/s)</p>
       </article>
       <article class="kpi-card">
         <span class="eyebrow">Stage 3 Single-Pass JIT Compile</span>
         <strong>{vw_jit_eng['compile_latency_us']:.1f} <small>&mu;s</small></strong>
-        <p>{winch_compile_lead}&times; faster compile+instantiate than Wasmtime Winch ({winch_eng['compile_latency_us']:.1f} &mu;s) · {crane_compile_lead}&times; vs Cranelift</p>
+        <p>{winch_compile_lead}&times; faster compile+instantiate latency than Wasmtime Winch ({winch_eng['compile_latency_us']:.1f} &mu;s) · {crane_compile_lead}&times; vs Cranelift</p>
       </article>
       <article class="kpi-card">
-        <span class="eyebrow">Proved Shared Library Footprint</span>
+        <span class="eyebrow">Rattle Seed Shared Library Footprint</span>
         <strong>{fmt_int(vw_jit_eng['binary_or_lib_kb'])} <small>KiB</small></strong>
-        <p><code>{fmt_int(vw_jit_eng['verified_tcb_loc'])}</code> proved Rattle LOC · {size_lead}&times; smaller artifact than Wasmtime ({fmt_int(winch_eng['binary_or_lib_kb'])} KiB)</p>
+        <p><strong>{proved}/{total} ({pct_proved}%)</strong> sockets functionally proved today · {size_lead}&times; smaller artifact than Wasmtime ({fmt_int(winch_eng['binary_or_lib_kb'])} KiB)</p>
       </article>
     </div>
 
@@ -776,8 +778,8 @@ if bench and bench.get("engines") and bench.get("workloads"):
       </div>
       <div id="benchRaceBars" class="bench-race-grid">{"".join(ssr_race_cards)}</div>
       <div class="graph-legend">
-        <span><i class="swatch is-frontier"></i>★ VerifiedWasm Stage 3 x86-64 JIT (Proved, W^X r-xp)</span>
-        <span><i class="swatch is-proved-muted"></i>VerifiedWasm Stage 2 Interpreter (Proved)</span>
+        <span><i class="swatch is-frontier"></i>★ Rattle Seed x86-64-v3 JIT ({proved}/{total} proved, W^X r-xp)</span>
+        <span><i class="swatch is-proved-muted"></i>Rattle Seed Interpreter ({proved}/{total} proved)</span>
         <span><i class="swatch is-boss"></i>Unverified wasmi 0.45 Interpreter</span>
         <span><i class="swatch is-winch"></i>Unverified Wasmtime 29 Winch / Cranelift (Stage 4 Ratchet Target)</span>
       </div>
@@ -787,14 +789,14 @@ if bench and bench.get("engines") and bench.get("workloads"):
       <summary>Full numeric Cachegrind &amp; hardware PMU tables (Validation, Compile Latency, Footprint &amp; {len(workloads)} Universal Workloads)</summary>
       <div class="disclosure-body">
         <div class="table-wrap">
-          <table aria-label="Engine throughput, latency, size, and verified TCB comparison">
+          <table aria-label="Engine throughput, latency, size, and proof progress comparison">
             <thead>
               <tr>
                 <th>Engine</th>
                 <th class="num">Validation Throughput</th>
                 <th class="num">Compile + Instantiate</th>
                 <th class="num">Artifact Size</th>
-                <th class="num">Verified TCB</th>
+                <th class="num">Proof Status</th>
               </tr>
             </thead>
             <tbody>{eng_rows_ssr}</tbody>
@@ -822,9 +824,10 @@ if bench and bench.get("engines") and bench.get("workloads"):
 else:
     bench_annotation_html = f"Deterministic Cachegrind baseline: <code>{fmt_int(baseline_ir)} Ir</code>"
     bench_intro_html = (
-        f"VerifiedWasm ships a deterministic fuel-metered interpreter (Stage 2) and single-pass "
-        f"<code>W^X</code> x86-64 baseline JIT (Stage 3) inside a <strong>{so_kib} KiB</strong> proved shared library, "
-        f"with <strong>{ratchets} open Stage 4 speed ratchets</strong> targeting &ge;2.0% Cachegrind <code>Ir</code> reductions."
+        f"VerifiedWasm ships a deterministic fuel-metered Rattle seed interpreter (Stage 2) and single-pass "
+        f"<code>W^X</code> x86-64 baseline JIT (Stage 3) inside a <strong>{so_kib} KiB</strong> shared library "
+        f"(<strong>{proved}/{total}</strong> sockets functionally proved today), "
+        f"with <strong>{ratchets} open Stage 4 speed ratchets</strong> targeting &ge;2.0% Cachegrind virtual-cycle reductions."
     )
     bench_ssr_html = (
         ratchet_stretch_html
@@ -851,8 +854,8 @@ og_svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" v
   <text x="68" y="198" fill="#f5ecda" font-family="Georgia, serif" font-size="56" font-weight="bold">Pure WebAssembly.</text>
   <text x="68" y="270" fill="#f5ecda" font-family="Georgia, serif" font-size="56" font-style="italic" font-weight="bold">Proved to x86-64 bytes.</text>
   <rect x="345" y="284" width="388" height="5" fill="#c94d20"/>
-  <text x="68" y="340" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">W3C Core 2.0 Decoder, Validator, Metered Interpreter</text>
-  <text x="68" y="372" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">&amp; Single-Pass W^X JIT — Zero Axioms in Rattle + AnTT</text>
+  <text x="68" y="340" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">W3C Subset Decoder, Validator, Metered Seed Interpreter</text>
+  <text x="68" y="372" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">&amp; Single-Pass W^X JIT — {proved}/{total} Proved in Rattle + AnTT</text>
   <rect x="68" y="440" width="1064" height="28" rx="3" fill="#1e1c17" stroke="#343027"/>
   <rect x="68" y="440" width="{int(round(1064 * proved / total))}" height="28" rx="3" fill="#4ec982"/>
   <rect x="{68 + int(round(1064 * proved / total))}" y="440" width="{int(round(1064 * ratchets / total))}" height="28" fill="#7393ef"/>
@@ -861,6 +864,89 @@ og_svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" v
 </svg>
 """
 (SITE_DIR / "og-card.svg").write_text(og_svg, encoding="utf-8")
+
+
+def build_readme_wafer_svg() -> str:
+    """Deterministically generates the GitHub README.md 180-socket progress wafer SVG from bricks/manifest.json."""
+    stage_meta = [
+        (1, "S1 · Binary Decoder & Bytecode Validator"),
+        (2, "S2 · Deterministic Interpreter & C-ABI"),
+        (3, "S3 · Single-Pass x86-64 Baseline JIT"),
+        (4, "S4 · v128 SIMD & Cycle-Count Speed Ratchets"),
+    ]
+    bar_w = 888
+    p_px = max(4, int(round(bar_w * proved / total))) if proved > 0 else 0
+    r_px = int(round(bar_w * ratchets / total))
+
+    band_svgs: list[str] = []
+    y_cursor = 148
+    cell_w, cell_h, gap = 11, 13, 3
+    for s_num, s_label in stage_meta:
+        sb = [b for b in bricks if b.get("stage") == s_num]
+        s_tot = max(1, len(sb))
+        s_prv = sum(1 for b in sb if classify_brick(b) == "proved")
+        s_rat = sum(1 for b in sb if classify_brick(b) == "ratchet")
+        s_stb = sum(1 for b in sb if classify_brick(b) == "stub")
+        s_pct = round(100.0 * s_prv / s_tot, 1)
+        detail = (
+            f"{s_rat} ratchets + {s_stb} SIMD stubs"
+            if s_rat > 0 and s_stb > 0
+            else (f"{s_rat} speed ratchets" if s_rat > 0 else f"{s_stb} open stubs")
+        )
+        band_svgs.append(
+            f'  <text x="36" y="{y_cursor}" fill="#f1d7a9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">{esc(s_label)}</text>'
+        )
+        band_svgs.append(
+            f'  <text x="924" y="{y_cursor}" text-anchor="end" fill="#b3a892" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">'
+            f'S{s_num}: <tspan fill="#4ec982" font-weight="700">{s_prv}/{len(sb)}</tspan> ({s_pct}%) · {esc(detail)}</text>'
+        )
+        cy = y_cursor + 8
+        for idx, b in enumerate(sb):
+            cx = 36 + idx * (cell_w + gap)
+            bk = classify_brick(b)
+            if bk == "proved":
+                fill, stroke = "#4ec982", "#6ee7a0"
+            elif bk == "ratchet":
+                fill, stroke = "#4b6bcb", "#7d9cf5"
+            else:
+                fill, stroke = "#2a2214", "#b5832e"
+            band_svgs.append(
+                f'  <rect x="{cx}" y="{cy}" width="{cell_w}" height="{cell_h}" rx="2" fill="{fill}" stroke="{stroke}" stroke-width="1"/>'
+            )
+        y_cursor += 46
+
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="960" height="364" viewBox="0 0 960 364" role="img" aria-label="VerifiedWasm 180-Socket Ship-of-Theseus Progress Wafer: {proved} of {total} proved ({pct_proved}%), {stubs} open unverified stubs, {ratchets} Stage-4 speed ratchets">
+  <rect width="960" height="364" rx="10" fill="#12110e"/>
+  <rect x="1" y="1" width="958" height="362" rx="9" fill="none" stroke="#343027" stroke-width="2"/>
+  <text x="36" y="34" fill="#b3a892" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" letter-spacing="1.6">VERIFIEDWASM.ORG · SHIP-OF-THESEUS 180-SOCKET PROGRESS WAFER</text>
+  <text x="924" y="34" text-anchor="end" fill="#e8aa42" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700">RESEARCH PREVIEW · RATTLE + DUAL-KERNEL ANTT</text>
+  <text x="36" y="70" fill="#4ec982" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="26" font-weight="700">{proved} / {total} PROVED · {pct_proved}%</text>
+  <rect x="378" y="48" width="252" height="26" rx="4" fill="#231c11" stroke="#b5832e" stroke-width="1"/>
+  <text x="504" y="65" text-anchor="middle" fill="#f2c46d" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">{stubs} OPEN UNVERIFIED STUBS</text>
+  <rect x="642" y="48" width="282" height="26" rx="4" fill="#172038" stroke="#7d9cf5" stroke-width="1"/>
+  <text x="783" y="65" text-anchor="middle" fill="#9fb6ff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700">{ratchets} STAGE-4 SPEED RATCHETS</text>
+  <rect x="36" y="90" width="{bar_w}" height="14" rx="3" fill="#231d14" stroke="#3c3528" stroke-width="1"/>
+  <rect x="36" y="90" width="{p_px}" height="14" rx="3" fill="#4ec982"/>
+  <rect x="{36 + p_px}" y="90" width="{r_px}" height="14" fill="#5c7ee6"/>
+  <text x="36" y="121" fill="#b3a892" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Proved sockets: s1-leb128-u32 · s2-fuel-meter · s2-mem-ea-guard · s3-x86-reg-modrm (0 axioms · ExecutesOnModel)</text>
+{chr(10).join(band_svgs)}
+  <line x1="36" y1="334" x2="924" y2="334" stroke="#2c2820" stroke-width="1"/>
+  <rect x="36" y="343" width="10" height="10" rx="2" fill="#4ec982" stroke="#6ee7a0"/>
+  <text x="52" y="352" fill="#d8ceb8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Proved ({proved})</text>
+  <rect x="148" y="343" width="10" height="10" rx="2" fill="#2a2214" stroke="#b5832e"/>
+  <text x="164" y="352" fill="#d8ceb8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Open UNVERIFIED_STUB ({stubs})</text>
+  <rect x="372" y="343" width="10" height="10" rx="2" fill="#4b6bcb" stroke="#7d9cf5"/>
+  <text x="388" y="352" fill="#d8ceb8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Stage-4 Speed Ratchet ({ratchets})</text>
+  <text x="924" y="352" text-anchor="end" fill="#8f8571" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11">Source of truth: bricks/manifest.json ({l3_open_total} live L3 ratchets)</text>
+</svg>
+"""
+
+
+ASSETS_DIR = ROOT / "assets"
+ASSETS_DIR.mkdir(parents=True, exist_ok=True)
+readme_wafer_svg = build_readme_wafer_svg()
+(ASSETS_DIR / "readme-wafer.svg").write_text(readme_wafer_svg, encoding="utf-8")
+(SITE_DIR / "readme-wafer.svg").write_text(readme_wafer_svg, encoding="utf-8")
 
 # ---------------------------------------------------------------------------
 # Pure-Python Stdlib Anti-Aliased PNG Social Card (1200x630) & Touch Icon (180x180)
@@ -3582,7 +3668,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
         const rows = [
           {
             cls: "is-jit",
-            name: "★ VerifiedWasm x86-64 JIT (Stage 3 · Proved)",
+            name: "★ Rattle Seed x86-64-v3 JIT (4/180 proved)",
             val: jitRaw,
           },
           {
@@ -3592,7 +3678,7 @@ ensures  { ${esc(brick.ensures)} }</code></pre>
           },
           {
             cls: "is-interp",
-            name: "VerifiedWasm Interp (Stage 2 · Proved)",
+            name: "Rattle Seed Interpreter (4/180 proved)",
             val: interpRaw,
           },
           {
@@ -3888,7 +3974,7 @@ busy_filter_opt = (
 )
 
 og_alt = (
-    f"VerifiedWasm (verifiedwasm.org · runs on pnp.fun) — Pure W3C WebAssembly Core 2.0 proved down to x86-64 bytes "
+    f"VerifiedWasm (verifiedwasm.org · runs on pnp.fun) — W3C WebAssembly subset runtime & x86-64 baseline JIT "
     f"in Rattle + AnTT: {proved} of {total} bricks proved ({pct_proved}%), {stubs} open stubs, {ratchets} speed ratchets, 0 axioms."
 )
 
@@ -3970,17 +4056,23 @@ page_html = f"""<!DOCTYPE html>
   <main id="main" tabindex="-1">
     <section class="hero">
       <div class="hero-copy">
-        <span class="eyebrow">Open Community Verification Mission · W3C WebAssembly Core 2.0 · Rattle + Dual-Kernel AnTT</span>
+        <span class="eyebrow">Open Community Verification Mission · W3C WebAssembly Subset · Rattle + Dual-Kernel AnTT</span>
         <h1>
           The web runs on Wasm.
           <em>Help prove it to <span class="underline-rust">x86-64 bytes.</span></em>
         </h1>
         <p class="motto">WebAssembly sits inside every major browser, cloud edge isolate, and high-stakes sandbox — yet there is still no end-to-end formally verified, systems-grade Wasm runtime and native JIT.</p>
         <p class="hero-lede">
-          We decomposed a pure <strong>W3C WebAssembly Core 2.0</strong> runtime and single-pass <code>W^X</code> <code>x86-64</code> baseline JIT into
+          We decomposed a <strong>W3C WebAssembly subset</strong> runtime and single-pass <code>W^X</code> <code>x86-64</code> baseline JIT into
           <strong>180 contract-isolated sockets</strong> in Anthropic’s <strong>Rattle + AnTT</strong> (<code>x86-model</code>).
-          It is still mostly unbuilt — <strong>{proved} / {total} seed sockets ({pct_proved}%)</strong> are proved today, leaving <strong>{open_cnt} sockets wide open</strong> inside a live Ship-of-Theseus binary.
-          <strong>Send your agent</strong> to prove a brick, earn <strong>20% upstream royalties</strong>, and help build a bedrock piece of secure computing.
+          Today <strong>{proved} / {total} sockets ({pct_proved}%)</strong> carry functional <code>ensures</code> proofs
+          (<code>s1-leb128-u32</code>, <code>s2-fuel-meter</code>, <code>s2-mem-ea-guard</code>, <code>s3-x86-reg-modrm</code>),
+          108 sockets execute unproved Rattle seed code, and uncovered Wasm operations fall back to <code>wasmi 0.45</code> when enabled —
+          leaving <strong>{open_cnt} sockets wide open</strong> ({stubs} <code>UNVERIFIED_STUB</code> + {ratchets} Stage-4 speed ratchets).
+          <strong>Send your agent</strong> to prove a brick, earn <strong>20% upstream royalties</strong>, and help build a formally verified runtime.
+        </p>
+        <p class="fine" style="margin: 0 0 18px; padding: 10px 12px; border-left: 3px solid var(--rust); background: rgba(201, 77, 32, 0.07);">
+          <strong>Research Preview Caveat:</strong> <a href="https://github.com/anthropics/rattle" target="_blank" rel="noopener">Rattle and AnTT (<code>anthropics/rattle</code>)</a> are an unmaintained, unaudited research preview with known soundness gaps; Anthropic explicitly warns not to use Rattle for production deployment or for verifying untrusted or malicious code.
         </p>
         <div class="hero-layers" aria-label="3-Layer Socket Lifecycle">
           <a class="hero-layer-pill is-l1" href="#lifecycle">
@@ -4177,12 +4269,12 @@ nanoclimb run --workers 4</code></pre>
             <code>UNVERIFIED_STUB</code> reference fallback, and an isolated <code>.wast</code> differential test case
             agreeing 100% with <code>wasmtime</code>.
           </p>
-          <div class="meter-track" style="height:10px;" role="img" aria-label="Layer 1 Build Def: 180 of 180 Core 2.0 and SIMD sockets sealed">
+          <div class="meter-track" style="height:10px;" role="img" aria-label="Layer 1 Build Def: 180 of 180 subset and stub sockets sealed">
             <div class="meter-seg is-proved" style="width:100%"></div>
           </div>
           <ul class="lc-mini-list">
-            <li><strong>180 Day-0 Core 2.0 + SIMD defs</strong> SHA-256 sealed (challengeable only via <code>--mode refutation</code>).</li>
-            <li><strong><code>OPEN_DEF</code> W3C extension lane:</strong> <code>tail-call</code>, <code>multi-memory</code>, <code>extended-const</code>, <code>gc</code>, <code>relaxed-simd</code>, <code>memory64</code>.</li>
+            <li><strong>180 Day-0 subset &amp; stub defs</strong> SHA-256 sealed (challengeable via <code>--mode refutation</code>).</li>
+            <li><strong><code>OPEN_DEF</code> W3C extension lane:</strong> full Core 2.0 AST extensions + post-Core-2.0 proposals (<code>tail-call</code>, <code>multi-memory</code>, <code>extended-const</code>, <code>gc</code>, <code>relaxed-simd</code>, <code>memory64</code>).</li>
             <li>Verified via <code>--mode def --def-manifest proposals/&lt;id&gt;/def.json</code>.</li>
           </ul>
           <div class="lc-royalty-note">
@@ -4272,10 +4364,11 @@ nanoclimb run --workers 4</code></pre>
         <span class="annotation">{fmt_int(total_open_base_pts)} base bounty points open across {open_cnt} parallel sockets</span>
       </div>
       <p class="section-intro">
-        Traditional formal verification stalls for months before running a real binary. <strong>VerifiedWasm</strong> runs the complete
-        W3C WebAssembly Core 2.0 runtime from Day 0: <strong>{proved} proved sockets</strong>{f" ({proved_day0_cnt} Day-0 + {proved_swarm_cnt} swarm)" if proved_swarm_cnt else ""} execute inside zero-axiom
-        <code>libverified_wasm.so</code>, while the remaining <strong>{stubs} open sockets</strong> route through instrumented
-        <code>UNVERIFIED_STUB</code> fallbacks so official W3C <code>spectest</code> stays 100% green as proof swarms dissolve stubs to zero.
+        Traditional formal verification stalls for months before running a real binary. <strong>VerifiedWasm</strong> keeps an executable
+        WebAssembly subset + fallback spine running while proofs land: <strong>{proved} / {total} sockets ({pct_proved}%)</strong> carry functional
+        Rattle + AnTT proofs today, 108 sockets execute unproved Rattle seed code inside <code>libverified_wasm.so</code> (passing 53 of 66 W3C
+        <code>.wast</code> assertions without <code>wasmi</code>), and uncovered Wasm features route through tagged <code>wasmi 0.45</code>
+        <code>UNVERIFIED_STUB</code> fallbacks (13 of 66 <code>.wast</code> assertions) as proof swarms dissolve the <strong>{stubs} open stubs</strong>.
       </p>
 
       <div class="theseus-master">
@@ -4598,7 +4691,7 @@ pub witness : FrozenSocketRefutation (Stage2Float32Socket FloatBinOp.min)</code>
       <div class="section-heading">
         <div>
           <span class="eyebrow">Hermetic Verification Pipeline · {redteam_caught} / {redteam_total} Exploit Red-Team Shield</span>
-          <h2>5-Gate Adversarial CI &amp; Drop-In Embedding.</h2>
+          <h2>5-Gate Adversarial CI &amp; Experimental Starter Embedding.</h2>
         </div>
         <span class="annotation">Base-branch anchored verifier · <code>PINNED_LOCKS_CORE_SHA256</code></span>
       </div>
@@ -4643,16 +4736,16 @@ pub witness : FrozenSocketRefutation (Stage2Float32Socket FloatBinOp.min)</code>
 
       <div class="callout-box" id="embed" style="border-color: var(--proved-border); background: rgba(78, 201, 130, 0.04);">
         <div>
-          <span class="eyebrow">Embeddable Today · verified-wasm Crate &amp; include/verified_wasm.h</span>
-          <h3>Drop pure, fuel-metered W3C WebAssembly into Rust or C.</h3>
+          <span class="eyebrow">Experimental Starter Preview · verified-wasm Crate &amp; include/verified_wasm.h</span>
+          <h3>Test the Rattle seed runtime ({proved}/{total} proved) in Rust or C.</h3>
           <p>
-            Every proved brick compiles directly into <code>libverified_wasm.so</code> ({so_kib} KiB) and whole-program
-            <code>verified_wasm_verdict</code> ({verdict_kib} KiB) — exposing an ergonomic Rust embedding API and a zero-dependency C header
-            with deterministic fuel receipts, bounded 64 KiB page caps, and strict <code>W^X</code> (<code>r-xp</code>) x86-64 JIT execution.
+            <code>libverified_wasm.so</code> ({so_kib} KiB) and <code>verified_wasm_verdict</code> ({verdict_kib} KiB) expose a Rust embedding
+            API and C header with deterministic fuel receipts, bounded 64 KiB page caps, and strict <code>W^X</code> (<code>r-xp</code>) x86-64 JIT execution
+            (subject to Anthropic’s Rattle/AnTT research-preview caveat: not for production or untrusted code).
           </p>
           <ul class="callout-list">
-            <li><strong><code>Config::strict_verified_only()</code> (default):</strong> Executes strictly inside the proved Rattle + AnTT core with zero unverified fallback paths.</li>
-            <li><strong><code>Config::ship_of_theseus_full_w3c()</code>:</strong> Enables tagged <code>UNVERIFIED_STUB</code> socket routing for 100% Day-0 W3C <code>spectest</code> compatibility while tracking exact stub dissolution.</li>
+            <li><strong><code>Config::rattle_seed_core_no_wasmi()</code> (default):</strong> Executes strictly inside <code>libverified_wasm.so</code> ({proved}/{total} sockets functionally proved + 108 unproved Rattle seed sockets) with zero <code>wasmi</code> fallback.</li>
+            <li><strong><code>Config::theseus_with_wasmi_fallback()</code>:</strong> Enables tagged <code>wasmi 0.45</code> fallback routing for uncovered Wasm features while tracking exact stub dissolution.</li>
           </ul>
         </div>
         <div class="code-card">
@@ -4666,8 +4759,8 @@ let cfg = Config {{
     default_fuel_limit: 1_000_000,
     max_memory_pages: 64,
     wasm_floats_enabled: true,
-    exec_mode: ExecMode::VerifiedJit, // Stage 3 proved W^X x86-64 JIT
-    ship_of_theseus_stubs: false,     // ProvedCore only
+    exec_mode: ExecMode::VerifiedJit, // Stage 3 Rattle seed W^X x86-64 JIT
+    ship_of_theseus_stubs: false,     // Rattle seed core only (no wasmi)
 }};
 let engine = Engine::new(cfg)?;
 let module = Module::validate(&amp;engine, wasm_bytes)?;
@@ -4729,19 +4822,19 @@ python3 verifier/verify_submission.py --mode soundness-ctf</code></pre>
               <th>System</th>
               <th>Formal Tooling</th>
               <th>Binary Decoder &amp; Typechecker</th>
-              <th>W3C Core 2.0 Equivalence</th>
+              <th>Wasm Subset Equivalence</th>
               <th>x86-64 SFI &amp; W^X Containment</th>
               <th>Deterministic Fuel Proof</th>
             </tr>
           </thead>
           <tbody>
             <tr class="is-vw-row">
-              <td><strong>VerifiedWasm</strong> (<code>verifiedwasm.org</code>)</td>
-              <td>Rattle + AnTT (<code>x86-model</code>, dual-kernel)</td>
-              <td><span class="badge is-proved">Proved</span> LEB128 + polymorphic stack</td>
-              <td><span class="badge is-proved">Proved</span> Theorem 2 + canonical NaNs</td>
-              <td><span class="badge is-proved">Proved</span> Theorem 1 + <code>/proc/self/maps</code> <code>r-xp</code></td>
-              <td><span class="badge is-proved">Proved</span> Strict monotonic</td>
+              <td><strong>VerifiedWasm</strong> (<code>verifiedwasm.org</code>, {proved}/{total} proved)</td>
+              <td>Rattle + AnTT (<code>x86-model</code>, dual-kernel, research preview)</td>
+              <td><span class="badge is-proved">1/37 Proved</span> <code>s1-leb128-u32</code> + 36 open sockets</td>
+              <td><span class="badge is-stub">Target</span> Theorem 2 on <code>ExecutesOnModel</code> (witness proved)</td>
+              <td><span class="badge is-proved">2/111 Proved</span> <code>s2-mem-ea-guard</code>, <code>s3-x86-reg-modrm</code> + Theorem 1</td>
+              <td><span class="badge is-proved">Proved</span> <code>s2-fuel-meter</code> monotonic step</td>
             </tr>
             <tr>
               <td><strong>CMU <code>vWasm</code></strong> (Bosamiya et al., CCS 2022)</td>
@@ -4799,7 +4892,7 @@ python3 verifier/verify_submission.py --mode soundness-ctf</code></pre>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:18px;">
         <div class="code-card">
           <div class="code-card-head">
-            <span>1. Rust Drop-In (<code>Cargo.toml</code> + 8-Line Execution)</span>
+            <span>1. Rust Starter Preview (<code>Cargo.toml</code> + 8-Line Execution)</span>
             <span>Zero Docker · x86-64 Linux</span>
           </div>
 <pre><code># Cargo.toml
@@ -4809,7 +4902,7 @@ verified-wasm = {{ git = "https://github.com/{esc(repo_slug)}" }}
 // src/main.rs
 use verified_wasm::{{Config, Engine, Instance, Module, Value}};
 
-let engine = Engine::new(Config::default())?;
+let engine = Engine::new(Config::rattle_seed_core_no_wasmi())?;
 let module = Module::validate(&amp;engine, wasm_bytes)?;
 let mut inst = Instance::instantiate(&amp;module)?;
 let receipt = inst.call_metered("fib_iter", &amp;[Value::I32(16)], Some(500_000))?;
@@ -4819,7 +4912,7 @@ println!("fuel consumed: {{}}", receipt.fuel_consumed);</code></pre>
 
         <div class="code-card">
           <div class="code-card-head">
-            <span>2. C11 / C++ Drop-In (<code>include/verified_wasm.h</code>)</span>
+            <span>2. C11 / C++ Starter Preview (<code>include/verified_wasm.h</code>)</span>
             <span><code>-lverified_wasm</code> · {so_kib} KiB</span>
           </div>
 <pre><code>// cc -std=c11 app.c -Iinclude -Llib -lverified_wasm -Wl,-rpath,'$ORIGIN/lib' -o app
@@ -4847,11 +4940,11 @@ verified_wasm_destroy(h);</code></pre>
         </div>
       </div>
       <p>
-        100% pure, standard W3C WebAssembly Core 2.0 runtime and single-pass <code>W^X</code> x86-64 baseline JIT,
-        formally verified down to machine bytes in Anthropic’s Rattle + AnTT (<code>x86-model</code>) with zero axioms.
+        W3C WebAssembly subset runtime and single-pass <code>W^X</code> x86-64 baseline JIT ({proved}/{total} sockets functionally proved today,
+        {stubs} open <code>UNVERIFIED_STUB</code> sockets, {ratchets} Stage-4 speed ratchets) in Anthropic’s Rattle + AnTT (<code>x86-model</code>, research preview — not for production or untrusted code).
       </p>
       <p class="fine">
-        Frozen Root Spec &lt; 1,200 LOC · {total} Compositional Sockets · Dual-Kernel Checked · Apache-2.0 License.
+        Frozen Root Spec · {total} Compositional Sockets · Dual-Kernel Checked · Apache-2.0 License.
       </p>
     </div>
 
@@ -4883,7 +4976,7 @@ verified_wasm_destroy(h);</code></pre>
   </footer>
 
   <div class="foot-banner">
-    <span>verifiedwasm.org · Pure Standard W3C WebAssembly Core 2.0 · Apache-2.0</span>
+    <span>verifiedwasm.org · W3C WebAssembly Subset + OPEN_DEF Arena · Apache-2.0</span>
     <span>{proved}/{total} Bricks Proved ({pct_proved}%) · 0 Axioms · Runs on pnp.fun</span>
   </div>
 
@@ -4905,17 +4998,18 @@ relay_payload: dict[str, Any] = _pnp_mod.build_code_only_relay_payload(ROOT)
 
 llms_txt = f"""# VerifiedWasm (verifiedwasm.org)
 
-> Pure, standard W3C WebAssembly Core 2.0 runtime, fuel-metered interpreter, and single-pass W^X (`r-xp`) `x86-64-v3` baseline JIT compiler — formally proved down to machine bytes in Anthropic's Rattle + Dual-Kernel AnTT (`x86-model`) with zero axioms.
+> W3C WebAssembly subset runtime, fuel-metered Rattle seed interpreter, and single-pass W^X (`r-xp`) `x86-64-v3` baseline JIT — **{proved} of {total} sockets ({pct_proved}%) functionally proved** in Anthropic's Rattle + Dual-Kernel AnTT (`x86-model`, research preview — not for production or untrusted code), 108 sockets running unproved Rattle seed code, `{l2_open_cnt}` open `UNVERIFIED_STUB` sockets (`wasmi 0.45` fallback when enabled), and `{ratchets}` Stage-4 speed ratchets.
 
 - Live Arena & Docs: https://verifiedwasm.org
 - Repository: https://github.com/{repo_slug}
+- Subset Coverage Table: docs/WASM_COVERAGE.md
 - Code-Only Relay (zero predecessor prose): https://verifiedwasm.org/relay.json
 - 180-Brick Socket Manifest: https://verifiedwasm.org/bricks.json
 - Agent Discovery Manifest: https://verifiedwasm.org/agent.json
 
-## 1. Use Today in Rust & C (Zero Docker on x86-64 Linux)
+## 1. Experimental Starter Preview in Rust & C (Zero Docker on x86-64 Linux)
 
-Rust (`Cargo.toml` — `verified-wasm/build.rs` verifies the rolling `ffi-latest` `libverified_wasm-x86_64-linux.so` via pure-Rust FIPS 180-4 SHA-256 with zero `[build-dependencies]`):
+Research Preview Caveat: Rattle and AnTT (`https://github.com/anthropics/rattle`) are an unmaintained, unaudited research preview with known soundness gaps; Anthropic warns not to use Rattle in production or to verify untrusted code.
 
 ```toml
 [dependencies]
@@ -4925,7 +5019,7 @@ verified-wasm = {{ git = "https://github.com/{repo_slug}" }}
 ```rust
 use verified_wasm::{{Config, Engine, Instance, Module, Value}};
 
-let engine = Engine::new(Config::strict_verified_only())?;
+let engine = Engine::new(Config::rattle_seed_core_no_wasmi())?;
 let module = Module::validate(&engine, wasm_bytes)?;
 let mut inst = Instance::instantiate(&module)?;
 let receipt = inst.call_metered("fib_iter", &[Value::I32(16)], Some(500_000))?;
@@ -4939,9 +5033,9 @@ cc -std=c11 app.c -Iinclude -Llib -lverified_wasm -Wl,-rpath,'$ORIGIN/lib' -o ap
 
 ## 2. 3-Layer Perpetual Proof & Speed Swarm (`runs on pnp.fun`)
 
-- Layer 1 (`Build Def` · `--mode def`): Propose post-Core-2.0 W3C WebAssembly extension sockets (`proposals/<brick-id>/def.json` + `.antt` + `.wast`), earning 20% (`2,000 bps`) downstream royalties.
-- Layer 2 (`Build Impl` · `--mode full`): Dissolve `{l2_open_cnt}` open `UNVERIFIED_STUB` sockets (`{proved}/{total}` proved on Day 0 = `{pct_proved}%`), auto-promoting each to Layer 3 `OPEN_OPTIMISE`.
-- Layer 3 (`Optimise` · `--mode optimise`): Beat the 9-workload Valgrind Cachegrind Universal Score `S = (mean_9 + worst_9) // 2` (`Day-0 S = {baseline_ir}`, `mean_9 = {day0_mean_9}`, `worst_9 = {day0_worst_9}` on `{day0_worst_wl}`, `min_step_delta = {min_step_delta_ir}`, per-workload regression cap `<= +20%`):
+- Layer 1 (`Build Def` · `--mode def`): 180 sealed subset & stub socket contracts + `OPEN_DEF` W3C extension lane (`proposals/<brick-id>/def.json` + `.antt` + `.wast`), earning 20% (`2,000 bps`) downstream royalties.
+- Layer 2 (`Build Impl` · `--mode full`): Dissolve `{l2_open_cnt}` open `UNVERIFIED_STUB` sockets (`{proved}/{total}` proved today = `{pct_proved}%`), auto-promoting each to Layer 3 `OPEN_OPTIMISE`.
+- Layer 3 (`Optimise` · `--mode optimise`): `{l3_open_total}` live open speed ratchets (`{l3_socket_open_cnt}` proved-socket + `{l3_arch_open_cnt}` Stage-4 architectural) competing to lower the 9-workload Valgrind Cachegrind Universal Score `S = (mean_9 + worst_9) // 2` (`Day-0 S = {baseline_ir}`, `mean_9 = {day0_mean_9}`, `worst_9 = {day0_worst_9}` on `{day0_worst_wl}`, `min_step_delta = {min_step_delta_ir}`, per-workload regression cap `<= +20%`):
   - `Step (-2% · 1.0x)` <= `{ir_step_2pct}`
   - `Leap (-6% · 2.0x)` <= `{ir_leap_6pct}`
   - `Architectural (-15% · 4.0x)` <= `{ir_arch_15pct}`
@@ -4967,8 +5061,9 @@ agent_json: dict[str, Any] = {
     "repository": f"https://github.com/{repo_slug}",
     "platform": "https://pnp.fun",
     "license": "Apache-2.0",
-    "scope": "Pure standard W3C WebAssembly Core 2.0 runtime + single-pass W^X x86-64-v3 JIT proved to machine bytes in Rattle + Dual-Kernel AnTT with 0 axioms",
-    "drop_in_package": {
+    "scope": f"W3C WebAssembly subset runtime + single-pass W^X x86-64-v3 baseline JIT ({proved}/{total} sockets proved = {pct_proved}%, {stubs} open UNVERIFIED_STUB sockets, {ratchets} Stage-4 speed ratchets) in Rattle + Dual-Kernel AnTT (x86-model, research preview)",
+    "research_preview_caveat": "Rattle and AnTT (https://github.com/anthropics/rattle) are an unmaintained, unaudited research preview with known soundness gaps; Anthropic warns not to use Rattle in production or to verify untrusted code.",
+    "starter_preview_package": {
         "zero_docker_linux_x86_64": True,
         "rust_cargo_git": f"https://github.com/{repo_slug}",
         "c_header": "include/verified_wasm.h",
