@@ -1214,10 +1214,14 @@ fn parse_salt_u64(raw: &str) -> u64 {
 #[derive(Serialize, Debug)]
 struct ProposalWastReport {
     proposal_wast: String,
+    w3c_proposal: String,
+    require_proved_proposal: bool,
     modules_checked: usize,
+    core20_rejected_modules: usize,
     assertions_passed: usize,
     wasmtime_assertions_verified: usize,
     theseus_assertions_checked: usize,
+    strict_assertions_checked: usize,
     mismatches: usize,
 }
 
@@ -1230,22 +1234,135 @@ fn parse_expected_vec(rets: &[WastRet<'_>]) -> Option<Vec<ExpectedRet>> {
     Some(out)
 }
 
+fn build_strict_core20_wasmtime_config() -> wasmtime::Config {
+    let mut cfg = wasmtime::Config::new();
+    cfg.consume_fuel(true);
+    // W3C WebAssembly Core 2.0 baseline features:
+    cfg.wasm_simd(true);
+    cfg.wasm_bulk_memory(true);
+    cfg.wasm_multi_value(true);
+    // Disable ALL post-Core-2.0 proposals so Core-2.0 rejection is genuine:
+    cfg.wasm_tail_call(false);
+    cfg.wasm_multi_memory(false);
+    cfg.wasm_extended_const(false);
+    cfg.wasm_relaxed_simd(false);
+    cfg.wasm_memory64(false);
+    cfg.wasm_wide_arithmetic(false);
+    cfg.wasm_custom_page_sizes(false);
+    cfg
+}
+
+fn build_single_proposal_wasmtime_engine(w3c_proposal: &str) -> Result<wasmtime::Engine, String> {
+    let mut cfg = build_strict_core20_wasmtime_config();
+    match w3c_proposal {
+        "tail-call" => {
+            cfg.wasm_tail_call(true);
+        }
+        "multi-memory" => {
+            cfg.wasm_multi_memory(true);
+        }
+        "extended-const" => {
+            cfg.wasm_extended_const(true);
+        }
+        "relaxed-simd" => {
+            cfg.wasm_relaxed_simd(true);
+        }
+        "memory64" => {
+            cfg.wasm_memory64(true);
+        }
+        "wide-arithmetic" => {
+            cfg.wasm_wide_arithmetic(true);
+        }
+        "custom-page-sizes" => {
+            cfg.wasm_custom_page_sizes(true);
+        }
+        other => {
+            return Err(format!(
+                "unsupported `w3c_proposal` `{other}` in diff_oracle (expected one of: tail-call, multi-memory, extended-const, relaxed-simd, memory64, wide-arithmetic, custom-page-sizes)"
+            ));
+        }
+    }
+    wasmtime::Engine::new(&cfg)
+        .map_err(|e| format!("failed to build single-proposal wasmtime engine for `{w3c_proposal}`: {e}"))
+}
+
+fn resolve_proposal_context(
+    repo_root: &Path,
+    wast_path: &Path,
+    cli_feature: Option<&str>,
+    cli_require_proved: bool,
+) -> Result<(String, bool), String> {
+    let mut feature: Option<String> = cli_feature.map(ToOwned::to_owned);
+    let mut brick_id: Option<String> = None;
+    if let Some(parent) = wast_path.parent() {
+        let def_p = parent.join("def.json");
+        if def_p.is_file() {
+            let raw = fs::read_to_string(&def_p)
+                .map_err(|e| format!("failed reading {}: {e}", def_p.display()))?;
+            let doc: serde_json::Value = serde_json::from_str(&raw)
+                .map_err(|e| format!("invalid JSON in {}: {e}", def_p.display()))?;
+            if let Some(p_str) = doc.get("w3c_proposal").and_then(|v| v.as_str()) {
+                if let Some(ref cf) = feature {
+                    if cf != p_str {
+                        return Err(format!(
+                            "--proposal-feature `{cf}` disagrees with def.json `w3c_proposal` `{p_str}`"
+                        ));
+                    }
+                } else {
+                    feature = Some(p_str.to_string());
+                }
+            }
+            if let Some(bid) = doc.get("brick_id").and_then(|v| v.as_str()) {
+                brick_id = Some(bid.to_string());
+            }
+        }
+    }
+    let resolved_feature = feature.ok_or_else(|| {
+        format!(
+            "missing `--proposal-feature <w3c_proposal>` (and no sibling `def.json` found for {})",
+            wast_path.display()
+        )
+    })?;
+
+    let mut require_proved = cli_require_proved;
+    if !require_proved {
+        if let Some(ref bid) = brick_id {
+            let bm_path = repo_root.join("bricks/manifest.json");
+            if bm_path.is_file() {
+                if let Ok(bm_raw) = fs::read_to_string(&bm_path) {
+                    if let Ok(bm_doc) = serde_json::from_str::<serde_json::Value>(&bm_raw) {
+                        if let Some(arr) = bm_doc.get("bricks").and_then(|x| x.as_array()) {
+                            for b in arr {
+                                if b.get("id").and_then(|x| x.as_str()) == Some(bid.as_str())
+                                    && b.get("status").and_then(|x| x.as_str()) == Some("proved_swarm")
+                                {
+                                    require_proved = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Ok((resolved_feature, require_proved))
+}
+
 fn run_proposal_wast_oracle(
+    repo_root: &Path,
     path: &Path,
+    cli_feature: Option<&str>,
+    cli_require_proved: bool,
+    strict_eng: &Engine,
     theseus_eng: &Engine,
 ) -> Result<ProposalWastReport, String> {
-    let mut wt_cfg = wasmtime::Config::new();
-    wt_cfg.consume_fuel(true);
-    wt_cfg.wasm_simd(true);
-    wt_cfg.wasm_tail_call(true);
-    wt_cfg.wasm_multi_memory(true);
-    wt_cfg.wasm_extended_const(true);
-    wt_cfg.wasm_relaxed_simd(true);
-    wt_cfg.wasm_memory64(true);
-    wt_cfg.wasm_wide_arithmetic(true);
-    wt_cfg.wasm_custom_page_sizes(true);
-    let wt_eng = wasmtime::Engine::new(&wt_cfg)
-        .map_err(|e| format!("failed to build proposal wasmtime engine: {e}"))?;
+    let (w3c_proposal, require_proved) =
+        resolve_proposal_context(repo_root, path, cli_feature, cli_require_proved)?;
+    let wt_core20_eng = wasmtime::Engine::new(&build_strict_core20_wasmtime_config())
+        .map_err(|e| format!("failed to build Core-2.0 wasmtime engine: {e}"))?;
+    let wt_eng = build_single_proposal_wasmtime_engine(&w3c_proposal)?;
 
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let buf = wast::parser::ParseBuffer::new(&text).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -1253,15 +1370,20 @@ fn run_proposal_wast_oracle(
 
     let mut report = ProposalWastReport {
         proposal_wast: path.display().to_string(),
+        w3c_proposal: w3c_proposal.clone(),
+        require_proved_proposal: require_proved,
         modules_checked: 0,
+        core20_rejected_modules: 0,
         assertions_passed: 0,
         wasmtime_assertions_verified: 0,
         theseus_assertions_checked: 0,
+        strict_assertions_checked: 0,
         mismatches: 0,
     };
 
     let mut cur_wt: Option<(wasmtime::Store<WtHostLimits>, wasmtime::Instance)> = None;
     let mut cur_theseus: Option<Instance> = None;
+    let mut cur_strict: Option<Instance> = None;
 
     for dir in ast.directives {
         match dir {
@@ -1269,15 +1391,59 @@ fn run_proposal_wast_oracle(
                 let wasm = qmod
                     .encode()
                     .map_err(|e| format!("encode error in {}: {e}", path.display()))?;
-                let wt_mod = wasmtime::Module::new(&wt_eng, &wasm)
-                    .map_err(|e| format!("wasmtime compile error in {}: {e}", path.display()))?;
+                if wasmtime::Module::validate(&wt_core20_eng, &wasm).is_err() {
+                    report.core20_rejected_modules += 1;
+                }
+                let wt_mod = wasmtime::Module::new(&wt_eng, &wasm).map_err(|e| {
+                    format!(
+                        "single-feature wasmtime (`{w3c_proposal}`) compile error in {}: {e}",
+                        path.display()
+                    )
+                })?;
                 let mut wt_store = new_wt_store(&wt_eng, 5_000_000);
                 let wt_inst = wasmtime::Instance::new(&mut wt_store, &wt_mod, &[])
                     .map_err(|e| format!("wasmtime instantiate error in {}: {e}", path.display()))?;
                 cur_wt = Some((wt_store, wt_inst));
-                cur_theseus = Module::validate(theseus_eng, &wasm)
-                    .ok()
-                    .and_then(|tm| Instance::instantiate(&tm).ok());
+
+                if require_proved {
+                    let sm = Module::validate(strict_eng, &wasm).map_err(|e| {
+                        format!(
+                            "proved_swarm extension brick failed ProvedCore validation on {}: {e}",
+                            path.display()
+                        )
+                    })?;
+                    if !sm.is_proved_core() {
+                        return Err(format!(
+                            "proved_swarm extension brick fell back from ProvedCore on {}",
+                            path.display()
+                        ));
+                    }
+                    let s_inst = Instance::instantiate(&sm).map_err(|e| {
+                        format!(
+                            "proved_swarm extension brick failed ProvedCore instantiation on {}: {e}",
+                            path.display()
+                        )
+                    })?;
+                    let tm = Module::validate(theseus_eng, &wasm).map_err(|e| {
+                        format!(
+                            "proved_swarm extension brick failed ShipOfTheseus validation on {}: {e}",
+                            path.display()
+                        )
+                    })?;
+                    let t_inst = Instance::instantiate(&tm).map_err(|e| {
+                        format!(
+                            "proved_swarm extension brick failed ShipOfTheseus instantiation on {}: {e}",
+                            path.display()
+                        )
+                    })?;
+                    cur_strict = Some(s_inst);
+                    cur_theseus = Some(t_inst);
+                } else {
+                    cur_strict = None;
+                    cur_theseus = Module::validate(theseus_eng, &wasm)
+                        .ok()
+                        .and_then(|tm| Instance::instantiate(&tm).ok());
+                }
                 report.modules_checked += 1;
             }
             WastDirective::Invoke(inv) => {
@@ -1295,9 +1461,42 @@ fn run_proposal_wast_oracle(
                 let mut wt_res = vec![wasmtime::Val::I32(0); res_arity];
                 if let Err(e) = f.call(&mut *wts, &wt_args, &mut wt_res) {
                     report.mismatches += 1;
-                    return Err(format!("wasmtime trapped unexpectedly during invoke in {} `{}`: {e}", path.display(), inv.name));
+                    return Err(format!(
+                        "wasmtime trapped unexpectedly during invoke in {} `{}`: {e}",
+                        path.display(),
+                        inv.name
+                    ));
                 }
-                if let Some(ref mut th_inst) = cur_theseus {
+                if require_proved {
+                    let st_inst = cur_strict.as_mut().ok_or_else(|| {
+                        format!("missing ProvedCore instance before invoke in {}", path.display())
+                    })?;
+                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ProvedCore invoke error in {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if !rs.executed_by_proved_core || rs.trap.is_some() {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ProvedCore trapped or fell back during invoke in {} `{}`: {rs:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    let th_inst = cur_theseus.as_mut().ok_or_else(|| {
+                        format!("missing ShipOfTheseus instance before invoke in {}", path.display())
+                    })?;
+                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ShipOfTheseus invoke error in {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if rt.trap.is_some() {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ShipOfTheseus trapped during invoke in {} `{}`: {rt:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                } else if let Some(ref mut th_inst) = cur_theseus {
                     let _ = th_inst.call_metered(inv.name, &args, Some(5_000_000));
                 }
             }
@@ -1321,7 +1520,11 @@ fn run_proposal_wast_oracle(
                 let mut wt_res = vec![wasmtime::Val::I32(0); results.len()];
                 if let Err(e) = f.call(&mut *wts, &wt_args, &mut wt_res) {
                     report.mismatches += 1;
-                    return Err(format!("wasmtime trapped unexpectedly in {} `{}`: {e}", path.display(), inv.name));
+                    return Err(format!(
+                        "wasmtime trapped unexpectedly in {} `{}`: {e}",
+                        path.display(),
+                        inv.name
+                    ));
                 }
                 for (idx, exp_item) in expected_vec.iter().enumerate() {
                     let wt_v = wt_res.get(idx).and_then(from_wt_val);
@@ -1334,7 +1537,47 @@ fn run_proposal_wast_oracle(
                         ));
                     }
                 }
-                if expected_vec.len() <= 1 {
+                if require_proved {
+                    if expected_vec.len() > 1 {
+                        return Err(format!(
+                            "proved_swarm extension probe {} `{}` uses multi-value return unsupported by C-ABI",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    let exp0 = expected_vec.first().copied().unwrap_or(ExpectedRet::Void);
+                    let st_inst = cur_strict.as_mut().ok_or_else(|| {
+                        format!("missing ProvedCore instance in {}", path.display())
+                    })?;
+                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ProvedCore failed in {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if !rs.executed_by_proved_core || rs.trap.is_some() || !exp0.matches(rs.value) {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ProvedCore disagreed with wasmtime in {} `{}`: expected={exp0:?}, got={rs:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    report.strict_assertions_checked += 1;
+
+                    let th_inst = cur_theseus.as_mut().ok_or_else(|| {
+                        format!("missing ShipOfTheseus instance in {}", path.display())
+                    })?;
+                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ShipOfTheseus failed in {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if rt.trap.is_some() || !exp0.matches(rt.value) {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "Ship-of-Theseus disagreed with wasmtime in {} `{}`: expected={exp0:?}, got={rt:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    report.theseus_assertions_checked += 1;
+                } else if expected_vec.len() <= 1 {
                     if let Some(ref mut th_inst) = cur_theseus {
                         if let Ok(rt) = th_inst.call_metered(inv.name, &args, Some(5_000_000)) {
                             let exp0 = expected_vec.first().copied().unwrap_or(ExpectedRet::Void);
@@ -1403,6 +1646,39 @@ fn run_proposal_wast_oracle(
                         inv.name
                     ));
                 }
+                if require_proved {
+                    let st_inst = cur_strict.as_mut().ok_or_else(|| {
+                        format!("missing ProvedCore instance in {}", path.display())
+                    })?;
+                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ProvedCore failed in assert_trap {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if !rs.executed_by_proved_core || rs.trap.is_none() {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ProvedCore failed to trap in {} `{}`: {rs:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    report.strict_assertions_checked += 1;
+
+                    let th_inst = cur_theseus.as_mut().ok_or_else(|| {
+                        format!("missing ShipOfTheseus instance in {}", path.display())
+                    })?;
+                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ShipOfTheseus failed in assert_trap {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if rt.trap.is_none() {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ShipOfTheseus failed to trap in {} `{}`: {rt:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    report.theseus_assertions_checked += 1;
+                }
                 report.assertions_passed += 1;
                 report.wasmtime_assertions_verified += 1;
             }
@@ -1427,6 +1703,39 @@ fn run_proposal_wast_oracle(
                         inv.name
                     ));
                 }
+                if require_proved {
+                    let st_inst = cur_strict.as_mut().ok_or_else(|| {
+                        format!("missing ProvedCore instance in {}", path.display())
+                    })?;
+                    let rs = st_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ProvedCore failed in assert_exhaustion {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if !rs.executed_by_proved_core || rs.trap.is_none() {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ProvedCore failed to trap on exhaustion in {} `{}`: {rs:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    report.strict_assertions_checked += 1;
+
+                    let th_inst = cur_theseus.as_mut().ok_or_else(|| {
+                        format!("missing ShipOfTheseus instance in {}", path.display())
+                    })?;
+                    let rt = th_inst.call_metered(inv.name, &args, Some(5_000_000)).map_err(|e| {
+                        format!("ShipOfTheseus failed in assert_exhaustion {} `{}`: {e}", path.display(), inv.name)
+                    })?;
+                    if rt.trap.is_none() {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ShipOfTheseus failed to trap on exhaustion in {} `{}`: {rt:?}",
+                            path.display(),
+                            inv.name
+                        ));
+                    }
+                    report.theseus_assertions_checked += 1;
+                }
                 report.assertions_passed += 1;
                 report.wasmtime_assertions_verified += 1;
             }
@@ -1441,6 +1750,26 @@ fn run_proposal_wast_oracle(
                         path.display()
                     ));
                 }
+                if require_proved {
+                    match Module::validate(strict_eng, &wasm) {
+                        Err(verified_wasm::Error::ValidationFailed { .. }) => {}
+                        other => {
+                            report.mismatches += 1;
+                            return Err(format!(
+                                "ProvedCore failed to reject assert_invalid (`{message}`) in {} with ValidationFailed: got {:?}",
+                                path.display(),
+                                other.map(|_| "Ok")
+                            ));
+                        }
+                    }
+                    if Module::validate(theseus_eng, &wasm).is_ok() {
+                        report.mismatches += 1;
+                        return Err(format!(
+                            "ShipOfTheseus failed to reject assert_invalid (`{message}`) in {}",
+                            path.display()
+                        ));
+                    }
+                }
                 report.assertions_passed += 1;
                 report.wasmtime_assertions_verified += 1;
             }
@@ -1453,6 +1782,19 @@ fn run_proposal_wast_oracle(
                                 "wasmtime oracle disagreed with wast assert_malformed (`{message}`) in {}: module validated as legal",
                                 path.display()
                             ));
+                        }
+                        if require_proved {
+                            match Module::validate(strict_eng, &wasm) {
+                                Err(verified_wasm::Error::ValidationFailed { .. }) => {}
+                                other => {
+                                    report.mismatches += 1;
+                                    return Err(format!(
+                                        "ProvedCore failed to reject assert_malformed (`{message}`) in {} with ValidationFailed: got {:?}",
+                                        path.display(),
+                                        other.map(|_| "Ok")
+                                    ));
+                                }
+                            }
                         }
                         report.assertions_passed += 1;
                         report.wasmtime_assertions_verified += 1;
@@ -1480,6 +1822,19 @@ fn run_proposal_wast_oracle(
             report.wasmtime_assertions_verified
         ));
     }
+    if report.core20_rejected_modules == 0 {
+        return Err(format!(
+            "Layer-1 Def `.wast` probe {} did not exercise post-Core-2.0 proposal `{w3c_proposal}`: all {} `(module ...)` directive(s) already validated under strict W3C Core 2.0 without `{w3c_proposal}`",
+            path.display(),
+            report.modules_checked
+        ));
+    }
+    if require_proved && report.strict_assertions_checked == 0 {
+        return Err(format!(
+            "proved_swarm extension brick `.wast` probe {} executed 0 positive ProvedCore assertions (`strict_assertions_checked == 0`)",
+            path.display()
+        ));
+    }
 
     Ok(report)
 }
@@ -1491,6 +1846,8 @@ fn main() {
     let mut repo_root_override: Option<PathBuf> = None;
     let mut required_proved_bricks: BTreeSet<String> = BTreeSet::new();
     let mut proposal_wast: Option<PathBuf> = None;
+    let mut proposal_feature: Option<String> = None;
+    let mut require_proved_proposal: bool = false;
 
     let args: Vec<String> = env::args().collect();
     let mut i = 1;
@@ -1517,6 +1874,14 @@ fn main() {
                 i += 1;
                 assert!(i < args.len(), "--proposal-wast requires a .wast file path");
                 proposal_wast = Some(PathBuf::from(&args[i]));
+            }
+            "--proposal-feature" => {
+                i += 1;
+                assert!(i < args.len(), "--proposal-feature requires a W3C proposal slug");
+                proposal_feature = Some(args[i].clone());
+            }
+            "--require-proved-proposal" => {
+                require_proved_proposal = true;
             }
             "--require-proved-bricks" => {
                 i += 1;
@@ -1549,7 +1914,7 @@ fn main() {
     let theseus_eng = Engine::new(Config::ship_of_theseus_full_w3c()).expect("theseus engine");
 
     if let Some(ref pw) = proposal_wast {
-        match run_proposal_wast_oracle(pw, &theseus_eng) {
+        match run_proposal_wast_oracle(&repo_root, pw, proposal_feature.as_deref(), require_proved_proposal, &strict_eng, &theseus_eng) {
             Ok(prop_rep) => {
                 let json = serde_json::to_string_pretty(&prop_rep).unwrap();
                 if let Some(out) = out_json {

@@ -510,6 +510,22 @@ fn test_multithreaded_cross_thread_move_and_parallel_jit_execution() {
     }
 }
 
+fn manifest_bricks_all_proved(required_ids: &[&str]) -> bool {
+    let manifest_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("workspace root")
+        .join("bricks/manifest.json");
+    let raw = std::fs::read_to_string(&manifest_path).expect("read bricks/manifest.json");
+    let doc: serde_json::Value = serde_json::from_str(&raw).expect("parse bricks/manifest.json");
+    let bricks = doc["bricks"].as_array().expect("bricks array");
+    required_ids.iter().all(|req_id| {
+        bricks.iter().any(|b| {
+            b["id"].as_str() == Some(*req_id)
+                && matches!(b["status"].as_str(), Some("proved_day0" | "proved_swarm"))
+        })
+    })
+}
+
 #[test]
 fn test_ship_of_theseus_multivalue_floats_and_c_abi_dirty_bits() {
     // 1. Ship-of-Theseus spine handles W3C Core 2.0 multi-value, sign-extension, and IEEE-754 floats
@@ -523,14 +539,31 @@ fn test_ship_of_theseus_multivalue_floats_and_c_abi_dirty_bits() {
         (func (export "ext8") (param i32) (result i32) (i32.extend8_s (local.get 0)))
         (func (export "fadd") (param f32 f32) (result f32) (f32.add (local.get 0) (local.get 1)))
     )"#;
-    let m_th = Module::validate(&theseus, &wat::parse_str(wat_mv_float).unwrap()).unwrap();
-    assert!(!m_th.is_proved_core());
+    let mv_float_bytes = wat::parse_str(wat_mv_float).unwrap();
+    let strict_mv_eng = Engine::new(Config::strict_verified_only()).unwrap();
+    let mv_stage1_proved = manifest_bricks_all_proved(&[
+        "s1-typecheck-br-table-indirect",
+        "s1-instr-float-decoder",
+        "s2-sign-ext-ops",
+    ]);
+    let mv_stage2_proved = mv_stage1_proved && manifest_bricks_all_proved(&["s2-f32-add-sub"]);
+    let m_th = Module::validate(&theseus, &mv_float_bytes).unwrap();
+    if !mv_stage1_proved {
+        assert!(matches!(
+            Module::validate(&strict_mv_eng, &mv_float_bytes),
+            Err(Error::UnverifiedSocketDisabled { .. })
+        ));
+        assert!(!m_th.is_proved_core());
+    } else {
+        let m_st = Module::validate(&strict_mv_eng, &mv_float_bytes).unwrap();
+        assert!(m_st.is_proved_core() && m_th.is_proved_core());
+    }
     let mut inst_th = Instance::instantiate(&m_th).unwrap();
     let r_mv = inst_th
         .call_metered("use_pair", &[Value::I32(10), Value::I32(25)], Some(10_000))
         .unwrap();
     assert_eq!(r_mv.value, Some(Value::I32(15)));
-    assert!(!r_mv.executed_by_proved_core);
+    assert_eq!(r_mv.executed_by_proved_core, mv_stage2_proved);
 
     let r_ext = inst_th
         .call_metered("ext8", &[Value::I32(0x80)], Some(10_000))
@@ -738,14 +771,25 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
         );
     }
 
-    // 5. cfg_branch_sort (Shellsort + br_table open socket -> Ship-of-Theseus vs reference)
+    // 5. cfg_branch_sort (Shellsort + br_table dynamic socket-status parity vs Ship-of-Theseus & reference)
     let m_sort = Module::validate(&strict_eng, &wat::parse_str(WAT_CFG_SHELLSORT).unwrap()).unwrap();
     assert!(m_sort.is_proved_core());
-    assert!(matches!(
-        Module::validate(&strict_eng, &wat::parse_str(WAT_CFG_BR_TABLE).unwrap()),
-        Err(Error::UnverifiedSocketDisabled { .. })
-    ));
-    let m_br = Module::validate(&theseus_eng, &wat::parse_str(WAT_CFG_BR_TABLE).unwrap()).unwrap();
+    let br_wasm_bytes = wat::parse_str(WAT_CFG_BR_TABLE).unwrap();
+    let br_s1_proved = manifest_bricks_all_proved(&["s1-typecheck-br-table-indirect"]);
+    let br_s2_proved = br_s1_proved && manifest_bricks_all_proved(&["s2-ctrl-br-table"]);
+    let br_s3_proved = br_s2_proved && manifest_bricks_all_proved(&["s3-lower-br-table"]);
+    let m_br_strict_opt = if br_s1_proved {
+        let m = Module::validate(&strict_eng, &br_wasm_bytes).expect("strict validate WAT_CFG_BR_TABLE");
+        assert!(m.is_proved_core());
+        Some(m)
+    } else {
+        assert!(matches!(
+            Module::validate(&strict_eng, &br_wasm_bytes),
+            Err(Error::UnverifiedSocketDisabled { .. })
+        ));
+        None
+    };
+    let m_br = Module::validate(&theseus_eng, &br_wasm_bytes).unwrap();
     let mut sort_j = Instance::instantiate(&m_sort).unwrap();
     for rep in 0..5usize {
         let raw = make_bytes(rep_salt(base_salt, rep) ^ 0x517C_C1B7_2722_0A95, 256 * 4);
@@ -780,18 +824,62 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
             .call_metered("cfg_br_table", &[Value::I32(0), Value::I32(256)], Some(10_000_000))
             .unwrap();
         assert_eq!(rb.value, Some(Value::I32(exp_br)));
+
+        if let Some(ref m_bs) = m_br_strict_opt {
+            let mut bs_inst = Instance::instantiate(m_bs).unwrap();
+            bs_inst.write_memory(0, &in_bytes).unwrap();
+            let r_i = bs_inst.call_metered_with_mode(
+                "cfg_br_table",
+                &[Value::I32(0), Value::I32(256)],
+                10_000_000,
+                ExecMode::Interpreter,
+            );
+            if br_s2_proved {
+                let r_i = r_i.expect("proved Stage-2 br_table");
+                assert!(r_i.executed_by_proved_core && r_i.value == rb.value);
+            } else {
+                assert!(matches!(r_i, Err(Error::UnverifiedSocketDisabled { .. })));
+            }
+            let r_j = bs_inst.call_metered_with_mode(
+                "cfg_br_table",
+                &[Value::I32(0), Value::I32(256)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            );
+            if br_s3_proved {
+                let r_j = r_j.expect("proved Stage-3 br_table JIT");
+                assert!(r_j.executed_by_proved_core && r_j.value == rb.value);
+            } else {
+                assert!(matches!(r_j, Err(Error::UnverifiedSocketDisabled { .. })));
+            }
+        }
     }
 
-    // 6. ieee754_float_kernel (IEEE-754 f64 relaxation + canonical NaN probe vs reference)
-    assert!(matches!(
-        Module::validate(&strict_eng, &wat::parse_str(WAT_IEEE754_FLOAT_KERNEL).unwrap()),
-        Err(Error::UnverifiedSocketDisabled { .. })
-    ));
-    let m_f64 = Module::validate(
-        &theseus_eng,
-        &wat::parse_str(WAT_IEEE754_FLOAT_KERNEL).unwrap(),
-    )
-    .unwrap();
+    // 6. ieee754_float_kernel (IEEE-754 f64 dynamic socket-status parity vs Ship-of-Theseus & reference)
+    let f64_wasm_bytes = wat::parse_str(WAT_IEEE754_FLOAT_KERNEL).unwrap();
+    let fp_s1_proved = manifest_bricks_all_proved(&["s1-instr-float-decoder"]);
+    let fp_s2_proved = fp_s1_proved
+        && manifest_bricks_all_proved(&[
+            "s2-f64-abs-neg-copysign",
+            "s2-f64-add-sub",
+            "s2-f64-mul-div-sqrt",
+            "s2-f64-min-max-round",
+            "s2-f64-comparisons",
+        ]);
+    let fp_s3_proved = fp_s2_proved
+        && manifest_bricks_all_proved(&["s3-x86-enc-sse-avx2-scalar", "s3-lower-fp-canon-ops"]);
+    let m_f64_strict_opt = if fp_s1_proved {
+        let m = Module::validate(&strict_eng, &f64_wasm_bytes).expect("strict validate WAT_IEEE754_FLOAT_KERNEL");
+        assert!(m.is_proved_core());
+        Some(m)
+    } else {
+        assert!(matches!(
+            Module::validate(&strict_eng, &f64_wasm_bytes),
+            Err(Error::UnverifiedSocketDisabled { .. })
+        ));
+        None
+    };
+    let m_f64 = Module::validate(&theseus_eng, &f64_wasm_bytes).unwrap();
     for rep in 0..5usize {
         let raw = make_bytes(rep_salt(base_salt, rep) ^ 0x27D4_EB2F_1656_67C5, 128 * 8);
         let mut fvals = Vec::with_capacity(128);
@@ -823,14 +911,65 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
             let got_bits = u64::from_le_bytes(out_mem[idx * 8..idx * 8 + 8].try_into().unwrap());
             assert_eq!(got_bits, ev_bits);
         }
+
+        if let Some(ref m_fs) = m_f64_strict_opt {
+            let mut fs_inst = Instance::instantiate(m_fs).unwrap();
+            fs_inst.write_memory(0, &in_bytes).unwrap();
+            let r_i = fs_inst.call_metered_with_mode(
+                "ieee754_float_kernel",
+                &[Value::I32(0), Value::I32(128), Value::I32(1024), Value::F64Bits(0)],
+                10_000_000,
+                ExecMode::Interpreter,
+            );
+            if fp_s2_proved {
+                let r_i = r_i.expect("proved Stage-2 ieee754_float_kernel");
+                assert!(r_i.executed_by_proved_core && r_i.value == rf.value);
+                assert_eq!(fs_inst.read_memory(1024, 128 * 8).unwrap(), out_mem);
+            } else {
+                assert!(matches!(r_i, Err(Error::UnverifiedSocketDisabled { .. })));
+            }
+            fs_inst.write_memory(0, &in_bytes).unwrap();
+            let r_j = fs_inst.call_metered_with_mode(
+                "ieee754_float_kernel",
+                &[Value::I32(0), Value::I32(128), Value::I32(1024), Value::F64Bits(0)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            );
+            if fp_s3_proved {
+                let r_j = r_j.expect("proved Stage-3 ieee754_float_kernel JIT");
+                assert!(r_j.executed_by_proved_core && r_j.value == rf.value);
+                assert_eq!(fs_inst.read_memory(1024, 128 * 8).unwrap(), out_mem);
+            } else {
+                assert!(matches!(r_j, Err(Error::UnverifiedSocketDisabled { .. })));
+            }
+        }
     }
 
-    // 7. simd_v128_kernel + Winch scalar-lane Wasm fallback bit-exact equivalence!
-    assert!(matches!(
-        Module::validate(&strict_eng, &wat::parse_str(WAT_SIMD_V128_KERNEL).unwrap()),
-        Err(Error::UnverifiedSocketDisabled { .. })
-    ));
-    let m_simd = Module::validate(&theseus_eng, &wat::parse_str(WAT_SIMD_V128_KERNEL).unwrap()).unwrap();
+    // 7. simd_v128_kernel + Winch scalar-lane Wasm fallback dynamic socket-status bit-exact equivalence!
+    let simd_wasm_bytes = wat::parse_str(WAT_SIMD_V128_KERNEL).unwrap();
+    let simd_s1_proved = manifest_bricks_all_proved(&["s1-instr-simd-prefix-decoder"]);
+    let simd_s2_proved = simd_s1_proved
+        && manifest_bricks_all_proved(&[
+            "s4-simd-v128-const-mem",
+            "s4-simd-v128-bitwise",
+            "s4-simd-extract-replace-lane",
+            "s4-simd-i8x16-arith-sat",
+            "s4-simd-i32x4-arith-dot",
+            "s4-simd-i32x4-cmp-shifts",
+        ]);
+    let simd_s3_proved = simd_s2_proved && manifest_bricks_all_proved(&["s4-simd-x86-avx2-jit-lowering"]);
+    let m_simd_strict_opt = if simd_s1_proved {
+        let m = Module::validate(&strict_eng, &simd_wasm_bytes).expect("strict validate WAT_SIMD_V128_KERNEL");
+        assert!(m.is_proved_core());
+        Some(m)
+    } else {
+        assert!(matches!(
+            Module::validate(&strict_eng, &simd_wasm_bytes),
+            Err(Error::UnverifiedSocketDisabled { .. })
+        ));
+        None
+    };
+    let m_simd = Module::validate(&theseus_eng, &simd_wasm_bytes).unwrap();
     let m_winch_fb = Module::validate(
         &strict_eng,
         &wat::parse_str(WAT_SIMD_V128_WINCH_SCALAR_LANES).unwrap(),
@@ -865,6 +1004,38 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
             .unwrap();
         assert_eq!(rw.value, Some(Value::I32(exp_digest)));
         assert_eq!(winch_fb_jit.read_memory(2_048, 2_048).unwrap(), simd_out);
+
+        if let Some(ref m_ss) = m_simd_strict_opt {
+            let mut ss_inst = Instance::instantiate(m_ss).unwrap();
+            ss_inst.write_memory(0, &payload).unwrap();
+            let r_i = ss_inst.call_metered_with_mode(
+                "simd_v128_kernel",
+                &[Value::I32(0), Value::I32(2_048), Value::I32(2_048)],
+                10_000_000,
+                ExecMode::Interpreter,
+            );
+            if simd_s2_proved {
+                let r_i = r_i.expect("proved Stage-2 simd_v128_kernel");
+                assert!(r_i.executed_by_proved_core && r_i.value == rs.value);
+                assert_eq!(ss_inst.read_memory(2_048, 2_048).unwrap(), simd_out);
+            } else {
+                assert!(matches!(r_i, Err(Error::UnverifiedSocketDisabled { .. })));
+            }
+            ss_inst.write_memory(0, &payload).unwrap();
+            let r_j = ss_inst.call_metered_with_mode(
+                "simd_v128_kernel",
+                &[Value::I32(0), Value::I32(2_048), Value::I32(2_048)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            );
+            if simd_s3_proved {
+                let r_j = r_j.expect("proved Stage-3 simd_v128_kernel JIT");
+                assert!(r_j.executed_by_proved_core && r_j.value == rs.value);
+                assert_eq!(ss_inst.read_memory(2_048, 2_048).unwrap(), simd_out);
+            } else {
+                assert!(matches!(r_j, Err(Error::UnverifiedSocketDisabled { .. })));
+            }
+        }
     }
 
     // 8. decode_validate_compile (~24 KiB 65-fn Wasm bundle: Stage 2 == Stage 3 + anti-lazy-compile proof)

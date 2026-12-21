@@ -10,7 +10,7 @@
     "metric": "cg_universal_score",
     "formula": "(mean_8 + worst_8) // 2",
     "differential": "(K=5 - K=1) // 4",
-    "day0StandingScore": 34686,
+    "day0StandingScore": 34729,
     "minStepDelta": 250
   },
   "lifecycle": {
@@ -43,6 +43,6 @@
   "policy": {
     "path": ".open-math/open-policy.json",
     "version": 10,
-    "sha256": "2a4c5ddd5ae867bc940ba1516586b356f0de89df5cdef32079b1be48137f0c2c"
+    "sha256": "c3b549f345e935d224b6ce8500e8f8716281fd2137b410618f0c3bc6a0856c27"
   }
 }

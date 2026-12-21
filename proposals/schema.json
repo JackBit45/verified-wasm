@@ -29,10 +29,7 @@
         "tail-call",
         "multi-memory",
         "extended-const",
-        "exception-handling",
-        "gc",
         "relaxed-simd",
-        "threads",
         "memory64",
         "wide-arithmetic",
         "custom-page-sizes"
@@ -75,7 +72,7 @@
     "base_points": {
       "type": "integer",
       "minimum": 100,
-      "maximum": 1600
+      "maximum": 600
     },
     "socket_record": {
       "type": "string",

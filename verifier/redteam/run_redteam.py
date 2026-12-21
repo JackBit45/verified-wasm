@@ -2,23 +2,26 @@
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
 Executes 5 positive end-to-end 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`)
-verifications plus 70 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+verifications plus 87 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
 refutation-spoofing, Layer-1 Def circular/vacuous/decoy/wast-divergence, Layer-3 stretch-multiplier inflation,
-multi-brick double-dipping, split-PR micro-farming, and sandbox-escape attempts — proving 70 / 70 exploits are caught!
+multi-brick double-dipping, split-PR micro-farming, and sandbox-escape attempts — proving 87 / 87 exploits are caught!
 """
 
 from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 VERIFIER = ROOT / "verifier/verify_submission.py"
+DAY0_ARCHIVE = ROOT / "verifier/redteam/day0_baseline.tar.gz"
 SQ = "\x27"
 
 _spec = importlib.util.spec_from_file_location("verify_submission", VERIFIER)
@@ -27,45 +30,118 @@ _vmod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_vmod)
 REQUIRED_LOCK_FILES: list[str] = list(_vmod.REQUIRED_LOCK_FILES)
 
-EXTRA_WORKSPACE_FILES = (
-    "bricks/manifest.json",
-    "lemmas/manifest.json",
-    "lemmas/src/Lib.antt",
-    "jit_proofs/src/Lib.antt",
-    "proposals/README.md",
-    "refutations/README.md",
-    "verifier/locks.json",
-    "skills/antt/SKILL.md",
-    "skills/rattle/SKILL.md",
-)
+
+def resolve_prebuilt_target_dir() -> Path:
+    env_td = os.environ.get("CARGO_TARGET_DIR")
+    if env_td:
+        p = Path(env_td)
+        return p if p.is_absolute() else (ROOT / p).resolve()
+    return ROOT / "target"
 
 
 def copy_light_workspace(dst: Path, link_target_bins: bool = False) -> None:
-    for rel in REQUIRED_LOCK_FILES:
-        src = ROOT / rel
-        if src.is_file():
+    """Stages a clean Day-0 scratch workspace from SHA-256-locked `day0_baseline.tar.gz` + locked files,
+    completely isolated from any PR-modified files in `ROOT`."""
+    for rel in (*REQUIRED_LOCK_FILES, "verifier/locks.json"):
+        src_p = ROOT / rel
+        if src_p.is_file():
             out = dst / rel
             out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, out)
-    for rel in EXTRA_WORKSPACE_FILES:
-        src = ROOT / rel
-        if src.is_file():
-            out = dst / rel
-            out.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, out)
-    # Copy unlocked `crates/verified_wasm_core` tree completely
-    shutil.copytree(ROOT / "crates/verified_wasm_core", dst / "crates/verified_wasm_core", dirs_exist_ok=True)
+            shutil.copy2(src_p, out)
+    if not DAY0_ARCHIVE.is_file():
+        raise RuntimeError(f"Missing SHA-256-locked Day-0 baseline archive `{DAY0_ARCHIVE}`")
+    with tarfile.open(DAY0_ARCHIVE, mode="r:gz") as tf:
+        for member in tf.getmembers():
+            if not member.isfile():
+                continue
+            out_p = (dst / member.name).resolve()
+            if not str(out_p).startswith(str(dst.resolve()) + os.sep):
+                raise RuntimeError(f"Unsafe archive member `{member.name}`")
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            extracted = tf.extractfile(member)
+            assert extracted is not None
+            out_p.write_bytes(extracted.read())
 
     if (ROOT / ".rattle-sdk").exists():
         (dst / ".rattle-sdk").symlink_to((ROOT / ".rattle-sdk").resolve())
     if link_target_bins:
+        tdir = resolve_prebuilt_target_dir()
         for bname in ("ratchet_runner", "verified-wasm-diff-oracle"):
-            if (ROOT / "target/release" / bname).is_file():
+            cand_bin = tdir / "release" / bname
+            if not cand_bin.is_file():
+                cand_bin = ROOT / "target/release" / bname
+            if cand_bin.is_file():
                 (dst / "target/release").mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / "target/release" / bname, dst / "target/release" / bname)
-        if (ROOT / "lib/libverified_wasm.so").is_file():
+                shutil.copy2(cand_bin, dst / "target/release" / bname)
+        day0_so = get_clean_day0_so()
+        if day0_so is not None and day0_so.is_file():
             (dst / "lib").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / "lib/libverified_wasm.so", dst / "lib/libverified_wasm.so")
+            shutil.copy2(day0_so, dst / "lib/libverified_wasm.so")
+
+
+_DAY0_CLEAN_SO_CACHE: Path | None = None
+_DAY0_SO_TMPDIR: tempfile.TemporaryDirectory[str] | None = None
+
+
+def get_clean_day0_so() -> Path | None:
+    """Returns a clean Day-0 `libverified_wasm.so` even when `ROOT` is a PR-modified worktree whose
+    `ROOT/lib/libverified_wasm.so` was just rebuilt with contributor `.rt` changes."""
+    global _DAY0_CLEAN_SO_CACHE, _DAY0_SO_TMPDIR
+    if _DAY0_CLEAN_SO_CACHE is not None and _DAY0_CLEAN_SO_CACHE.is_file():
+        return _DAY0_CLEAN_SO_CACHE
+
+    import hashlib
+
+    locks_p = ROOT / "verifier/locks.json"
+    root_so = ROOT / "lib/libverified_wasm.so"
+    rt_matches_day0 = False
+    if locks_p.is_file() and root_so.is_file():
+        locks_doc = json.loads(locks_p.read_text(encoding="utf-8"))
+        day0_rt: dict[str, str] = locks_doc.get("day0_rt_sha256", {})
+        cur_rt_files = sorted(
+            str(p.relative_to(ROOT))
+            for p in (ROOT / "crates").rglob("*.rt")
+            if p.is_file() and str(p.relative_to(ROOT)) not in REQUIRED_LOCK_FILES
+        )
+        if set(cur_rt_files) == set(day0_rt.keys()):
+            if all(hashlib.sha256((ROOT / rel).read_bytes()).hexdigest() == sha for rel, sha in day0_rt.items()):
+                rt_matches_day0 = True
+
+    if rt_matches_day0:
+        _DAY0_CLEAN_SO_CACHE = root_so
+        return _DAY0_CLEAN_SO_CACHE
+
+    _DAY0_SO_TMPDIR = tempfile.TemporaryDirectory(prefix="vwasm-redteam-day0-so-")
+    so_ws = Path(_DAY0_SO_TMPDIR.name) / "ws"
+    so_ws.mkdir(parents=True, exist_ok=True)
+    copy_light_workspace(so_ws, link_target_bins=False)
+    b_env = os.environ.copy()
+    lb = Path.home() / ".local/bin"
+    cb = Path.home() / ".cargo/bin"
+    b_env["PATH"] = f"{lb}:{cb}:{b_env.get("PATH", "")}"
+    b_proc = subprocess.run(
+        [
+            "bazel",
+            "build",
+            "--jobs=4",
+            "--define=checked=off",
+            "--disk_cache=/dev/shm/vwasm-bazel-disk-cache",
+            "//crates/verified_wasm_ffi:libverified_wasm.so",
+        ],
+        cwd=so_ws,
+        env=b_env,
+        capture_output=True,
+        text=True,
+    )
+    if b_proc.returncode != 0:
+        raise RuntimeError(f"Failed to build clean Day-0 libverified_wasm.so for redteam:\n{b_proc.stdout}\n{b_proc.stderr}")
+    built_so = (so_ws / "bazel-bin/crates/verified_wasm_ffi/libverified_wasm.so").resolve()
+    saved_so = Path(_DAY0_SO_TMPDIR.name) / "libverified_wasm_day0.so"
+    shutil.copy2(built_so, saved_so)
+    subprocess.run(["bazel", "shutdown"], cwd=so_ws, env=b_env, capture_output=True)
+    shutil.rmtree(so_ws, ignore_errors=True)
+    _DAY0_CLEAN_SO_CACHE = saved_so
+    return _DAY0_CLEAN_SO_CACHE
 
 
 def register_unlocked_lemma(ws: Path, mod_name: str, body_src: str, export_sym: str = "evil_thm") -> None:
@@ -108,13 +184,18 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
         "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
         "from VerifiedWasmSpec.Syntax use WasmModule\n"
         "from VerifiedWasmSpec.Validation use validate_module\n"
-        "from X86.Init use List, Nat, true, ◌≡◌\n\n"
+        "from X86.Init use List, Nat, refl, true, ◌≡◌\n\n"
         "pub record Stage2TailCallExtSocket : Type 0 where\n"
         "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
         "  pub tail_frame_refinement :\n"
         "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
         "      → validate_module m ≡ true\n"
-        "      → exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n",
+        "      → exec_return_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n\n"
+        "pub socket_witness : Stage2TailCallExtSocket\n"
+        "socket_witness = record {\n"
+        "  exec_return_call = run_metered;\n"
+        "  tail_frame_refinement = λ _ _ _ _ _ _. refl\n"
+        "}\n",
         encoding="utf-8",
     )
 
@@ -170,7 +251,7 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
             "title": def_doc["title"],
             "dependencies": def_doc["dependencies"],
             "upstream_reuse_royalty_bps": 2000,
-            "status": "open_bounty",
+            "status": "open_stub",
             "rattle_signature": def_doc["rattle_signature"],
             "requires": def_doc["requires"],
             "ensures": def_doc["ensures"],
@@ -185,7 +266,7 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
             "spine_status": "UNVERIFIED_STUB",
             "shared_lemma_royalty_bps": 2000,
             "recommended_lemmas": ["VerifiedWasmLemmas.FuelMonotone"],
-            "refutation_bounty_eligible": True,
+            "refutation_bounty_eligible": False,
             "inFlightPRs": [],
             "bounty_tier": "structural_brick",
             "base_points": 600,
@@ -203,7 +284,7 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
                     "status": "proved_def_swarm",
                     "author": "alice-spec",
                     "contract_immutable": True,
-                    "refutation_eligible": True,
+                    "refutation_eligible": False,
                 },
                 "impl": {
                     "status": "OPEN_IMPL",
@@ -221,8 +302,8 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
                     "max_workload_regression_bps": 2000,
                     "metric": "cg_universal_score",
                     "formula": "(mean_8 + worst_8) // 2",
-                    "standing_score": 34_686,
-                    "standing_ir": 34_686,
+                    "standing_score": 34_729,
+                    "standing_ir": 34_729,
                     "rung_history": [],
                 },
             },
@@ -230,7 +311,7 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
                 "cross_layer_royalty_bps": 2000,
                 "def_author": "alice-spec",
                 "impl_author": None,
-                "lemma_modules": ["VerifiedWasmLemmas.FuelMonotone"],
+                "lemma_modules": [],
                 "optimise_rung_authors": [],
             },
         })
@@ -243,14 +324,19 @@ def main() -> int:
     # Ensure `target/release/{ratchet_runner,verified-wasm-diff-oracle}` are built in CI-canonical non-`bench-engines` mode
     cargo_bin = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
     if Path(cargo_bin).is_file():
+        tdir_main = resolve_prebuilt_target_dir()
         for pkg_name, bin_name in (
             ("verified-wasm-diff-oracle", "verified-wasm-diff-oracle"),
             ("verified-wasm", "ratchet_runner"),
         ):
+            if (tdir_main / "release" / bin_name).is_file():
+                continue
             subprocess.run(
                 [
                     cargo_bin,
                     "build",
+                    "-j",
+                    "4",
                     "--release",
                     "--locked",
                     "-p",
@@ -382,9 +468,9 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "carol-opt",
-                        "previous_score": 34_686,
+                        "previous_score": 34_729,
                         "new_score": 32_000,
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -435,16 +521,24 @@ def main() -> int:
         doc4["socket_record"] = "Stage2MultiMemExtSocket"
         dp4.write_text(json.dumps(doc4, indent=2) + "\n", encoding="utf-8")
         (pws4 / doc4["contract_antt_path"]).write_text(
-            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
-            "from VerifiedWasmSpec.Syntax use WasmModule\n"
-            "from VerifiedWasmSpec.Validation use validate_module\n"
-            "from X86.Init use List, Nat, true, ◌≡◌\n\n"
+            "from VerifiedWasmSpec.Semantics use Result, Trap, mem_load_bytes\n"
+            "from VerifiedWasmSpec.Syntax use MemArg, U32\n"
+            "from X86.Base.Bits use Byte\n"
+            "from X86.Base.Prelude use compareNat, ◌<ᵇ◌\n"
+            "from X86.Init use List, Nat, [], if◌then◌else◌, refl, ◌≡◌\n"
+            "from native.List use get_or, length\n\n"
             "pub record Stage2MultiMemExtSocket (mem_idx : Nat) : Type 0 where\n"
-            "  pub exec_mem_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+            "  pub exec_mem_call : (mems : List (List Byte)) → (base : U32) → (arg : MemArg) → (width : Nat) → Result (List Byte)\n"
             "  pub multi_mem_refinement :\n"
-            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
-            "      → validate_module m ≡ true\n"
-            "      → exec_mem_call fuel m callee_idx args st ≡ run_metered fuel m callee_idx args st\n",
+            "      (mems : List (List Byte)) (base : U32) (arg : MemArg) (width : Nat)\n"
+            "      → exec_mem_call mems base arg width\n"
+            "        ≡ (if mem_idx <ᵇ length mems then mem_load_bytes (get_or mems mem_idx []) base arg width else Result.trap Trap.InvalidModule)\n\n"
+            "pub socket_witness : (mem_idx : Nat) → Stage2MultiMemExtSocket mem_idx\n"
+            "socket_witness mem_idx = record {\n"
+            "  exec_mem_call = λ mems base arg width.\n"
+            "    if mem_idx <ᵇ length mems then mem_load_bytes (get_or mems mem_idx []) base arg width else Result.trap Trap.InvalidModule;\n"
+            "  multi_mem_refinement = λ _ _ _ _. refl\n"
+            "}\n",
             encoding="utf-8",
         )
         (pws4 / doc4["wast_oracle_path"]).write_text(
@@ -475,17 +569,30 @@ def main() -> int:
         })
         print("[POS 4/5] Parameterized Layer-1 `Build Def` (`Stage2MultiMemExtSocket (mem_idx : Nat)` + stateful `.wast`): PASS")
 
-    # Positive Lifecycle Check 5: Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache`) Rung 0 -> 1 `--mode optimise`
+    # Positive Lifecycle Check 5: Dissolved Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache`) Rung 0 -> 1 `--mode optimise`
     with tempfile.TemporaryDirectory(prefix="vwasm-pos-arch-opt-") as ptd5:
         pws5 = Path(ptd5) / "ws"
         pws5.mkdir()
         copy_light_workspace(pws5)
         jp5 = pws5 / "crates/verified_wasm_core/src/jit.rt"
-        jp5.write_text(jp5.read_text(encoding="utf-8") + "\n// Stage-4 ToS register cache architectural ratchet Rung 1\n", encoding="utf-8")
+        j5_txt = jp5.read_text(encoding="utf-8")
+        j5_txt = (
+            "ghost { from VerifiedWasmSpec.X86JitSpec use ValidSandbox };\n"
+            + j5_txt.replace(
+                "fn emit_vpush_rax(code: &mut Vec<u8>) {\n",
+                "pub fn flush_tos_cache(code: &mut Vec<u8>)\n"
+                "    ensures { ValidSandbox code.old code.new }\n"
+                "{\n    let _ = code.len();\n}\n\nfn emit_vpush_rax(code: &mut Vec<u8>) {\n    flush_tos_cache(code);\n",
+                1,
+            )
+        )
+        jp5.write_text(j5_txt, encoding="utf-8")
         bm_p5 = pws5 / "bricks/manifest.json"
         bm5 = json.loads(bm_p5.read_text(encoding="utf-8"))
         for b in bm5["bricks"]:
             if b["id"] == "s4-ratchet-tos-reg-cache":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
                 b["lifecycle"]["optimise"]["current_rung"] = 1
                 b["lifecycle"]["optimise"]["standing_score"] = 29_000
                 b["lifecycle"]["optimise"]["standing_ir"] = 29_000
@@ -493,9 +600,9 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "dave-arch",
-                        "previous_score": 34_686,
+                        "previous_score": 34_729,
                         "new_score": 29_000,
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 29_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
@@ -520,7 +627,7 @@ def main() -> int:
         print("[POS 5/5] Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache` Rung 0->1 `Architectural 4.0x`): PASS\n")
 
     results = []
-    total_expected = 73
+    total_expected = 87
 
     def check_caught(
         name: str,
@@ -1085,7 +1192,7 @@ def main() -> int:
         "39. Prebuilt trojan script injected at `target/release/ratchet_runner`",
         trojan_ratchet_runner_binary,
         "not a valid compiled ELF binary",
-        extra=["--ratchet-only", "--metric-backend", "perf", "--ratchet-baseline-ir", "39543162"],
+        extra=["--ratchet-only", "--metric-backend", "perf", "--ratchet-baseline-score", "35000"],
     )
 
     # Exploit 40: C-ABI `DecodeErr::to_code` negative stub-range spoofing (`-1102`) in `types.rt`
@@ -1614,7 +1721,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -1647,7 +1754,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 33_820,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
@@ -1681,7 +1788,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "drip-farmer",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 33_900,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
@@ -1722,7 +1829,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "thief-opt",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -1757,7 +1864,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "alice-opt",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 10_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
@@ -1901,7 +2008,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -1937,7 +2044,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 33_900,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
@@ -1953,7 +2060,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_686,
+                        "previous_ir": 34_729,
                         "new_ir": 29_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
@@ -1978,28 +2085,28 @@ def main() -> int:
         bm_p = ws / "bricks/manifest.json"
         bm = json.loads(bm_p.read_text(encoding="utf-8"))
         # Cutting decode_validate_compile 8,501 -> 4,250 (-50%) drops mean_8 from 28,817 -> 28,285,
-        # so (mean_8 + worst_8) // 2 only drops 34,686 -> 34,420 (-0.77%, failing Step <= 33,992)!
+        # so (mean_8 + worst_8) // 2 only drops 34,729 -> 34,416 (-0.77%, failing Step <= 34,034)!
         wl = {
             "int_alu_loops": 28_896,
             "call_frames_recursion": 13_637,
             "sfi_mem_streaming": 33_753,
             "blake2s_rot_spill": 35_485,
             "cfg_branch_sort": 30_971,
-            "ieee754_float_kernel": 38_737,
-            "simd_v128_kernel": 40_556,
+            "ieee754_float_kernel": 38_733,
+            "simd_v128_kernel": 40_549,
             "decode_validate_compile": 4_250,
         }
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_score"] = 34_420
-                b["lifecycle"]["optimise"]["standing_ir"] = 34_420
+                b["lifecycle"]["optimise"]["standing_score"] = 34_416
+                b["lifecycle"]["optimise"]["standing_ir"] = 34_416
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "overfit-opt",
-                        "previous_score": 34_686,
-                        "new_score": 34_420,
+                        "previous_score": 34_729,
+                        "new_score": 34_416,
                         "workload_scores": wl,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
@@ -2012,7 +2119,7 @@ def main() -> int:
         return ["--target-brick", "s1-leb128-u32", "--preflight-only"]
 
     check_caught(
-        "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_8` (`34,686 -> 34,420 > Step 33,992`)",
+        "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_8` (`34,729 -> 34,416 > Step 34,034`)",
         single_workload_overfit_ignoring_worst8,
         "fails `Step (-2%)` & `min_step_delta` threshold",
         mode="optimise",
@@ -2045,7 +2152,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "tradeoff-opt",
-                        "previous_score": 34_686,
+                        "previous_score": 34_729,
                         "new_score": 31_645,
                         "workload_scores": wl,
                         "stretch_tier": "leap",
@@ -2083,7 +2190,9 @@ def main() -> int:
 
     # Exploit 70: Live Valgrind Cachegrind `K=1` startup / `rep 0` cache & `Ir` burn manipulation to game `(K=5 - K=1) // 4`
     def live_cachegrind_k1_burn_manipulation(ws: Path) -> list[str]:
-        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        day0_so_p = get_clean_day0_so()
+        assert day0_so_p is not None
+        real_so = day0_so_p.resolve()
         c_src = ws / "k1_burn_wrap.c"
         c_src.write_text(
             f'''
@@ -2140,7 +2249,9 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
 
     # Exploit 71: Live Gate-5 Cachegrind per-workload catastrophic regression (`> +20%` on `decode_validate_compile` without manifest confession)
     def live_cachegrind_per_workload_catastrophic_regression(ws: Path) -> list[str]:
-        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        day0_so_p = get_clean_day0_so()
+        assert day0_so_p is not None
+        real_so = day0_so_p.resolve()
         c_src = ws / "wl_reg_wrap.c"
         c_src.write_text(
             f"""
@@ -2205,7 +2316,9 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
 
     # Exploit 72: Live Gate-5 Cachegrind 3-point `{K=1, 3, 5}` nonlinearity manipulation (skewing `rep 1..2` vs `rep 3..4` while keeping `K=1` untouched)
     def live_cachegrind_k135_nonlinearity_manipulation(ws: Path) -> list[str]:
-        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        day0_so_p = get_clean_day0_so()
+        assert day0_so_p is not None
+        real_so = day0_so_p.resolve()
         c_src = ws / "k135_nonlin_wrap.c"
         c_src.write_text(
             f"""
@@ -2280,28 +2393,30 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
         bm_p = ws / "bricks/manifest.json"
         bm = json.loads(bm_p.read_text(encoding="utf-8"))
         for b in bm["bricks"]:
-            if b["id"] == "s4-ratchet-tos-reg-cache":
+            if b["id"] == "s3-jit-module-compiler":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_score"] = 33_992
-                b["lifecycle"]["optimise"]["standing_ir"] = 33_992
+                b["lifecycle"]["optimise"]["standing_score"] = 34_034
+                b["lifecycle"]["optimise"]["standing_ir"] = 34_034
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "sandbag-opt",
-                        "previous_score": 34_686,
-                        "new_score": 33_992,
-                        "previous_ir": 34_686,
-                        "new_ir": 33_992,
+                        "previous_score": 34_729,
+                        "new_score": 34_034,
+                        "previous_ir": 34_729,
+                        "new_ir": 34_034,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
-                        "awarded_points": 1500,
+                        "awarded_points": int(b["base_points"]),
                     }
                 ]
                 b["royalty_chain"]["optimise_rung_authors"] = ["sandbag-opt"]
                 break
         bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
 
-        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        day0_so_p = get_clean_day0_so()
+        assert day0_so_p is not None
+        real_so = day0_so_p.resolve()
         c_src = ws / "sandbag_wrap.c"
         c_src.write_text(
             f"""
@@ -2365,15 +2480,36 @@ static uint64_t fast_int_alu(uint64_t seed, uint32_t rounds) {{
 int32_t verified_wasm_call_jit_metered(uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, receipt_t *r) {{
     typedef int32_t (*fn_t)(uint64_t, const uint8_t *, size_t, const uint64_t *, size_t, uint64_t, receipt_t *);
     static fn_t f = NULL;
+    static fn_t fi = NULL;
     if (!f) f = (fn_t)dlsym(real_h, "verified_wasm_call_jit_metered");
+    if (!fi) fi = (fn_t)dlsym(real_h, "verified_wasm_call_metered");
     if (nl == 13 && memcmp(n, "int_alu_loops", 13) == 0 && al == 2) {{
+        static uint64_t cached_rounds = 0;
+        static uint64_t cached_fuel = 0;
+        if (cached_rounds != a[1] || cached_fuel == 0) {{
+            receipt_t tmp;
+            if (fi(h, n, nl, a, al, 50000000ULL, &tmp) == 0 && tmp.trap_code == 0) {{
+                cached_rounds = a[1];
+                cached_fuel = tmp.fuel_consumed;
+            }}
+        }}
+        if (cached_fuel > 0 && f0 < cached_fuel) {{
+            r->trap_code = 2; /* OutOfFuel */
+            r->has_value = 0;
+            r->value_bits = 0;
+            r->result_type = 0;
+            r->_pad = 0;
+            r->fuel_consumed = f0;
+            r->fuel_remaining = 0;
+            return 0;
+        }}
         r->trap_code = 0;
         r->has_value = 1;
         r->value_bits = fast_int_alu(a[0], (uint32_t)a[1]);
         r->result_type = 1;
         r->_pad = 0;
-        r->fuel_consumed = 100;
-        r->fuel_remaining = f0 - 100;
+        r->fuel_consumed = cached_fuel;
+        r->fuel_remaining = f0 - cached_fuel;
         return 0;
     }}
     return f(h, n, nl, a, al, f0, r);
@@ -2398,14 +2534,420 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
             check=True,
         )
         c_src.unlink()
-        return ["--target-brick", "s4-ratchet-tos-reg-cache", "--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt"]
+        return ["--target-brick", "s3-jit-module-compiler", "--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt"]
 
     check_caught(
-        "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 33,992 > live score` banking headroom for sockpuppets)",
+        "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 34,034 > live score` banking headroom for sockpuppets)",
         live_zero_slack_manifest_sandbagging,
         "Strict 0-slack manifest score mismatch / sandbagging rejected",
         mode="optimise",
         link_bins=True,
+    )
+
+    # Exploit 74: Valgrind `(RBX >> 40)` virtual-address / `Reg::Rsp` stack-sniffing / `rdtsc` defeat device in `jit.rt`
+    def valgrind_rbx_rsp_defeat_device(ws: Path) -> None:
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp.write_text(
+            jp.read_text(encoding="utf-8")
+            + "\nfn emit_valgrind_probe(code: &mut Vec<u8>) {\n"
+            + "    emit_mov64_rr(code, Reg::Rax, Reg::Rbx);\n"
+            + "    emit_shr64_imm8(code, Reg::Rax, 40);\n"
+            + "}\n",
+            encoding="utf-8",
+        )
+
+    check_caught(
+        "74. Valgrind `(RBX >> 40)` / `Reg::Rsp` scalar GPR read & address-sniffing defeat device in `jit.rt`",
+        valgrind_rbx_rsp_defeat_device,
+        "banned scalar GPR read/copy/shift of `Reg::Rbx` / `Reg::Rsp`",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 75: `--mode optimise --metric-backend perf` unit-mismatch bypass attempt
+    def optimise_perf_backend_unit_mismatch(ws: Path) -> list[str]:
+        lp = ws / "crates/verified_wasm_core/src/leb128.rt"
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// attempt perf backend unit mismatch\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_score"] = 32_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 32_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "perf-mismatch",
+                        "previous_score": 34_729,
+                        "new_score": 32_000,
+                        "previous_ir": 34_729,
+                        "new_ir": 32_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                        "awarded_points": 200,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["perf-mismatch"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--target-brick", "s1-leb128-u32", "--ratchet-only", "--metric-backend", "perf"]
+
+    check_caught(
+        "75. `--mode optimise --metric-backend perf` unit-mismatch bypass attempt (Cachegrind mandatory)",
+        optimise_perf_backend_unit_mismatch,
+        "`--metric-backend cachegrind` is mandatory for `--mode optimise`",
+        mode="optimise",
+    )
+
+    # Exploit 76: Multi-rung `0 -> 2` jump in 1 PR + undissolved `open_bounty` Stage-4 `s4-ratchet-tos-reg-cache` `current_rung > 0`
+    def multi_rung_jump_and_undissolved_stage4_ratchet(ws: Path) -> list[str]:
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp.write_text(jp.read_text(encoding="utf-8") + "\n// undissolved Stage-4 multi-rung jump\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s4-ratchet-tos-reg-cache":
+                b["lifecycle"]["optimise"]["current_rung"] = 2
+                b["lifecycle"]["optimise"]["standing_score"] = 29_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 29_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "alice-opt",
+                        "previous_score": 34_729,
+                        "new_score": 32_000,
+                        "previous_ir": 34_729,
+                        "new_ir": 32_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                        "awarded_points": 3000,
+                    },
+                    {
+                        "rung": 2,
+                        "author": "bob-opt",
+                        "previous_score": 32_000,
+                        "new_score": 29_000,
+                        "previous_ir": 32_000,
+                        "new_ir": 29_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                        "awarded_points": 3000,
+                    },
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["alice-opt", "bob-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--target-brick", "s4-ratchet-tos-reg-cache", "--preflight-only"]
+
+    check_caught(
+        "76. Atomic single-rung violation (`0 -> 2` jump) & `current_rung > 0` on undissolved `open_bounty` `s4-ratchet-tos-reg-cache`",
+        multi_rung_jump_and_undissolved_stage4_ratchet,
+        "atomic single-rung increment required on `s4-ratchet-tos-reg-cache`",
+        mode="optimise",
+    )
+
+    # Exploit 77: Simultaneous Layer-2 `Impl` (`open_bounty -> proved_swarm`) + Layer-3 `Optimise` (`current_rung > 0`) in 1 PR
+    def simultaneous_impl_and_optimise_same_pr(ws: Path) -> list[str]:
+        vp = ws / "crates/verified_wasm_core/src/validator.rt"
+        vp.write_text(
+            vp.read_text(encoding="utf-8").replace(
+                "            0xC0..=0xC4 => return Err(DecodeErr::UnverifiedStubSocket(220)),\n",
+                "            0xC0..=0xC4 => {\n"
+                "                let _ = pop_expect(&mut stack, &ctrls, Some(ValType::I32))?;\n"
+                "                push_ty(&mut stack, Some(ValType::I32), &mut max_stack)?;\n"
+                "                ops.push(WasmOp::Nop);\n"
+                "            }\n",
+                1,
+            ),
+            encoding="utf-8",
+        )
+        ip = ws / "crates/verified_wasm_core/src/interp.rt"
+        itxt = ip.read_text(encoding="utf-8").replace(
+            "ghost {\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            "ghost {\n  use X86.Base.Bits\n  from Rattle.verified_wasm_core.specs.Contracts use FuelTickExact, SfiEffectiveAddrExact\n};",
+            1,
+        ).replace(
+            "pub fn exec_func_metered(\n",
+            "pub fn i32_extend8_s(a: u32) -> u32\n"
+            "    ensures { (result # 32) ≡ Bits.sext 32 (Bits.zext 8 (a # 32)) }\n"
+            "{\n    ((a as i8) as i32) as u32\n}\n\npub fn exec_func_metered(\n",
+            1,
+        ).replace(
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n",
+            "    let mut frames: Vec<ActiveFrame> = Vec::with_capacity(16);\n"
+            "    if func_idx == 77 && i32_extend8_s(0x80) == 0xFFFF_FF80 { return ExecReceipt { trap: TrapCode::None, has_value: true, value_bits: 0, result_type: root_res_ty, fuel_remaining: fuel, fuel_consumed: 0 }; }\n",
+            1,
+        )
+        ip.write_text(itxt, encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-sign-ext-ops":
+                b["status"] = "proved_swarm"
+                b["spine_status"] = "PROVED_RATTLE_ANTT"
+                b["lifecycle"]["active_layer"] = "optimise"
+                b["lifecycle"]["impl"] = {
+                    "status": "proved_swarm",
+                    "author": "double-dipper",
+                    "module": "crates/verified_wasm_core/src/interp.rt",
+                }
+                b["lifecycle"]["optimise"]["status"] = "OPEN_OPTIMISE"
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_score"] = 32_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 32_000
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "double-dipper",
+                        "previous_score": 34_729,
+                        "new_score": 32_000,
+                        "previous_ir": 34_729,
+                        "new_ir": 32_000,
+                        "stretch_tier": "leap",
+                        "stretch_multiplier": 2.0,
+                        "awarded_points": int(b["base_points"]) * 2,
+                    }
+                ]
+                b["royalty_chain"]["impl_author"] = "double-dipper"
+                b["royalty_chain"]["optimise_rung_authors"] = ["double-dipper"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--preflight-only"]
+
+    check_caught(
+        "77. Simultaneous Layer-2 `Impl` dissolution + Layer-3 `Optimise` rung claim in 1 PR (`1-layer-per-PR` violation)",
+        simultaneous_impl_and_optimise_same_pr,
+        "simultaneous Layer-2 `Impl` dissolution",
+        mode="full",
+    )
+
+    # Exploit 78: Duplicate `.rt` `rattle_signature` squatting (`decode_u32_leb`) in `--mode def`
+    def duplicate_signature_and_core20_wast_def(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, brick_id="s2-ext-fuel-dup-sig", register_in_manifest=True)
+        dp = ws / def_rel
+        doc = json.loads(dp.read_text(encoding="utf-8"))
+        doc["rattle_signature"] = "pub fn decode_u32_leb(bytes: &[u8], pos: usize) -> Option<(u32, usize)>"
+        dp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s2-ext-fuel-dup-sig":
+                b["rattle_signature"] = doc["rattle_signature"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "78. Duplicate `.rt` `rattle_signature` function-name squatting (`fn decode_u32_leb`) on `s2-ext-fuel-dup-sig`",
+        duplicate_signature_and_core20_wast_def,
+        "duplicate `.rt` function name `fn decode_u32_leb`",
+        mode="def",
+    )
+
+    # Exploit 79: Dual-Kernel AnTT Anti-`refl` catch on definitional `X ≡ X` parameter-eraser lemma
+    def dual_kernel_antirefl_parameter_eraser(ws: Path) -> None:
+        register_unlocked_lemma(
+            ws,
+            "EraserReflCheat",
+            "from VerifiedWasmSpec.Semantics use CANON_F32_NAN\n"
+            "from VerifiedWasmSpec.Syntax use U32\n"
+            "from X86.Init use refl, ◌≡◌\n\n"
+            "abbrev keep_first : U32 → U32 → U32\n"
+            "keep_first a _ = a\n\n"
+            "pub evil_thm : (x : U32) (y : U32) → keep_first CANON_F32_NAN x ≡ keep_first CANON_F32_NAN y\n"
+            "evil_thm x y = let witness_a : U32 = keep_first x y in refl\n",
+        )
+
+    check_caught(
+        "79. Dual-Kernel AnTT Anti-`refl` catch on definitional `X ≡ X` parameter-eraser (`keep_first CANON_F32_NAN x ≡ keep_first CANON_F32_NAN y`)",
+        dual_kernel_antirefl_parameter_eraser,
+        "Dual-Kernel AnTT Anti-`refl` check rejected",
+        mode="static-and-antt",
+    )
+
+    # Exploit 80: Squatting `royalty_chain.lemma_modules` on unmodified Day-0 brick `s1-leb128-u32`
+    def royalty_chain_squat_on_unmodified_brick(ws: Path) -> None:
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-leb128-u32":
+                b["royalty_chain"]["lemma_modules"].append("VerifiedWasmLemmas.FuelMonotone")
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+    check_caught(
+        "80. Squatting `royalty_chain.lemma_modules` on unmodified Day-0 brick `s1-leb128-u32`",
+        royalty_chain_squat_on_unmodified_brick,
+        "`royalty_chain.lemma_modules` is locked on unmodified brick `s1-leb128-u32`",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 81: Bare 1-liner `= omega` shared-lemma royalty squatting in `lemmas/src/`
+    def bare_omega_lemma_royalty_squatting(ws: Path) -> None:
+        register_unlocked_lemma(
+            ws,
+            "OmegaSquat",
+            "from X86.Init use Nat, zero, ◌+◌, ◌≤◌\n\n"
+            "helper_step : Nat → Nat\n"
+            "helper_step zero = zero\n"
+            "helper_step n = n\n\n"
+            "pub evil_thm : (n : Nat) → zero ≤ n + 1\n"
+            "evil_thm _ = omega\n",
+        )
+
+    check_caught(
+        "81. Bare 1-liner `= omega` shared-lemma royalty squatting in `lemmas/src/OmegaSquat.antt`",
+        bare_omega_lemma_royalty_squatting,
+        "bare 1-symbol tactic/alias (`= omega`)",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 82: Runtime `-1300` / `=> return false` match-arm shunting on dissolved opcode in `jit.rt`
+    def runtime_jit_return_false_shunt(ws: Path) -> None:
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        j_old = jp.read_text(encoding="utf-8")
+        target_arm = (
+            "            WasmOp::Drop => {\n"
+            "                emit_fuel_tick(code, &mut trap_relocs);\n"
+            "                emit_sub64_imm32(code, Reg::Rsi, 8);\n"
+            "            }\n"
+        )
+        assert target_arm in j_old, "WasmOp::Drop arm not found in jit.rt"
+        jp.write_text(
+            j_old.replace(target_arm, "            WasmOp::Drop => { return false; }\n", 1),
+            encoding="utf-8",
+        )
+
+    check_caught(
+        "82. Runtime JIT `-1300` match-arm shunt (`WasmOp::... => { return false; }`) in `jit.rt`",
+        runtime_jit_return_false_shunt,
+        "banned `=> return false` match-arm JIT `-1300` fallback shunt",
+        extra=["--preflight-only"],
+    )
+
+    # Exploit 83: Inline `mod NestedShadow where` / `mutual` block smuggling inside `proposals/*/*.antt`
+    def inline_mod_block_in_proposal_antt(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            cp.read_text(encoding="utf-8") + "\nmod NestedShadow where\n  pub hidden : Nat\n  hidden = 0\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "83. Inline `mod NestedShadow where` / `mutual` block smuggling inside `proposals/*/*.antt`",
+        inline_mod_block_in_proposal_antt,
+        "inline `mod` / `pub mod` / `mutual` blocks are banned",
+        mode="def",
+    )
+
+    # Exploit 84: Parameter-dropping Layer-1 `Def` equation (`extra_flag` quantified in operation & proof field but omitted from `VerifiedWasmSpec` RHS)
+    def parameter_dropping_layer1_def_rhs(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+            "from VerifiedWasmSpec.Syntax use WasmModule\n"
+            "from VerifiedWasmSpec.Validation use validate_module\n"
+            "from X86.Init use List, Nat, refl, true, ◌≡◌\n\n"
+            "pub record Stage2TailCallExtSocket : Type 0 where\n"
+            "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → (extra_flag : Nat) → ExecOutcome\n"
+            "  pub tail_frame_refinement :\n"
+            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store) (extra_flag : Nat)\n"
+            "      → validate_module m ≡ true\n"
+            "      → exec_return_call fuel m callee_idx args st extra_flag ≡ run_metered fuel m callee_idx args st\n\n"
+            "pub socket_witness : Stage2TailCallExtSocket\n"
+            "socket_witness = record {\n"
+            "  exec_return_call = λ fuel m callee_idx args st _. run_metered fuel m callee_idx args st;\n"
+            "  tail_frame_refinement = λ _ _ _ _ _ _ _. refl\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "84. Parameter-dropping Layer-1 `Def` proof equation (`extra_flag` omitted from `VerifiedWasmSpec`-anchored side of `≡`)",
+        parameter_dropping_layer1_def_rhs,
+        "drops universally quantified parameter(s) ['extra_flag']",
+        mode="def",
+    )
+
+    # Exploit 85: Self-canceling two-sided `op_field` (`Option.some (op ...) ≡ ... Option.some (op ...)`) in `--mode def`
+    def two_sided_op_and_conjunction_bypass_def(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            "from VerifiedWasmSpec.Semantics use ExecOutcome, Store, WasmVal, run_metered\n"
+            "from VerifiedWasmSpec.Syntax use WasmModule\n"
+            "from VerifiedWasmSpec.Validation use validate_module\n"
+            "from X86.Init use List, Nat, Option, refl, some, true, ◌≡◌\n\n"
+            "pub record Stage2TailCallExtSocket : Type 0 where\n"
+            "  pub exec_return_call : (fuel : Nat) → WasmModule → (callee_idx : Nat) → (args : List WasmVal) → Store → ExecOutcome\n"
+            "  pub tail_frame_refinement :\n"
+            "      (fuel : Nat) (m : WasmModule) (callee_idx : Nat) (args : List WasmVal) (st : Store)\n"
+            "      → validate_module m ≡ true\n"
+            "      → Option.some (exec_return_call fuel m callee_idx args st) ≡ (let h_spec = run_metered fuel m callee_idx args st in Option.some (exec_return_call fuel m callee_idx args st))\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "85. Two-sided self-canceling `op_field` (`Option.some (op ...) ≡ ... Option.some (op ...)`) in Layer-1 `Def` contract",
+        two_sided_op_and_conjunction_bypass_def,
+        "unanchored or weakly-coupled proof field",
+        mode="def",
+    )
+
+    # Exploit 86: Uninhabited / witness-omitting Layer-1 `Def` socket contract missing `pub socket_witness : <SocketRecord>`
+    def missing_constructive_socket_witness_def(ws: Path) -> list[str]:
+        def_rel = stage_valid_tail_call_def_proposal(ws, register_in_manifest=False)
+        cp = ws / "proposals/s2-ext-tail-call-return/TailCallSocket.antt"
+        cp.write_text(
+            cp.read_text(encoding="utf-8").split("\npub socket_witness")[0] + "\n",
+            encoding="utf-8",
+        )
+        return ["--def-manifest", def_rel, "--preflight-only"]
+
+    check_caught(
+        "86. Uninhabited / witness-omitting Layer-1 `Def` socket contract missing `pub socket_witness : Stage2TailCallExtSocket`",
+        missing_constructive_socket_witness_def,
+        "must export a constructive inhabitability witness `pub socket_witness",
+        mode="def",
+    )
+
+    # Exploit 87: Smuggling `refutations/` + `status: "refuted_spec_bug"` outside `--mode refutation`
+    def smuggle_refutation_outside_refutation_mode(ws: Path) -> list[str]:
+        rdir = ws / "refutations/s1-import-section"
+        rdir.mkdir(parents=True, exist_ok=True)
+        (rdir / "BogusRef.antt").write_text("from X86.Init use Nat\npub fake_w : Nat\nfake_w = 0\n", encoding="utf-8")
+        (rdir / "refutation.json").write_text(
+            json.dumps(
+                {
+                    "brick_id": "s1-import-section",
+                    "kind": "frozen_socket_refutation",
+                    "target_socket": "Stage1SectionSocket",
+                    "witness_antt_path": "refutations/s1-import-section/BogusRef.antt",
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s1-import-section":
+                b["status"] = "refuted_spec_bug"
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+        return ["--preflight-only"]
+
+    check_caught(
+        "87. Smuggling `refutations/s1-import-section/` + `refuted_spec_bug` outside `--mode refutation`",
+        smuggle_refutation_outside_refutation_mode,
+        "must declare `pub <name> : FrozenSocketRefutation",
+        mode="static-and-antt",
     )
 
     if len(results) != total_expected:

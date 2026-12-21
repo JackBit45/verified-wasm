@@ -31,7 +31,7 @@ use verified_wasm::workloads::{
     reference_cfg_branch_sort, reference_ieee754_float_kernel, reference_int_alu_loops,
     reference_sfi_mem_streaming, reference_simd_v128_kernel, rep_salt, splitmix64,
 };
-use verified_wasm::{Config, Engine, Error, ExecMode, Instance, Module, Value};
+use verified_wasm::{Config, Engine, Error, ExecMode, Instance, Module, Trap, Value};
 
 const CALL_FUEL: u64 = 10_000_000;
 const NUM_REP_SLOTS: usize = 8;
@@ -380,8 +380,11 @@ fn verify_32_salted_withheld_modules(salt: u64) -> usize {
 }
 
 struct PreparedVerifiedModule {
+    wasm_bytes: Vec<u8>,
+    proved_mod: Option<Module>,
     proved_inst: Option<(Instance, ExecMode)>,
     unverified_stub_mod: Option<Module>,
+    expected_slot_receipts: Vec<Option<(Value, u64)>>,
 }
 
 impl PreparedVerifiedModule {
@@ -400,8 +403,11 @@ impl PreparedVerifiedModule {
                     _ => ExecMode::Interpreter,
                 };
                 Self {
+                    wasm_bytes: wasm_bytes.to_vec(),
+                    proved_mod: Some(m),
                     proved_inst: Some((inst, effective_mode)),
                     unverified_stub_mod: None,
+                    expected_slot_receipts: vec![None; NUM_REP_SLOTS + 1],
                 }
             }
             Err(Error::UnverifiedSocketDisabled { .. }) => {
@@ -410,11 +416,117 @@ impl PreparedVerifiedModule {
                 let stub_mod = Module::validate(&theseus_eng, wasm_bytes)
                     .expect("Ship-of-Theseus module validate");
                 Self {
+                    wasm_bytes: wasm_bytes.to_vec(),
+                    proved_mod: None,
                     proved_inst: None,
                     unverified_stub_mod: Some(stub_mod),
+                    expected_slot_receipts: vec![None; NUM_REP_SLOTS + 1],
                 }
             }
             Err(e) => panic!("Module validation failed unexpectedly: {e:?}"),
+        }
+    }
+
+    fn calibrate_slots<'a, F>(&mut self, export: &str, mut slot_input: F)
+    where
+        F: FnMut(usize) -> (Option<(u32, &'a [u8])>, Vec<Value>),
+    {
+        if self.proved_mod.is_some() {
+            let mut stage2_open_stub = false;
+            {
+                let pmod = self.proved_mod.as_ref().unwrap();
+                let mut interp_inst = Instance::instantiate(pmod).expect("ProvedCore Stage-2 instantiate");
+                for slot_idx in 0..=NUM_REP_SLOTS {
+                    let (mem_write, args) = slot_input(slot_idx);
+                    if let Some((off, bytes)) = mem_write {
+                        interp_inst.write_memory(off, bytes).unwrap();
+                    }
+                    match interp_inst.call_metered_with_mode(export, &args, CALL_FUEL, ExecMode::Interpreter) {
+                        Ok(irec) => {
+                            assert!(
+                                irec.trap.is_none(),
+                                "Unexpected Stage-2 calibration trap on {export}: {:?}",
+                                irec.trap
+                            );
+                            assert!(irec.executed_by_proved_core);
+                            assert!(
+                                irec.fuel_consumed > 0,
+                                "Stage-2 Interpreter must consume > 0 fuel on {export}"
+                            );
+                            let val = irec.value.expect("expected Stage-2 return value");
+                            self.expected_slot_receipts[slot_idx] = Some((val, irec.fuel_consumed));
+                        }
+                        Err(Error::UnverifiedSocketDisabled { .. }) => {
+                            stage2_open_stub = true;
+                            break;
+                        }
+                        Err(e) => panic!("Stage-2 calibration failed on {export}: {e:?}"),
+                    }
+                }
+            }
+            if stage2_open_stub {
+                let theseus_eng =
+                    Engine::new(Config::ship_of_theseus_full_w3c()).expect("theseus engine");
+                let stub_mod = Module::validate(&theseus_eng, &self.wasm_bytes)
+                    .expect("Ship-of-Theseus module validate");
+                self.proved_mod = None;
+                self.proved_inst = None;
+                self.unverified_stub_mod = Some(stub_mod);
+                self.expected_slot_receipts.fill(None);
+            } else if let Some((_, mode)) = self.proved_inst {
+                if mode == ExecMode::VerifiedJit {
+                    let pmod = self.proved_mod.as_ref().unwrap();
+                    let (mem_write, args) = slot_input(NUM_REP_SLOTS);
+                    let (_, exp_fuel) = self.expected_slot_receipts[NUM_REP_SLOTS]
+                        .expect("calibrated slot receipt");
+                    let mut bound_jit =
+                        Instance::instantiate(pmod).expect("ProvedCore JIT boundary instantiate");
+                    if let Some((off, bytes)) = mem_write {
+                        bound_jit.write_memory(off, bytes).unwrap();
+                    }
+                    match bound_jit.call_metered_with_mode(
+                        export,
+                        &args,
+                        exp_fuel - 1,
+                        ExecMode::VerifiedJit,
+                    ) {
+                        Ok(brec) => {
+                            assert!(
+                                brec.executed_by_proved_core,
+                                "Pre-loop JIT fuel-boundary check fell back from ProvedCore on {export}"
+                            );
+                            assert_eq!(
+                                brec.trap,
+                                Some(Trap::OutOfFuel),
+                                "Pre-loop JIT fuel-boundary check (fuel_limit = expected - 1) failed to trap with OutOfFuel on {export}: {brec:?}"
+                            );
+                        }
+                        Err(Error::UnverifiedSocketDisabled { .. }) => {
+                            if let Some((_, ref mut eff_mode)) = self.proved_inst {
+                                *eff_mode = ExecMode::Interpreter;
+                            }
+                        }
+                        Err(e) => panic!("Pre-loop JIT boundary check failed on {export}: {e:?}"),
+                    }
+                }
+            }
+        }
+
+        if let Some(ref stub_mod) = self.unverified_stub_mod {
+            for slot_idx in 0..=NUM_REP_SLOTS {
+                let (mem_write, args) = slot_input(slot_idx);
+                let mut inst = Instance::instantiate(stub_mod).unwrap();
+                if let Some((off, bytes)) = mem_write {
+                    inst.write_memory(off, bytes).unwrap();
+                }
+                let rec = inst
+                    .call_metered_with_mode(export, &args, CALL_FUEL, ExecMode::Interpreter)
+                    .unwrap();
+                assert!(rec.trap.is_none());
+                assert!(rec.fuel_consumed > 0);
+                self.expected_slot_receipts[slot_idx] =
+                    Some((rec.value.expect("expected stub return value"), rec.fuel_consumed));
+            }
         }
     }
 
@@ -422,13 +534,16 @@ impl PreparedVerifiedModule {
         self.proved_inst.is_some()
     }
 
-    fn call_with_mem_and_read(
+    fn call_slot_with_mem_and_read(
         &mut self,
+        slot_idx: usize,
         mem_write: Option<(u32, &[u8])>,
         export: &str,
         args: &[Value],
         read_slice: Option<(u32, usize)>,
     ) -> (Value, Option<Vec<u8>>) {
+        let (exp_val, exp_fuel) = self.expected_slot_receipts[slot_idx]
+            .expect("slot must be calibrated via Stage-2 Interpreter before timed loop");
         if let Some((ref mut inst, mode)) = self.proved_inst {
             if let Some((off, bytes)) = mem_write {
                 inst.write_memory(off, bytes).unwrap();
@@ -442,8 +557,18 @@ impl PreparedVerifiedModule {
                 rec.trap
             );
             assert!(rec.executed_by_proved_core);
+            assert_eq!(
+                rec.value,
+                Some(exp_val),
+                "Stage-2 vs Stage-3 return value divergence inside timed loop on {export}"
+            );
+            assert_eq!(
+                rec.fuel_consumed, exp_fuel,
+                "Stage-2 vs Stage-3 fuel_consumed divergence inside timed loop on {export} (expected {exp_fuel}, got {})",
+                rec.fuel_consumed
+            );
             let mem = read_slice.map(|(off, len)| inst.read_memory(off, len).unwrap());
-            (rec.value.expect("expected return value"), mem)
+            (exp_val, mem)
         } else {
             let stub_mod = self.unverified_stub_mod.as_ref().unwrap();
             let mut inst = Instance::instantiate(stub_mod).unwrap();
@@ -458,8 +583,10 @@ impl PreparedVerifiedModule {
                 "Unexpected stub trap on {export}: {:?}",
                 rec.trap
             );
+            assert_eq!(rec.value, Some(exp_val));
+            assert_eq!(rec.fuel_consumed, exp_fuel);
             let mem = read_slice.map(|(off, len)| inst.read_memory(off, len).unwrap());
-            (rec.value.expect("expected stub return value"), mem)
+            (exp_val, mem)
         }
     }
 }
@@ -521,10 +648,15 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ExecMode::Interpreter
                     };
                     let mut prep = PreparedVerifiedModule::prepare(&wasm, mode);
+                    prep.calibrate_slots("int_alu_loops", |idx| {
+                        let (seed, _) = slots[idx];
+                        (None, vec![Value::I64(seed as i64), Value::I32(rounds as i32)])
+                    });
                     let proved = prep.is_proved_core();
                     let mut step = move |slot_idx: usize| -> u64 {
                         let (seed, expected) = slots[slot_idx];
-                        let (v, _) = prep.call_with_mem_and_read(
+                        let (v, _) = prep.call_slot_with_mem_and_read(
+                            slot_idx,
                             None,
                             "int_alu_loops",
                             &[
@@ -627,10 +759,15 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ExecMode::Interpreter
                     };
                     let mut prep = PreparedVerifiedModule::prepare(&wasm, mode);
+                    prep.calibrate_slots("call_frames_recursion", |idx| {
+                        let (salt_lo, _) = slots[idx];
+                        (None, vec![Value::I32(salt_lo)])
+                    });
                     let proved = prep.is_proved_core();
                     let mut step = move |slot_idx: usize| -> u64 {
                         let (salt_lo, expected) = slots[slot_idx];
-                        let (v, _) = prep.call_with_mem_and_read(
+                        let (v, _) = prep.call_slot_with_mem_and_read(
+                            slot_idx,
                             None,
                             "call_frames_recursion",
                             &[Value::I32(black_box(salt_lo))],
@@ -722,10 +859,18 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ExecMode::Interpreter
                     };
                     let mut prep = PreparedVerifiedModule::prepare(&wasm, mode);
+                    prep.calibrate_slots("sfi_mem_streaming", |idx| {
+                        let (ref payload, _, _) = slots[idx];
+                        (
+                            Some((0, payload.as_slice())),
+                            vec![Value::I32(0), Value::I32(4096), Value::I32(4096)],
+                        )
+                    });
                     let proved = prep.is_proved_core();
                     let mut step = move |slot_idx: usize| -> u64 {
                         let (ref payload, expected, ref tail_expect) = slots[slot_idx];
-                        let (v, tail) = prep.call_with_mem_and_read(
+                        let (v, tail) = prep.call_slot_with_mem_and_read(
+                            slot_idx,
                             Some((0, payload)),
                             "sfi_mem_streaming",
                             &[
@@ -848,10 +993,18 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ExecMode::Interpreter
                     };
                     let mut prep = PreparedVerifiedModule::prepare(&wasm, mode);
+                    prep.calibrate_slots("blake2s_256", |idx| {
+                        let (ref payload, _, _) = slots[idx];
+                        (
+                            Some((256, payload.as_slice())),
+                            vec![Value::I32(256), Value::I32(1024), Value::I32(128)],
+                        )
+                    });
                     let proved = prep.is_proved_core();
                     let mut step = move |slot_idx: usize| -> u64 {
                         let (ref payload, expected_word0, ref expected_digest) = slots[slot_idx];
-                        let (v, out32) = prep.call_with_mem_and_read(
+                        let (v, out32) = prep.call_slot_with_mem_and_read(
+                            slot_idx,
                             Some((256, payload)),
                             "blake2s_256",
                             &[
@@ -973,11 +1126,23 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ExecMode::Interpreter
                     };
                     let mut prep_sort = PreparedVerifiedModule::prepare(&sort_wasm, mode);
+                    prep_sort.calibrate_slots("cfg_shellsort", |idx| {
+                        let (ref bytes, _, _, _) = slots[idx];
+                        (
+                            Some((0, bytes.as_slice())),
+                            vec![Value::I32(0), Value::I32(256), Value::I32(2048)],
+                        )
+                    });
                     let mut prep_br = PreparedVerifiedModule::prepare(&br_wasm, mode);
+                    prep_br.calibrate_slots("cfg_br_table", |idx| {
+                        let (ref bytes, _, _, _) = slots[idx];
+                        (Some((0, bytes.as_slice())), vec![Value::I32(0), Value::I32(256)])
+                    });
                     let proved = prep_sort.is_proved_core() && prep_br.is_proved_core();
                     let mut step = move |slot_idx: usize| -> u64 {
                         let (ref bytes, exp_sort, exp_br, ref exp_tail_bytes) = slots[slot_idx];
-                        let (v_sort, tail) = prep_sort.call_with_mem_and_read(
+                        let (v_sort, tail) = prep_sort.call_slot_with_mem_and_read(
+                            slot_idx,
                             Some((0, bytes)),
                             "cfg_shellsort",
                             &[
@@ -990,7 +1155,8 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         assert_eq!(v_sort, Value::I32(exp_sort));
                         assert_eq!(tail.unwrap().as_slice(), exp_tail_bytes);
 
-                        let (v_br, _) = prep_br.call_with_mem_and_read(
+                        let (v_br, _) = prep_br.call_slot_with_mem_and_read(
+                            slot_idx,
                             Some((0, bytes)),
                             "cfg_br_table",
                             &[Value::I32(black_box(0)), Value::I32(black_box(256))],
@@ -1128,10 +1294,23 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ExecMode::Interpreter
                     };
                     let mut prep = PreparedVerifiedModule::prepare(&wasm, mode);
+                    prep.calibrate_slots("ieee754_float_kernel", |idx| {
+                        let (ref bytes, _, _) = slots[idx];
+                        (
+                            Some((0, bytes.as_slice())),
+                            vec![
+                                Value::I32(0),
+                                Value::I32(128),
+                                Value::I32(1024),
+                                Value::F64Bits(0.0f64.to_bits()),
+                            ],
+                        )
+                    });
                     let proved = prep.is_proved_core();
                     let mut step = move |slot_idx: usize| -> u64 {
                         let (ref bytes, expected_bits, ref last_f64_bytes) = slots[slot_idx];
-                        let (v, last8) = prep.call_with_mem_and_read(
+                        let (v, last8) = prep.call_slot_with_mem_and_read(
+                            slot_idx,
                             Some((0, bytes)),
                             "ieee754_float_kernel",
                             &[
@@ -1264,10 +1443,18 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ExecMode::Interpreter
                     };
                     let mut prep = PreparedVerifiedModule::prepare(&simd_wasm, mode);
+                    prep.calibrate_slots("simd_v128_kernel", |idx| {
+                        let (ref payload, _, _) = slots[idx];
+                        (
+                            Some((0, payload.as_slice())),
+                            vec![Value::I32(0), Value::I32(2048), Value::I32(2048)],
+                        )
+                    });
                     let proved = prep.is_proved_core();
                     let mut step = move |slot_idx: usize| -> u64 {
                         let (ref payload, expected, ref expected_last16) = slots[slot_idx];
-                        let (v, last16) = prep.call_with_mem_and_read(
+                        let (v, last16) = prep.call_slot_with_mem_and_read(
+                            slot_idx,
                             Some((0, payload)),
                             "simd_v128_kernel",
                             &[
@@ -1404,13 +1591,54 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                         ..Config::strict_verified_only()
                     })
                     .unwrap();
-                    let last_compiled: std::rc::Rc<
-                        std::cell::RefCell<Option<(Instance, i32, i32)>>,
-                    > = std::rc::Rc::new(std::cell::RefCell::new(None));
+                    let expected_slot_fuels: Vec<u64> = slots
+                        .iter()
+                        .map(|(wasm_bundle, arg, expected)| {
+                            let m_cal = Module::validate(&eng, wasm_bundle).unwrap();
+                            assert!(m_cal.is_proved_core());
+                            let mut inst_cal = Instance::instantiate(&m_cal).unwrap();
+                            let irec = inst_cal
+                                .call_metered_with_mode(
+                                    "entry",
+                                    &[Value::I32(*arg)],
+                                    CALL_FUEL,
+                                    ExecMode::Interpreter,
+                                )
+                                .unwrap();
+                            assert!(irec.executed_by_proved_core && irec.trap.is_none());
+                            assert_eq!(irec.value, Some(Value::I32(*expected)));
+                            assert!(irec.fuel_consumed > 0);
+                            irec.fuel_consumed
+                        })
+                        .collect();
+                    if mode == ExecMode::VerifiedJit {
+                        let (ref b_wasm, b_arg, _) = slots[NUM_REP_SLOTS];
+                        let b_fuel = expected_slot_fuels[NUM_REP_SLOTS];
+                        let m_b = Module::validate(&eng, b_wasm).unwrap();
+                        let mut inst_b = Instance::instantiate(&m_b).unwrap();
+                        let brec = inst_b
+                            .call_metered_with_mode(
+                                "entry",
+                                &[Value::I32(b_arg)],
+                                b_fuel - 1,
+                                ExecMode::VerifiedJit,
+                            )
+                            .unwrap();
+                        assert!(brec.executed_by_proved_core);
+                        assert_eq!(
+                            brec.trap,
+                            Some(Trap::OutOfFuel),
+                            "Pre-loop JIT fuel-boundary check failed on decode_validate_compile: {brec:?}"
+                        );
+                    }
+                    type LastCompiledSlot = Option<(Instance, i32, i32, u64)>;
+                    let last_compiled: std::rc::Rc<std::cell::RefCell<LastCompiledSlot>> =
+                        std::rc::Rc::new(std::cell::RefCell::new(None));
                     let last_compiled_post = std::rc::Rc::clone(&last_compiled);
 
                     let step = move |slot_idx: usize| -> u64 {
                         let (ref wasm_bundle, arg, expected) = slots[slot_idx];
+                        let exp_fuel = expected_slot_fuels[slot_idx];
                         let m = Module::validate(&eng, black_box(wasm_bundle)).unwrap();
                         assert!(m.is_proved_core());
                         let mut inst = Instance::instantiate(&m).unwrap();
@@ -1427,12 +1655,13 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                             .unwrap();
                         assert!(rec.executed_by_proved_core);
                         assert_eq!(rec.value, Some(Value::I32(expected)));
-                        *last_compiled.borrow_mut() = Some((inst, arg, expected));
+                        assert_eq!(rec.fuel_consumed, exp_fuel);
+                        *last_compiled.borrow_mut() = Some((inst, arg, expected, exp_fuel));
                         expected as u32 as u64
                     };
                     let _ = step(NUM_REP_SLOTS);
                     let post = Box::new(move || {
-                        let (mut inst, arg, expected) = last_compiled_post
+                        let (mut inst, arg, expected, exp_fuel) = last_compiled_post
                             .borrow_mut()
                             .take()
                             .expect("compiled instance must exist after loop");
@@ -1446,6 +1675,7 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
                             .unwrap();
                         assert!(rec.executed_by_proved_core);
                         assert_eq!(rec.value, Some(Value::I32(expected)));
+                        assert_eq!(rec.fuel_consumed, exp_fuel);
                     });
                     PreparedWorkload {
                         proved_core: true,

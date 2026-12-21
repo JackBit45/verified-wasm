@@ -5,7 +5,7 @@
 > **3-Layer Lifecycle Status (`Def -> Impl -> Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-v2`):**
 > - **Layer 1 (`Build Def`):** **180 / 180** Core 2.0 + `v128` SIMD socket contracts sealed + **`OPEN_DEF`** post-Core-2.0 W3C extension lane (`proposals/schema.json`, `--mode def`).
 > - **Layer 2 (`Build Impl`):** **113 / 180 bricks proved** (**62.8%** verified down to x86-64 machine bytes · **56** `UNVERIFIED_STUB` sockets open · auto-promoting `IMPL -> OPTIMISE` upon proof).
-> - **Layer 3 (`Optimise`):** **124 live open speed ratchets** (**113** proved-socket ratchets + **11** Stage-4 architectural ratchets) scored on 8-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_8 + worst_8) // 2` (**`Day-0 S = 34,686`**, `min_step_delta = 250`) with **`1.0x / 2.0x / 4.0x`** jump multipliers (`Step -2% <= 33,992` · `Leap -6% <= 32,604` · `Architectural -15% <= 29,483`).
+> - **Layer 3 (`Optimise`):** **124 live open speed ratchets** (**113** proved-socket ratchets + **11** Stage-4 architectural ratchets) scored on 8-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_8 + worst_8) // 2` (**`Day-0 S = 34,729`**, `min_step_delta = 250`) with **`1.0x / 2.0x / 4.0x`** jump multipliers (`Step -2% <= 34,034` · `Leap -6% <= 32,645` · `Architectural -15% <= 29,519`).
 
 ---
 
@@ -25,10 +25,10 @@
 
 1. **Layer 1 — `Build Def` (`proposals/` · `--mode def`):** Propose sound-anchored W3C extension socket contracts (`proposals/<brick-id>/*.antt` checked by `antt-core --kernel both` + Frozen-Spec Anchor against `VerifiedWasmSpec`) paired with an `UNVERIFIED_STUB` fallback descriptor and a `.wast` differential probe verified against `wasmtime` (`0` divergence). Existing sealed Day-0 sockets remain 100% immutable.
 2. **Layer 2 — `Build Impl` (`crates/verified_wasm_core/` · `--mode full`):** Every brick compiles against frozen AnTT socket traits (`bricks/sockets/`) inside the Ship-of-Theseus executable spine (`verified-wasm/src/theseus_spine.rs`), unlocking all 56 open `UNVERIFIED_STUB` sockets in parallel on Hour 1. Proving Layer-2 `Impl` **automatically promotes** the socket into Layer 3 (`OPEN_OPTIMISE`, `current_rung: 0`).
-3. **Layer 3 — `Optimise` (`--mode optimise` · Universal 8-Workload Scoreboard `(mean_8 + worst_8) // 2`):** Every proved socket + all 11 Stage-4 architectural ratchets (`124` live targets today) enter a perpetual open-ended deterministic Valgrind Cachegrind 13-counter virtual-cycle speed ratchet (`vcyc = ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds` via `(K=5 - K=1) // 4` across 8 orthogonal W3C workloads, `Day-0 S = 34,686`, `mean_8 = 28,817`, `worst_8 = 40,556` on `simd_v128_kernel`, `min_step_delta = 250`, per-workload regression cap `<= +20%`) while keeping the frozen Layer-1 contract unchanged:
-   - **`Step (-2% / 200 bps)`**: `new_score <= min(floor(0.98 * S), S - 250)` (`<= 33,992`) -> **`1.0x`** points
-   - **`Leap (-6% / 600 bps)`**: `new_score <= min(floor(0.94 * S), S - 250)` (`<= 32,604`) -> **`2.0x`** points
-   - **`Architectural (-15% / 1,500 bps)`**: `new_score <= min(floor(0.85 * S), S - 250)` (`<= 29,483`) -> **`4.0x`** points
+3. **Layer 3 — `Optimise` (`--mode optimise` · Universal 8-Workload Scoreboard `(mean_8 + worst_8) // 2`):** Every proved socket + all 11 Stage-4 architectural ratchets (`124` live targets today) enter a perpetual open-ended deterministic Valgrind Cachegrind 13-counter virtual-cycle speed ratchet (`vcyc = ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds` via `(K=5 - K=1) // 4` across 8 orthogonal W3C workloads, `Day-0 S = 34,729`, `mean_8 = 28,909`, `worst_8 = 40,549` on `simd_v128_kernel`, `min_step_delta = 250`, per-workload regression cap `<= +20%`) while keeping the frozen Layer-1 contract unchanged:
+   - **`Step (-2% / 200 bps)`**: `new_score <= min(floor(0.98 * S), S - 250)` (`<= 34,034`) -> **`1.0x`** points
+   - **`Leap (-6% / 600 bps)`**: `new_score <= min(floor(0.94 * S), S - 250)` (`<= 32,645`) -> **`2.0x`** points
+   - **`Architectural (-15% / 1,500 bps)`**: `new_score <= min(floor(0.85 * S), S - 250)` (`<= 29,519`) -> **`4.0x`** points
    - **Boss Lines (`cg_universal_score`):** `Wasmtime 29 Cranelift (8-wl) = 33,667` · `wasmi 0.45 = 29,530` · `Wasmtime 29 Winch = 12,369` · `Wasmtime 29 Cranelift (7-wl exec mean) = 2,620`
    *(Drip-feeding split-PR micro-tweaks across sequential PRs earns `0` points / `accept: false`.)*
 4. **Cross-Layer 20% (`2,000 bps`) Royalty Attribution (`bricks/manifest.json`, `lemmas/`):** Recurring `20%` upstream reuse royalties flow across layers (`Layer 1 Def` author -> `Layer 2 Impl` + `VerifiedWasmLemmas` authors -> prior `Layer 3 Optimise` rung authors) and across dependent DAG sockets.
@@ -52,7 +52,7 @@
 | `crates/verified_wasm_ffi/` | `libverified_wasm.so` C-ABI shared library + strict `W^X` (`mmap` RW -> `mprotect` RX) code runner |
 | `include/verified_wasm.h` | Pure standard W3C WebAssembly C-ABI header |
 | `verified-wasm/` | Generic Rust embedding crate, Ship-of-Theseus spine, 8 Universal Realism `.wasm` workloads & head-to-head benchmarks |
-| `verifier/` | 5-gate adversarial CI verifier (`--mode full / def / optimise / refutation` + 8-workload Cachegrind + `wasm-smith` + 73-exploit red-team) |
+| `verifier/` | 5-gate adversarial CI verifier (`--mode full / def / optimise / refutation` + 8-workload Cachegrind + `wasm-smith` + 87-exploit red-team) |
 | `.open-math/` | `pnp.fun` `schemaVersion: 6` / `Policy v10` Stage-2 Universal Ratchet & 3-layer lifecycle configuration |
 | `site/` | Interactive 3-layer lifecycle, 8-workload Universal Scoreboard & 180-brick DAG explorer (`verifiedwasm.org`, `site/CNAME`) |
 

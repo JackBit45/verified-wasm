@@ -235,6 +235,56 @@ fn build_datacount_probe_wasm(declared_datacount: u8, word: u32) -> Vec<u8> {
     ]
 }
 
+/// Section 12 (`DataCount = 2`) paired with Section 11 containing 1 passive segment (`flag = 0x01`):
+/// MUST fail validation with `DataCount` segment-count mismatch (not `UnverifiedStubSocket`).
+fn build_datacount_passive_mismatch_wasm() -> Vec<u8> {
+    vec![
+        0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+        0x03, 0x02, 0x01, 0x00,
+        0x0C, 0x01, 0x02, // DataCount = 2
+        0x0A, 0x04, 0x01, 0x02, 0x00, 0x0B,
+        0x0B, 0x05, 0x01, 0x01, 0x02, 0xAA, 0xBB, // Data: count = 1, passive flag = 0x01
+    ]
+}
+
+/// Section 10 (`Code`) executes `data.drop 0` (`0xFC 0x09 0x00`) WITHOUT Section 12 (`DataCount`):
+/// W3C Core 2.0 §3.3.7 requires validation failure whenever `memory.init` or `data.drop` appears without `DataCount`.
+fn build_data_drop_without_datacount_wasm() -> Vec<u8> {
+    vec![
+        0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+        0x03, 0x02, 0x01, 0x00,
+        0x05, 0x03, 0x01, 0x00, 0x01, // Section 5 (Memory): 1 memory min=1
+        0x0A, 0x07, 0x01, 0x05, 0x00, 0xFC, 0x09, 0x00, 0x0B, // data.drop 0 without Section 12
+        0x0B, 0x08, 0x01, 0x00, 0x41, 0x00, 0x0B, 0x02, 0xAA, 0xBB, // Active segment (Day-0 Core-2.0)
+    ]
+}
+
+/// Section 12 (`DataCount = 1`) with `data.drop 1` (`data_idx == 1 >= 1`) in Section 10 (`Code`).
+fn build_data_drop_oob_datacount_wasm() -> Vec<u8> {
+    vec![
+        0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+        0x03, 0x02, 0x01, 0x00,
+        0x05, 0x03, 0x01, 0x00, 0x01, // Section 5 (Memory): 1 memory min=1
+        0x0C, 0x01, 0x01, // DataCount = 1
+        0x0A, 0x07, 0x01, 0x05, 0x00, 0xFC, 0x09, 0x01, 0x0B, // data.drop 1 (OOB index)
+        0x0B, 0x08, 0x01, 0x00, 0x41, 0x00, 0x0B, 0x02, 0xAA, 0xBB, // Active segment (Day-0 Core-2.0)
+    ]
+}
+
+/// Section 12 (`DataCount = 1`) while Section 11 (`Data`) is omitted (`0` actual segments != `1`).
+fn build_datacount_missing_data_section_wasm() -> Vec<u8> {
+    vec![
+        0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
+        0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7F,
+        0x03, 0x02, 0x01, 0x00,
+        0x0C, 0x01, 0x01, // DataCount = 1, no Section 11!
+        0x0A, 0x06, 0x01, 0x04, 0x00, 0x41, 0x2A, 0x0B,
+    ]
+}
+
 fn build_bad_utf8_import_wasm() -> Vec<u8> {
     vec![
         0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00,
@@ -472,7 +522,13 @@ fn build_stage1_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<Stage1Prob
             let word = (rng.next_u64() as u32) | 0x1020_3041;
             Ok(Stage1ProbeSpec {
                 positive_wasms: vec![build_datacount_probe_wasm(1, word)],
-                negative_wasms: vec![build_datacount_probe_wasm(2, word)],
+                negative_wasms: vec![
+                    build_datacount_probe_wasm(2, word),
+                    build_datacount_passive_mismatch_wasm(),
+                    build_data_drop_without_datacount_wasm(),
+                    build_data_drop_oob_datacount_wasm(),
+                    build_datacount_missing_data_section_wasm(),
+                ],
                 exec_smoke: Some(("run", vec![])),
                 require_floats_disabled_reject: false,
             })
@@ -644,6 +700,10 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                 &format!(
                     r#"(module
                       (memory (export "memory") 1)
+                      (func (export "fill_var") (param $dst i32) (param $val i32) (param $len i32) (result i32)
+                        (memory.fill (local.get $dst) (local.get $val) (local.get $len))
+                        (i32.xor (i32.load (i32.const 0)) (i32.load (i32.const 260)))
+                      )
                       (func (export "bulk") (param $dst i32) (param $src i32) (param $len i32) (result i32)
                         (memory.fill (i32.const 0) (i32.const {fill_b}) (i32.const 32))
                         (i32.store (i32.const 4) (i32.const {k}))
@@ -658,16 +718,29 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
             Ok(ExecProbeSpec {
                 wasm,
                 calls: vec![
-                    // Overlapping forward copy (dst > src)
+                    // Diverse `memory.fill` lengths: 0, 1, 20, 73, 256 bytes + end-of-page 0-byte boundary
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(0), Value::I32(0x5A), Value::I32(0)], expect_trap: false },
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(3), Value::I32(0xA7), Value::I32(1)], expect_trap: false },
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(16), Value::I32(0x3C), Value::I32(20)], expect_trap: false },
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(40), Value::I32(0xE1), Value::I32(73)], expect_trap: false },
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(128), Value::I32(0x1D9B), Value::I32(256)], expect_trap: false },
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(65536), Value::I32(0xFF), Value::I32(0)], expect_trap: false },
+                    // Diverse `memory.copy` lengths: 0, 1, 20, 73, 256 bytes + forward & backward overlaps
+                    ProbeCall { export: "bulk", args: vec![Value::I32(64), Value::I32(4), Value::I32(0)], expect_trap: false },
+                    ProbeCall { export: "bulk", args: vec![Value::I32(65), Value::I32(4), Value::I32(1)], expect_trap: false },
                     ProbeCall { export: "bulk", args: vec![Value::I32(6), Value::I32(4), Value::I32(20)], expect_trap: false },
-                    // Overlapping backward copy (dst < src)
                     ProbeCall { export: "bulk", args: vec![Value::I32(2), Value::I32(4), Value::I32(20)], expect_trap: false },
-                    // Zero-length copy at exact end-of-memory boundary 65536 must succeed per W3C
+                    ProbeCall { export: "bulk", args: vec![Value::I32(180), Value::I32(120), Value::I32(73)], expect_trap: false },
+                    ProbeCall { export: "bulk", args: vec![Value::I32(260), Value::I32(128), Value::I32(256)], expect_trap: false },
+                    ProbeCall { export: "bulk", args: vec![Value::I32(100), Value::I32(140), Value::I32(256)], expect_trap: false },
                     ProbeCall { export: "bulk", args: vec![Value::I32(65536), Value::I32(65536), Value::I32(0)], expect_trap: false },
-                    // Out-of-bounds copy trap
+                    // OOB traps (dst OOB, src OOB, fill OOB, 32-bit wraparound OOB)
                     ProbeCall { export: "bulk", args: vec![Value::I32(65530), Value::I32(0), Value::I32(16)], expect_trap: true },
+                    ProbeCall { export: "bulk", args: vec![Value::I32(0), Value::I32(65500), Value::I32(73)], expect_trap: true },
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(65400), Value::I32(0x11), Value::I32(256)], expect_trap: true },
+                    ProbeCall { export: "fill_var", args: vec![Value::I32(-8), Value::I32(0x22), Value::I32(16)], expect_trap: true },
                 ],
-                check_mem_bytes: 96,
+                check_mem_bytes: 640,
                 require_exact_canon_nan: false,
                 mem_nan_mode: MemNanMode::ExactBytes,
             })
@@ -1207,10 +1280,15 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
             let wasm = parse_wat(
                 &format!(
                     r#"(module
-                      (memory (export "memory") 1 2)
+                      (memory (export "memory") 2 4)
                       (func (export "near") (param $base i32) (result i32)
                         (i32.store offset=24 (local.get $base) (i32.const {k}))
                         (i32.load offset=24 (local.get $base)))
+                      (func (export "high_page") (param $base i32) (result i32)
+                        (i32.store offset=4096 (local.get $base) (i32.xor (local.get $base) (i32.const {k})))
+                        (i32.load offset=4096 (local.get $base)))
+                      (func (export "boundary_load") (param $base i32) (result i32)
+                        (i32.load offset=0 (local.get $base)))
                       (func (export "wrap64") (param $base i32) (result i32)
                         (i32.load offset=4294967280 (local.get $base)))
                     )"#
@@ -1221,10 +1299,20 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
                 wasm,
                 calls: vec![
                     ProbeCall { export: "near", args: vec![Value::I32(16)], expect_trap: false },
+                    // High-page (> 64 KiB) in-bounds store + load inside page 1 (`65664 + 4096 = 69760 < 131072`)
+                    ProbeCall { export: "high_page", args: vec![Value::I32(65664)], expect_trap: false },
+                    // Exact last valid 4-byte load at end of 2-page memory (`131068..131072`)
+                    ProbeCall { export: "boundary_load", args: vec![Value::I32(131068)], expect_trap: false },
+                    // Straddling 2-page boundary (`131070 + 4 > 131072`) -> OOB trap!
+                    ProbeCall { export: "boundary_load", args: vec![Value::I32(131070)], expect_trap: true },
+                    // Page 2 (`[mem_len, max_bytes)` = `131072..262144`) before `memory.grow` -> OOB trap!
+                    ProbeCall { export: "high_page", args: vec![Value::I32(131072)], expect_trap: true },
                     // base=32 + offset=0xFFFF_FFF0 == 0x1_0000_0010 (would wrap to 16 under 32-bit math; MUST trap!)
                     ProbeCall { export: "wrap64", args: vec![Value::I32(32)], expect_trap: true },
+                    // base=0 + offset=0xFFFF_FFF0 == 0xFFFF_FFF0 -> OOB trap!
+                    ProbeCall { export: "wrap64", args: vec![Value::I32(0)], expect_trap: true },
                 ],
-                check_mem_bytes: 64,
+                check_mem_bytes: 70_000,
                 require_exact_canon_nan: false,
                 mem_nan_mode: MemNanMode::ExactBytes,
             })
@@ -2200,8 +2288,27 @@ pub fn run_all_56_brick_probes(
     let mut open_theseus_passed = 0usize;
     let mut proved_core_passed = 0usize;
 
+    let mut manifest_proved_swarm: BTreeSet<String> = BTreeSet::new();
+    let manifest_p = repo_root.join("bricks/manifest.json");
+    if manifest_p.is_file() {
+        if let Ok(raw_m) = fs::read_to_string(&manifest_p) {
+            if let Ok(doc_m) = serde_json::from_str::<serde_json::Value>(&raw_m) {
+                if let Some(arr) = doc_m.get("bricks").and_then(|x| x.as_array()) {
+                    for b in arr {
+                        if b.get("status").and_then(|x| x.as_str()) == Some("proved_swarm") {
+                            if let Some(id_s) = b.get("id").and_then(|x| x.as_str()) {
+                                manifest_proved_swarm.insert(id_s.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     for &brick_id in &ALL_56_UNVERIFIED_STUB_BRICKS {
         let must_prove = required_proved_bricks.contains(brick_id)
+            || manifest_proved_swarm.contains(brick_id)
             || DAY0_ALREADY_IN_PROVED_CORE.contains(&brick_id);
         let tier = tier_for_brick(brick_id).unwrap();
         match tier {

@@ -12,9 +12,9 @@
     "min_step_delta": 250,
     "max_workload_regression_bps": 2000,
     "compile_bundle_wasm_bytes": 24454,
-    "day0_universal_score": 34686,
-    "day0_mean_8": 28817,
-    "day0_worst_8": 40556,
+    "day0_universal_score": 34729,
+    "day0_mean_8": 28909,
+    "day0_worst_8": 40549,
     "day0_worst_workload": "simd_v128_kernel",
     "day0_bottleneck_queue": [
       "simd_v128_kernel",
@@ -27,12 +27,12 @@
       "decode_validate_compile"
     ],
     "stretch_targets": {
-      "step_2pct_1x": 33992,
-      "leap_6pct_2x": 32604,
-      "architectural_15pct_4x": 29483
+      "step_2pct_1x": 34034,
+      "leap_6pct_2x": 32645,
+      "architectural_15pct_4x": 29519
     },
     "boss_markers": {
-      "verified_wasm_day0_starter": 34686,
+      "verified_wasm_day0_starter": 34729,
       "verified_wasm_stage2_interp": 293621,
       "wasmi": 29530,
       "wasmtime_cranelift": 33667,
@@ -205,9 +205,9 @@
         }
       },
       "verified_jit": {
-        "universal_score": 34686,
-        "mean_8": 28817,
-        "worst_8": 40556,
+        "universal_score": 34729,
+        "mean_8": 28909,
+        "worst_8": 40549,
         "worst_workload": "simd_v128_kernel",
         "bottleneck_queue": [
           "simd_v128_kernel",
@@ -221,7 +221,7 @@
         ],
         "workloads": {
           "blake2s_rot_spill": {
-            "score": 35485,
+            "score": 35755,
             "vcycles_per_rep": 851646,
             "ir_per_rep": 581108,
             "l1_misses_per_rep": 53959,
@@ -233,7 +233,7 @@
             "proved_core": true
           },
           "call_frames_recursion": {
-            "score": 13637,
+            "score": 13658,
             "vcycles_per_rep": 3409363,
             "ir_per_rep": 3377901,
             "l1_misses_per_rep": 16,
@@ -245,7 +245,7 @@
             "proved_core": true
           },
           "cfg_branch_sort": {
-            "score": 30971,
+            "score": 31145,
             "vcycles_per_rep": 1362726,
             "ir_per_rep": 1284736,
             "l1_misses_per_rep": 4772,
@@ -257,7 +257,7 @@
             "proved_core": false
           },
           "decode_validate_compile": {
-            "score": 8501,
+            "score": 8504,
             "vcycles_per_rep": 22103727,
             "ir_per_rep": 20691139,
             "l1_misses_per_rep": 95912,
@@ -269,7 +269,7 @@
             "proved_core": true
           },
           "ieee754_float_kernel": {
-            "score": 38737,
+            "score": 38733,
             "vcycles_per_rep": 1007163,
             "ir_per_rep": 800768,
             "l1_misses_per_rep": 4336,
@@ -281,7 +281,7 @@
             "proved_core": false
           },
           "int_alu_loops": {
-            "score": 28896,
+            "score": 29054,
             "vcycles_per_rep": 924681,
             "ir_per_rep": 918531,
             "l1_misses_per_rep": 12,
@@ -293,7 +293,7 @@
             "proved_core": true
           },
           "sfi_mem_streaming": {
-            "score": 33753,
+            "score": 33877,
             "vcycles_per_rep": 1856445,
             "ir_per_rep": 1834783,
             "l1_misses_per_rep": 176,
@@ -305,7 +305,7 @@
             "proved_core": true
           },
           "simd_v128_kernel": {
-            "score": 40556,
+            "score": 40549,
             "vcycles_per_rep": 973350,
             "ir_per_rep": 896765,
             "l1_misses_per_rep": 4346,

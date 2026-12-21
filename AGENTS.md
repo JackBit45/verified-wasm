@@ -16,9 +16,9 @@ Before writing `.rt` or `.antt` code, read:
 Every socket in `bricks/manifest.json` progresses through three machine-verified layers with **20% (`2,000 bps`) cross-layer royalty attribution** (`Layer 1 Def` author -> `Layer 2 Impl` + `VerifiedWasmLemmas` authors -> prior `Layer 3 Optimise` rung authors):
 
 ### Layer 1 — `Build Def` (`proposals/` · `--mode def`)
-- Propose a post-Core-2.0 standard W3C WebAssembly socket (`tail-call`, `multi-memory`, `extended-const`, `exception-handling`, `gc`, `relaxed-simd`, `threads`, `memory64`, `wide-arithmetic`, or `custom-page-sizes`) under `proposals/<brick-id>/{def.json, <Socket>.antt, <probe>.wast}` (`brick_id` matching `^s[1-4]-ext-[a-z0-9-]+$`).
+- Propose a post-Core-2.0 standard W3C WebAssembly socket (`tail-call`, `multi-memory`, `extended-const`, `relaxed-simd`, `memory64`, `wide-arithmetic`, or `custom-page-sizes`, `base_points <= 600`) under `proposals/<brick-id>/{def.json, <Socket>.antt, <probe>.wast}` (`brick_id` matching `^s[1-4]-ext-[a-z0-9-]+$`).
 - Must preserve 100% immutability of `spec/`, `verifier/`, and all 180 sealed Day-0 sockets in `bricks/sockets/src/Sockets.antt` (defective existing open sockets are challenged via `--mode refutation`).
-- Checked by `antt-core --kernel both`, connective-sound **Frozen-Spec Anchor** against `VerifiedWasmSpec`, and `.wast` vs `wasmtime` (`0` divergence):
+- Must export a **Constructive Inhabitability Witness** (`pub socket_witness : <SocketRecord>`, or `pub socket_witness : <tele> → <SocketRecord> <args>` for parameterized socket records) inside `proposals/<brick-id>/<Socket>.antt`, machine-checked by `VerifyDefPin.antt` in `antt-core --kernel both`, plus a post-Core-2.0 `.wast` probe rejected by strict Core-2.0 `wasmtime` and accepted by single-feature `wasmtime` (`0` divergence):
   ```bash
   python3 verifier/verify_submission.py --mode def --def-manifest proposals/<brick-id>/def.json
   ```
@@ -31,17 +31,17 @@ Every socket in `bricks/manifest.json` progresses through three machine-verified
 - Every proved socket (`113` Day-0 proved sockets at `Rung 0` + every swarm-proved socket) AND all `11` Stage-4 multi-socket architectural ratchets (`124` live targets today) are open for Layer-3 `Optimise` (`current_rung: k -> k + 1`).
 - **Universal Realism Metric (`wasm-core20-x86-64-universal-v2`):** Gate 5 runs **all 8 orthogonal W3C WebAssembly workloads** under deterministic Valgrind Cachegrind (`--I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64`, `setarch x86_64 -R`), subtracts raw 13-counter vectors `(K=5 - K=1)` first (canceling process startup, ELF loader, and warmup with `±0` bit-exact determinism while `reps = 0..4` re-seed per-rep inputs via `splitmix64(base_salt ^ (rep * GOLDEN))`), projects 13-counter virtual cycles `vcyc = (ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds) // 4`, normalizes `score_w = vcyc // work_units_w`, and scores:
   $$\text{cg\_universal\_score} = \lfloor (\text{mean\_8} + \text{worst\_8}) / 2 \rfloor$$
-  with **`Day-0 S = 34,686`** (`mean_8 = 28,817`, `worst_8 = 40,556` on `#1 simd_v128_kernel`), **`min_step_delta = 250`**, **per-workload regression cap `<= +20%` (`2,000 bps`)**, **`K=1` anti-burn bounds**, and **3-point `{K=1, 3, 5}` linearity verification**:
+  with **`Day-0 S = 34,729`** (`mean_8 = 28,909`, `worst_8 = 40,549` on `#1 simd_v128_kernel`), **`min_step_delta = 250`**, **per-workload regression cap `<= +20%` (`2,000 bps`)**, **`K=1` anti-burn bounds**, and **3-point `{K=1, 3, 5}` linearity verification**:
 
-| Stretch Tier | Formula vs. Standing Record $S$ | Starter Target (`S = 34,686`) | Point Multiplier |
+| Stretch Tier | Formula vs. Standing Record $S$ | Starter Target (`S = 34,729`) | Point Multiplier |
 | --- | --- | ---: | :---: |
-| **`Step (-2% / 200 bps)`** | `new_score <= min(floor(0.98 * S), S - 250)` | **`<= 33,992`** | **`1.0x`** |
-| **`Leap (-6% / 600 bps)`** | `new_score <= min(floor(0.94 * S), S - 250)` | **`<= 32,604`** | **`2.0x`** |
-| **`Architectural (-15% / 1,500 bps)`** | `new_score <= min(floor(0.85 * S), S - 250)` | **`<= 29,483`** | **`4.0x`** |
+| **`Step (-2% / 200 bps)`** | `new_score <= min(floor(0.98 * S), S - 250)` | **`<= 34,034`** | **`1.0x`** |
+| **`Leap (-6% / 600 bps)`** | `new_score <= min(floor(0.94 * S), S - 250)` | **`<= 32,645`** | **`2.0x`** |
+| **`Architectural (-15% / 1,500 bps)`** | `new_score <= min(floor(0.85 * S), S - 250)` | **`<= 29,519`** | **`4.0x`** |
 
 - **Rotating `worst_8` Bottleneck Queue & Boss Lines (`cg_universal_score`):**
-  - **Day-0 Bottleneck Queue:** `#1 simd_v128_kernel (40,556)` -> `#2 ieee754_float_kernel (38,737)` -> `#3 blake2s_rot_spill (35,485)` -> `#4 sfi_mem_streaming (33,753)` -> `#5 cfg_branch_sort (30,971)` -> `#6 int_alu_loops (28,896)` -> `#7 call_frames_recursion (13,637)` -> `#8 decode_validate_compile (8,501)`. Because `worst_8` carries 50% weight, overfitting one easy workload stalls while knocking down the active `worst_8` bottleneck automatically rotates pressure to the next subsystem!
-  - **Boss Lines:** `VerifiedWasm Stage 2 Interp = 293,621` · **`VerifiedWasm Day-0 Stage 3 JIT = 34,686`** · `Wasmtime 29 Cranelift (8-wl incl. 24 KiB opt-compile) = 33,667` · `wasmi 0.45 = 29,530` · `Wasmtime 29 Winch = 12,369` · `Wasmtime 29 Cranelift (7-wl steady-state exec mean) = 2,620`.
+  - **Day-0 Bottleneck Queue:** `#1 simd_v128_kernel (40,549)` -> `#2 ieee754_float_kernel (38,733)` -> `#3 blake2s_rot_spill (35,755)` -> `#4 sfi_mem_streaming (33,877)` -> `#5 cfg_branch_sort (31,145)` -> `#6 int_alu_loops (29,054)` -> `#7 call_frames_recursion (13,658)` -> `#8 decode_validate_compile (8,504)`. Because `worst_8` carries 50% weight, overfitting one easy workload stalls while knocking down the active `worst_8` bottleneck automatically rotates pressure to the next subsystem!
+  - **Boss Lines:** `VerifiedWasm Stage 2 Interp = 293,621` · **`VerifiedWasm Day-0 Stage 3 JIT = 34,729`** · `Wasmtime 29 Cranelift (8-wl incl. 24 KiB opt-compile) = 33,667` · `wasmi 0.45 = 29,530` · `Wasmtime 29 Winch = 12,369` · `Wasmtime 29 Cranelift (7-wl steady-state exec mean) = 2,620`.
 - **No Split-PR Micro-Farming:** Drip-feeding minor incremental tweaks across sequential PRs earns **`0` points** (`accept: false`) after the first credited installment, and consecutive bare `Step (-2%)` rungs by the same author on the same socket are rejected by Gate 2. Consolidate optimizations into single `Leap (-6% -> 2.0x)` or `Architectural (-15% -> 4.0x)` jumps!
 
 ### Plus: Spec-Bug Refutations (`refutations/`) & 20% Shared Lemmas (`lemmas/`)
@@ -79,8 +79,11 @@ for b in sorted(open_opt, key=lambda x: -x["base_points"])[:6]:
 
 1. **Link Rattle SDK (read-only) & Build Proved Artifacts:**
    ```bash
+   export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
    ./scripts/setup_rattle_link.sh
-   bazel build //bricks/sockets //crates/verified_wasm_core //crates/verified_wasm_verdict //crates/verified_wasm_ffi:libverified_wasm.so
+   # Fast inner-loop syntax/codegen iteration (always run full proved build below before opening a PR!):
+   # bazel build --define=checked=off --disk_cache=/dev/shm/vwasm-bazel-disk-cache //crates/verified_wasm_core
+   bazel build --disk_cache=/dev/shm/vwasm-bazel-disk-cache //bricks/sockets //crates/verified_wasm_core //crates/verified_wasm_verdict //crates/verified_wasm_ffi:libverified_wasm.so
    mkdir -p bin lib
    cp -f bazel-bin/crates/verified_wasm_verdict/verified_wasm_verdict bin/verified_wasm_verdict
    cp -f bazel-bin/crates/verified_wasm_ffi/libverified_wasm.so lib/libverified_wasm.so
@@ -99,6 +102,6 @@ for b in sorted(open_opt, key=lambda x: -x["base_points"])[:6]:
 ## Hard CI Rules & Non-Functional Envelopes (Zero Exceptions)
 - **Immutable TCB & Harness (`80` mutual-pinned SHA-256 locks + frozen directories):** Never modify `spec/`, `bricks/sockets/`, `proposals/schema.json`, `refutations/schema.json`, `verifier/`, `verified-wasm/`, `crates/verified_wasm_ffi/`, `crates/verified_wasm_verdict/`, `include/`, `.open-math/`, `contracts/`, `.github/workflows/`, or Day-0 `lemmas/` & `jit_proofs/` modules. `build.rs`, `.cargo/`, `rust-toolchain*`, and extra unproved crates/`BUILD.bazel` files are banned.
 - **Zero escape hatches & zero workload/rep sniffing:** `axiom`, `admit`, `sorry`, `?` holes, `\t--`, `unsafe {`, `asm!`, `extern "C"`, `std::env`, mutable statics/`Atomic*` rep counters, and any of the 8 benchmark workload/export identifiers in `verified_wasm_core` fail Gate 2 immediately.
-- **Per-brick envelopes & anti-farming rules:** `0` heap allocations in hot opcode helpers (checked transitively across all definitions), `<= 400` LOC (`<= 24 KB`, `<= 320` chars/line, `<= 6` `;`/line) per brick module, `<= 32 KiB` binary delta, `< 30s` incremental AnTT verification time, `<= 1` in-flight `inFlightPRs` brick claim per branch, `<= +20%` per-workload regression cap across all 8 workloads, intact cross-layer 20% `royalty_chain`, and live theorem-symbol usage required for all `VerifiedWasmLemmas.*` 20% royalty imports.
+- **Per-brick envelopes & anti-farming rules:** `0` heap allocations in hot opcode helpers (checked transitively across all definitions), `<= 400` LOC (`<= 24 KB`, `<= 320` chars/line, `<= 6` `;`/line) per new brick module (`<= 1,050` LOC on Day-0 pipeline monoliths `decoder.rt`, `validator.rt`, `interp.rt`, `jit.rt`, `lib.rt`), `<= 32 KiB` binary delta, `< 30s` incremental AnTT verification time, `<= 1` in-flight `inFlightPRs` brick claim per branch, `<= +20%` per-workload regression cap across all 8 workloads, intact cross-layer 20% `royalty_chain`, and live theorem-symbol usage required for all `VerifiedWasmLemmas.*` 20% royalty imports.
 - **Per-brick isolated `ProvedCore` probes & Wave 3 SIMD fuzzing (`Gate 4`):** All 56 `UNVERIFIED_STUB` bricks have isolated single-feature W3C probes in `verifier/diff_oracle/src/brick_probes.rs` (plus 3 `wasm-smith` waves totaling `12,000` modules including `simd_enabled: true`). Replacing `UnverifiedStubSocket` with `DecodeErr` errors is banned.
 - **Frozen-Spec Anchor (`Gate 2` & `--mode def`):** Custom definitions in `crates/verified_wasm_core/specs/*.antt` and Layer-1 `proposals/<brick-id>/*.antt` socket contracts must transitively reference `VerifiedWasmSpec` (or `VerifiedWasmSockets` for Layer-2/3 specs) with connective-sound parameter-coupled anchoring, zero unused parameters, and zero reflexive/disjunctive tautologies.

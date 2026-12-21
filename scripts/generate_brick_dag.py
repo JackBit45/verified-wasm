@@ -5,9 +5,9 @@ import json
 import sys
 from pathlib import Path
 
-DAY0_UNIVERSAL_SCORE = 34_686
-DAY0_MEAN_8 = 28_817
-DAY0_WORST_8 = 40_556
+DAY0_UNIVERSAL_SCORE = 34_729
+DAY0_MEAN_8 = 28_909
+DAY0_WORST_8 = 40_549
 DAY0_WORST_WORKLOAD = "simd_v128_kernel"
 OPTIMISE_MIN_STEP_DELTA = 250
 MAX_WORKLOAD_REGRESSION_BPS = 2_000
@@ -20,7 +20,7 @@ ARCH_TARGET_IR = min((DAY0_UNIVERSAL_SCORE * 85) // 100, DAY0_UNIVERSAL_SCORE - 
 
 DAY0_BOSS_MARKERS = {
     "verified_wasm_stage2_interp": 293_621,
-    "verified_wasm_day0_starter": 34_686,
+    "verified_wasm_day0_starter": 34_729,
     "wasmtime_cranelift": 33_667,
     "wasmi": 29_530,
     "wasmtime_winch": 12_369,
@@ -28,14 +28,14 @@ DAY0_BOSS_MARKERS = {
 }
 
 DAY0_WORKLOAD_SCORES = {
-    "simd_v128_kernel": 40_556,
-    "ieee754_float_kernel": 38_737,
-    "blake2s_rot_spill": 35_485,
-    "sfi_mem_streaming": 33_753,
-    "cfg_branch_sort": 30_971,
-    "int_alu_loops": 28_896,
-    "call_frames_recursion": 13_637,
-    "decode_validate_compile": 8_501,
+    "simd_v128_kernel": 40_549,
+    "ieee754_float_kernel": 38_733,
+    "blake2s_rot_spill": 35_755,
+    "sfi_mem_streaming": 33_877,
+    "cfg_branch_sort": 31_145,
+    "int_alu_loops": 29_054,
+    "call_frames_recursion": 13_658,
+    "decode_validate_compile": 8_504,
 }
 
 ROOT = Path(__file__).resolve().parents[1]

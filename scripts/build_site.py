@@ -162,15 +162,15 @@ baseline_ir = int(
     or manifest.get("lifecycle_layers", {}).get("day0_universal_score")
     or manifest.get("lifecycle_layers", {}).get("day0_cachegrind_baseline_ir")
     or (locks_doc or {}).get("day0_universal_score")
-    or 34_686
+    or 34_729
 )
 min_step_delta_ir = int(
     u_stage2.get("min_step_delta")
     or manifest.get("ratchet_min_step_delta")
     or manifest.get("ratchet_min_step_delta_ir", 250)
 )
-day0_mean_8 = int(ratchet_gate.get("mean_8") or u_stage2.get("day0_mean_8") or 28_817)
-day0_worst_8 = int(ratchet_gate.get("worst_8") or u_stage2.get("day0_worst_8") or 40_556)
+day0_mean_8 = int(ratchet_gate.get("mean_8") or u_stage2.get("day0_mean_8") or 28_909)
+day0_worst_8 = int(ratchet_gate.get("worst_8") or u_stage2.get("day0_worst_8") or 40_549)
 day0_worst_wl = str(ratchet_gate.get("worst_workload") or u_stage2.get("day0_worst_workload") or "simd_v128_kernel")
 boss_markers: dict[str, int] = dict(
     u_stage2.get("boss_markers")
@@ -184,7 +184,7 @@ boss_markers: dict[str, int] = dict(
     }
 )
 lock_count = len((locks_doc or {}).get("locked_sha256", {})) or 80
-redteam_total = int((redteam_doc or {}).get("total_exploits", 73))
+redteam_total = int((redteam_doc or {}).get("total_exploits", 87))
 redteam_caught = int((redteam_doc or {}).get("caught_exploits", redteam_total))
 
 # 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`) live socket counts
@@ -552,14 +552,14 @@ if not _wl_scores_map:
     _wl_scores_map = dict(
         u_stage2.get("day0_workload_scores")
         or {
-            "simd_v128_kernel": 40_556,
-            "ieee754_float_kernel": 38_737,
-            "blake2s_rot_spill": 35_485,
-            "sfi_mem_streaming": 33_753,
-            "cfg_branch_sort": 30_971,
-            "int_alu_loops": 28_896,
-            "call_frames_recursion": 13_637,
-            "decode_validate_compile": 8_501,
+            "simd_v128_kernel": 40_549,
+            "ieee754_float_kernel": 38_733,
+            "blake2s_rot_spill": 35_755,
+            "sfi_mem_streaming": 33_877,
+            "cfg_branch_sort": 31_145,
+            "int_alu_loops": 29_054,
+            "call_frames_recursion": 13_658,
+            "decode_validate_compile": 8_504,
         }
     )
 _sorted_bottlenecks = sorted(_wl_scores_map.items(), key=lambda kv: (-kv[1], kv[0]))

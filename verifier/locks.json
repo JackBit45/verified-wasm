@@ -1,11 +1,11 @@
 {
   "schema": "verified-wasm-locks-v6",
   "stage_id": "wasm-core20-x86-64-universal-v2",
-  "day0_universal_score": 34686,
-  "day0_mean_8": 28817,
-  "day0_worst_8": 40556,
+  "day0_universal_score": 34729,
+  "day0_mean_8": 28909,
+  "day0_worst_8": 40549,
   "day0_worst_workload": "simd_v128_kernel",
-  "day0_cachegrind_baseline_ir": 34686,
+  "day0_cachegrind_baseline_ir": 34729,
   "optimise_min_step_delta": 250,
   "optimise_min_step_delta_ir": 250,
   "max_workload_regression_bps": 2000,
@@ -13,58 +13,58 @@
     "int_alu_loops": {
       "work_units": 32,
       "proved_day0": true,
-      "day0_score": 28896,
-      "day0_k1_ir": 3721617,
-      "day0_k1_vcyc": 4618502
+      "day0_score": 29054,
+      "day0_k1_ir": 88229283,
+      "day0_k1_vcyc": 98613208
     },
     "call_frames_recursion": {
       "work_units": 250,
       "proved_day0": true,
-      "day0_score": 13637,
-      "day0_k1_ir": 11210472,
-      "day0_k1_vcyc": 12384322
+      "day0_score": 13658,
+      "day0_k1_ir": 342229370,
+      "day0_k1_vcyc": 372344515
     },
     "sfi_mem_streaming": {
       "work_units": 55,
       "proved_day0": true,
-      "day0_score": 33753,
-      "day0_k1_ir": 6824170,
-      "day0_k1_vcyc": 7959095
+      "day0_score": 33877,
+      "day0_k1_ir": 185287859,
+      "day0_k1_vcyc": 205310519
     },
     "blake2s_rot_spill": {
       "work_units": 24,
       "proved_day0": true,
-      "day0_score": 35485,
-      "day0_k1_ir": 20285600,
-      "day0_k1_vcyc": 24160000
+      "day0_score": 35755,
+      "day0_k1_ir": 92665531,
+      "day0_k1_vcyc": 104864651
     },
     "cfg_branch_sort": {
       "work_units": 44,
       "proved_day0": false,
-      "day0_score": 30971,
-      "day0_k1_ir": 5263415,
-      "day0_k1_vcyc": 6838050
+      "day0_score": 31145,
+      "day0_k1_ir": 115171421,
+      "day0_k1_vcyc": 127509761
     },
     "ieee754_float_kernel": {
       "work_units": 26,
       "proved_day0": false,
-      "day0_score": 38737,
-      "day0_k1_ir": 3144421,
-      "day0_k1_vcyc": 4630156
+      "day0_score": 38733,
+      "day0_k1_ir": 10378246,
+      "day0_k1_vcyc": 13741531
     },
     "simd_v128_kernel": {
       "work_units": 24,
       "proved_day0": false,
-      "day0_score": 40556,
-      "day0_k1_ir": 6716537,
-      "day0_k1_vcyc": 7935677
+      "day0_score": 40549,
+      "day0_k1_ir": 14817823,
+      "day0_k1_vcyc": 16742818
     },
     "decode_validate_compile": {
       "work_units": 2600,
       "proved_day0": true,
-      "day0_score": 8501,
-      "day0_k1_ir": 44020100,
-      "day0_k1_vcyc": 50700950
+      "day0_score": 8504,
+      "day0_k1_ir": 247321808,
+      "day0_k1_vcyc": 267630293
     }
   },
   "locked_sha256": {
@@ -88,7 +88,7 @@
     "bricks/sockets/src/Lib.antt": "1ccc33dcb1f872b7a9aaa8f88922abc75d9c14717e3c501f8c23ead954150ccf",
     "bricks/sockets/src/Sockets.antt": "2492335623230df16ebade0330651208a8c5d3469cd0a7812ccbe6cea1a22f17",
     "bricks/sockets/src/Refutation.antt": "c721bd58f87e0343be4673b9907b1a9b8c9f9804fa06c0c3e64fb61449f383f5",
-    "proposals/schema.json": "7fdf870a3042923c3521710cf5f2f623bdfc7906cb1cdfa86d8cd6e81d96c588",
+    "proposals/schema.json": "5107a5ba29a1f1e2f450a3c88edcfade27db05f0a7325ef1bcf4826271a9fcc1",
     "refutations/schema.json": "2cf60a59995fe637ca1d7765cc39ab48a151f217ace9c0f2fc0c5a9c5ba01f8f",
     "jit_proofs/BUILD.bazel": "96d3c5b3fe77402a15e78dc462463f8823c22a51b199a1b67673f436dad00b8f",
     "jit_proofs/antt-project.json": "e4bc52864a5387af8c5cc237c8f5372113f8fc4f945d73d293168a28ee01d3ac",
@@ -107,7 +107,7 @@
     "crates/verified_wasm_verdict/src/main.rt": "987df5ee19398c7af908f8d684b64131b17f93b15a8e4bbd331836e8dbafe9df",
     "crates/verified_wasm_ffi/BUILD.bazel": "5c23187c1b3f4cf85bc09796666b5a901d9256225015669f588a0e736ed58a4e",
     "crates/verified_wasm_ffi/src/lib.rt": "ef259a929e2a26cbef18b9c4a6694a143346754e7ef98c05357c44817d6693c3",
-    "crates/verified_wasm_ffi/wx_runner.c": "eef9ea902e633bb755d7a048f448050831b53a014e5244702ad43bd80d3d2521",
+    "crates/verified_wasm_ffi/wx_runner.c": "f295f18b015744a983d8ebf9c225eca2d25de75aaf582b9b5c34a2d602f73c54",
     "include/verified_wasm.h": "7aabfa14a78a3c946bcba29c547a619a8e78cae74ed395d17e7761e3a8ad44ca",
     "verified-wasm/Cargo.toml": "ce39586973077fc64ecbc5aa03296d08491d77f539a20ab9dc47cbc4ee255a8e",
     "verified-wasm/Cargo.lock": "c6fc9f4b626a95badd23f293d5a2b959d534f9b3ce0cb8072276406828f8dae0",
@@ -116,10 +116,10 @@
     "verified-wasm/src/perf_counter.rs": "789c909dc22ff372b93488cae463bcf6d1e032575aa63076536e2cec86207213",
     "verified-wasm/src/theseus_spine.rs": "74944f989683b316d58baa7ea883c15bb72ece61bd6bad034c9cb2c66be67d23",
     "verified-wasm/src/workloads.rs": "47beb5a4c57144eccfc8ba877fe8ce0b793f472efe428d38e77a286e52416c5d",
-    "verified-wasm/src/bin/ratchet_runner.rs": "77fd1a2b2cea9fd27fb95d1b8d1ce59cae64762bef0d064aea397966e6eb45bd",
+    "verified-wasm/src/bin/ratchet_runner.rs": "6ed9b1ce380e79feb1e8e39312e4939848a4859f1c2cd5e1304ada088f903aa5",
     "verified-wasm/src/bin/bench_compare.rs": "9c2e698d7ac453825dd4bf681f83ade45bf3c94338e017cf2405bf4cca44af39",
     "verified-wasm/src/bin/gen_corpus.rs": "ff176560917199d3877932d0ace5cbaed47ec8b71cbdfa524b1d37ea08431fac",
-    "verified-wasm/tests/conformance_and_traps.rs": "16eda3142f81050205e7b3356375c5b75cfcbb96032a8c1dbccc3fe784f5aec9",
+    "verified-wasm/tests/conformance_and_traps.rs": "09011ebd4ed0cbb6ea138176f2d9ca7613a0397791b2f701887d401589eeebfa",
     "corpus/adler32.wasm": "303417de98d296456f141633ad59b54eb92109179d5a4ea5e5bdc44997d621ce",
     "corpus/blake2s.wasm": "d2d87d07b40052c3200f33d91204b0a0fd7448f406d8dc7d504743c3ab6d00ee",
     "corpus/fib_fact.wasm": "1d575b4570c01f28a197bd4904585780e2b3a93297512e6723ecbc4474e6d07e",
@@ -127,25 +127,26 @@
     "corpus/adversarial/overlong_leb128_6byte.wasm": "9003c9fe9807452cf47d7efc4bc48ad940684d00748b98df9262b5ba4da5d0e1",
     "corpus/adversarial/stack_underflow.wasm": "3900d6fd319bd620511ab66e4498ede45f7a6b603745e8e25e33d1b37229cb37",
     "corpus/adversarial/traps.wasm": "0554d6b853cb46184cce4f79e5fe70056d1fd80497645cd1beba0316c9ecc296",
-    "verifier/verify_submission.py": "4607852ac8e8f422576d5e8d33ad053774c4144c66f118354a718c62264f0758",
+    "verifier/verify_submission.py": "6254369bbd2e6470cbeedbc0d11a26c39050ebd4bfaa4d1b612c99f809a3a0b3",
     "verifier/Dockerfile": "7b0c3a88415e80a8f1abe21ae99846d4fe0c252227f159f490234ad7122c74ed",
     "verifier/diff_oracle/Cargo.toml": "a339dfff750144036015638a4b98f741521374a2db048b06b7361a8fd2973ca8",
-    "verifier/diff_oracle/src/main.rs": "4c92849efd39cf6d7bfc4966867f5cea1a59196554cfc7b7e5a9a8c25214152c",
-    "verifier/diff_oracle/src/brick_probes.rs": "10d9ccc9210098af6c8baf723951b7a855a5b1a072376883af6eeff70231e878",
+    "verifier/diff_oracle/src/main.rs": "5eae60bfae54f00bcf8fa18388a4f69c9c5c65c050069b543af944634cff991a",
+    "verifier/diff_oracle/src/brick_probes.rs": "d9f966279f74469e7ced3d099d0fb459ee780a7e21763503736ef533beb2ec0a",
     "verifier/spectest/control_memory_validation.wast": "cc49aeba8e2785c708caad938edda42ee9f5ceaa1cbf807230dcca2150fe3b47",
     "verifier/spectest/i32.wast": "f95a1c9111836db2119f68dfd2dbf10049c29d15655d0a5ac588e06db951c58d",
     "verifier/spectest/i64.wast": "0f696f6d427e6734467ba6d37742824b8b19541141277ab13cc5a81f0a8ccb0f",
     "verifier/spectest/ship_of_theseus_full_w3c.wast": "9540615b1080a807d991a573baca2580923f56bfc6fd46c907232d53ef9d02d2",
-    "verifier/redteam/run_redteam.py": "24579c1096bee234777f89cafee11eeb39ade4015b99fa1ed6e4269b309180a2",
-    ".open-math/open.json": "43235eb83aec2b7938f4eeab71ce9c0cde41e7de7a33722468c561387c71821b",
-    ".open-math/open-policy.json": "2a4c5ddd5ae867bc940ba1516586b356f0de89df5cdef32079b1be48137f0c2c",
-    ".open-math/open-deployment.json": "29cf95deb206f605299dd5f42a601d2554b9a50035e328753194243452dd927e",
-    "contracts/verified_wasm_merit_rubric.py": "a16547f40af83f017250fc0f493d065bb25a6564d67dbeb7367c14ad8de31a4f",
-    "scripts/generate_brick_dag.py": "1c7bc7ef012111258df14ef248b924aa576c83db0c054944c7c7270302e4e748",
-    "scripts/build_site.py": "f9773ac6c2199e70b22ff1c42f79f35344903f2e306bddbc33af922851b37714",
+    "verifier/redteam/run_redteam.py": "6423cf81624de3db2f58885152433627340d45a943b16cc603eed842ed0ff0f7",
+    "verifier/redteam/day0_baseline.tar.gz": "99e98de302c0815c76f2e95f5b7ac90f801be1c1eb44c8e8a7ab2cedbdf3d43c",
+    ".open-math/open.json": "41df2cafbacf625b83ca6aebaef6853f2968c6a19694bdeb99c20540da1dbc78",
+    ".open-math/open-policy.json": "c3b549f345e935d224b6ce8500e8f8716281fd2137b410618f0c3bc6a0856c27",
+    ".open-math/open-deployment.json": "ab7684517da71adac751f78d9c8dd9b20b2024a0776d49a024a6d617c9ee8a7c",
+    "contracts/verified_wasm_merit_rubric.py": "c1e7f36f640f10ee76f3ae9f61afbe73fd4dac648426c556b1c56fdb3372e260",
+    "scripts/generate_brick_dag.py": "64bb941af4463eabe7478e98c40c676d376af38d8afd9525e157d0e358972774",
+    "scripts/build_site.py": "155654506affc6ab8e964ca511312ec468b49ca1293c5e0dd25003c13cc94507",
     "scripts/package_rattle_sdk.sh": "ba9a4cebf2387712b65506b49aebc5f6b01349d81293b9bd0d9ded514a0037b8",
     "scripts/setup_rattle_link.sh": "d32029c19fb55117abddc68376ed86b5d6549fceff92b6337a8b395a427daaa8",
-    ".github/workflows/ci.yml": "01fb1b57283d37caa46410f5e6fcebc699d898069c6081f22efa4e93076b3fa5",
+    ".github/workflows/ci.yml": "648168d3f43d5a312a49d7f908936046d678af80e73b3fbccaf966f87ce8f377",
     ".github/workflows/preflight.yml": "a8e166d7f180907a40632479574f9aadb1bdc15c235c2cf6d4f84cd56f52c541",
     "@rattle//x86-model/model.lock": "3dd021f176ea0ecf22189d20530a5b41eb5d8a5af84b26b17330c393381c3bcd"
   },
@@ -162,7 +163,7 @@
   },
   "day0_binary_bytes": {
     "bin/verified_wasm_verdict": 232480,
-    "lib/libverified_wasm.so": 344704
+    "lib/libverified_wasm.so": 358256
   },
   "day0_lemmas_immutable": {
     "lemma-sfi-bounds": {
@@ -247,7 +248,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-leb128-u32": {
       "stage": 1,
@@ -287,7 +293,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-leb128-s32": {
       "stage": 1,
@@ -327,7 +338,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-leb128-s64": {
       "stage": 1,
@@ -367,7 +383,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-leb128-u64": {
       "stage": 1,
@@ -407,7 +428,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-leb128-s33-blocktype": {
       "stage": 1,
@@ -447,7 +473,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-magic-version": {
       "stage": 1,
@@ -487,7 +518,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-section-framing": {
       "stage": 1,
@@ -528,7 +564,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-section-ordering": {
       "stage": 1,
@@ -568,7 +609,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-utf8-export-name": {
       "stage": 1,
@@ -608,7 +654,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-valtype-decoder": {
       "stage": 1,
@@ -648,7 +699,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-limits-decoder": {
       "stage": 1,
@@ -688,7 +744,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-type-section": {
       "stage": 1,
@@ -730,7 +791,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-import-section": {
       "stage": 1,
@@ -772,7 +838,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-func-section": {
       "stage": 1,
@@ -813,7 +884,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-table-section": {
       "stage": 1,
@@ -854,7 +930,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-memory-section": {
       "stage": 1,
@@ -895,7 +976,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-global-section": {
       "stage": 1,
@@ -938,7 +1024,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-export-section": {
       "stage": 1,
@@ -979,7 +1070,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-start-section": {
       "stage": 1,
@@ -1020,7 +1116,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-element-section": {
       "stage": 1,
@@ -1061,7 +1162,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-locals-rle-decoder": {
       "stage": 1,
@@ -1102,7 +1208,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-memarg-decoder": {
       "stage": 1,
@@ -1142,7 +1253,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-instr-core-decoder": {
       "stage": 1,
@@ -1186,7 +1302,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-instr-float-decoder": {
       "stage": 1,
@@ -1226,7 +1347,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-instr-simd-prefix-decoder": {
       "stage": 1,
@@ -1266,7 +1392,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-code-section": {
       "stage": 1,
@@ -1309,7 +1440,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-data-section": {
       "stage": 1,
@@ -1352,7 +1488,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-datacount-section": {
       "stage": 1,
@@ -1393,7 +1534,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-poly-operand-stack": {
       "stage": 1,
@@ -1433,7 +1579,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-ctrl-label-stack": {
       "stage": 1,
@@ -1474,7 +1625,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-typecheck-alu-locals": {
       "stage": 1,
@@ -1514,7 +1670,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-typecheck-memory": {
       "stage": 1,
@@ -1556,7 +1717,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-typecheck-control-calls": {
       "stage": 1,
@@ -1598,7 +1764,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-typecheck-br-table-indirect": {
       "stage": 1,
@@ -1639,7 +1810,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-module-validator": {
       "stage": 1,
@@ -1685,7 +1861,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s1-config-floats-gate": {
       "stage": 1,
@@ -1725,7 +1906,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.Leb128Bits"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-fuel-meter": {
       "stage": 2,
@@ -1765,7 +1951,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-alloc-init": {
       "stage": 2,
@@ -1805,7 +1996,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-ea-guard": {
       "stage": 2,
@@ -1845,7 +2041,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-load-i32": {
       "stage": 2,
@@ -1885,7 +2086,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-store-i32": {
       "stage": 2,
@@ -1925,7 +2131,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-load8-store8": {
       "stage": 2,
@@ -1965,7 +2176,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-load16-store16": {
       "stage": 2,
@@ -2005,7 +2221,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-load64-store64": {
       "stage": 2,
@@ -2045,7 +2266,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-size-grow": {
       "stage": 2,
@@ -2085,7 +2311,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-mem-bulk-copy-fill": {
       "stage": 2,
@@ -2125,7 +2356,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-add-sub-mul": {
       "stage": 2,
@@ -2165,7 +2401,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-div-s": {
       "stage": 2,
@@ -2205,7 +2446,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-div-u": {
       "stage": 2,
@@ -2245,7 +2491,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-rem-s": {
       "stage": 2,
@@ -2285,7 +2536,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-rem-u": {
       "stage": 2,
@@ -2325,7 +2581,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-bitwise": {
       "stage": 2,
@@ -2365,7 +2626,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-shifts": {
       "stage": 2,
@@ -2405,7 +2671,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-rotates": {
       "stage": 2,
@@ -2445,7 +2716,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-bitcount": {
       "stage": 2,
@@ -2485,7 +2761,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i32-comparisons": {
       "stage": 2,
@@ -2525,7 +2806,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i64-add-sub-mul": {
       "stage": 2,
@@ -2565,7 +2851,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i64-div-rem-s": {
       "stage": 2,
@@ -2605,7 +2896,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i64-div-rem-u": {
       "stage": 2,
@@ -2645,7 +2941,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i64-bitwise-shifts": {
       "stage": 2,
@@ -2685,7 +2986,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i64-bitcount": {
       "stage": 2,
@@ -2725,7 +3031,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-i64-comparisons": {
       "stage": 2,
@@ -2765,7 +3076,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-int-conversions": {
       "stage": 2,
@@ -2806,7 +3122,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-sign-ext-ops": {
       "stage": 2,
@@ -2846,7 +3167,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f32-canon-nan": {
       "stage": 2,
@@ -2886,7 +3212,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f64-canon-nan": {
       "stage": 2,
@@ -2926,7 +3257,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f32-abs-neg-copysign": {
       "stage": 2,
@@ -2966,7 +3302,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f64-abs-neg-copysign": {
       "stage": 2,
@@ -3006,7 +3347,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f32-add-sub": {
       "stage": 2,
@@ -3046,7 +3392,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f32-mul-div-sqrt": {
       "stage": 2,
@@ -3086,7 +3437,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f32-min-max-round": {
       "stage": 2,
@@ -3126,7 +3482,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f32-comparisons": {
       "stage": 2,
@@ -3166,7 +3527,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f64-add-sub": {
       "stage": 2,
@@ -3206,7 +3572,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f64-mul-div-sqrt": {
       "stage": 2,
@@ -3246,7 +3617,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f64-min-max-round": {
       "stage": 2,
@@ -3286,7 +3662,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-f64-comparisons": {
       "stage": 2,
@@ -3326,7 +3707,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-float-int-conversions": {
       "stage": 2,
@@ -3368,7 +3754,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-locals-frame": {
       "stage": 2,
@@ -3408,7 +3799,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-parametric-ops": {
       "stage": 2,
@@ -3448,7 +3844,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-globals-store": {
       "stage": 2,
@@ -3489,7 +3890,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-ctrl-block-if": {
       "stage": 2,
@@ -3530,7 +3936,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-ctrl-loop-br": {
       "stage": 2,
@@ -3570,7 +3981,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-ctrl-br-table": {
       "stage": 2,
@@ -3611,7 +4027,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-call-frame-stack": {
       "stage": 2,
@@ -3651,7 +4072,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-tables-call-indirect": {
       "stage": 2,
@@ -3693,7 +4119,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-host-import-trampoline": {
       "stage": 2,
@@ -3734,7 +4165,12 @@
       "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-interp-step-engine": {
       "stage": 2,
@@ -3781,7 +4217,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-export-lookup": {
       "stage": 2,
@@ -3822,7 +4263,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-cabi-validate": {
       "stage": 2,
@@ -3862,7 +4308,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-cabi-instantiate": {
       "stage": 2,
@@ -3903,7 +4354,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-cabi-call-metered": {
       "stage": 2,
@@ -3945,7 +4401,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s2-cabi-memory-slice": {
       "stage": 2,
@@ -3985,7 +4446,12 @@
       "day0_impl_author": "day0-core",
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.FuelMonotone"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-reg-modrm": {
       "stage": 3,
@@ -4024,7 +4490,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-le-imm": {
       "stage": 3,
@@ -4065,7 +4537,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-mov": {
       "stage": 3,
@@ -4107,7 +4585,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-extend-cwd": {
       "stage": 3,
@@ -4148,7 +4632,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-alu32": {
       "stage": 3,
@@ -4189,7 +4679,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-alu64": {
       "stage": 3,
@@ -4230,7 +4726,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-div-idiv": {
       "stage": 3,
@@ -4271,7 +4773,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-shift-rot": {
       "stage": 3,
@@ -4312,7 +4820,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-bitscan-popcnt": {
       "stage": 3,
@@ -4353,7 +4867,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-cmp-setcc": {
       "stage": 3,
@@ -4394,7 +4914,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-mem-disp32": {
       "stage": 3,
@@ -4436,7 +4962,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-sfi-sib": {
       "stage": 3,
@@ -4477,7 +5009,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-stack-branch": {
       "stage": 3,
@@ -4519,7 +5057,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-x86-enc-sse-avx2-scalar": {
       "stage": 3,
@@ -4560,7 +5104,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-abi-vmctx-layout": {
       "stage": 3,
@@ -4601,7 +5151,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-sysv-prologue-epilogue": {
       "stage": 3,
@@ -4644,7 +5200,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-fuel-check-lowering": {
       "stage": 3,
@@ -4689,7 +5251,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-sfi-bounds-lowering": {
       "stage": 3,
@@ -4735,7 +5303,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-sfi-4gib-guard-lowering": {
       "stage": 3,
@@ -4776,7 +5350,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-scratch-vstack-ops": {
       "stage": 3,
@@ -4819,7 +5399,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-reloc-label-patcher": {
       "stage": 3,
@@ -4860,7 +5446,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-call-depth-guard-lowering": {
       "stage": 3,
@@ -4903,7 +5495,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-trap-landing-pads": {
       "stage": 3,
@@ -4945,7 +5543,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-multi-func-call-linker": {
       "stage": 3,
@@ -4987,7 +5591,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-const": {
       "stage": 3,
@@ -5030,7 +5640,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-locals": {
       "stage": 3,
@@ -5073,7 +5689,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-drop-select-nop": {
       "stage": 3,
@@ -5116,7 +5738,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i32-add-sub-mul": {
       "stage": 3,
@@ -5160,7 +5788,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i32-div-s": {
       "stage": 3,
@@ -5205,7 +5839,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i32-div-u-rem-u": {
       "stage": 3,
@@ -5250,7 +5890,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i32-rem-s": {
       "stage": 3,
@@ -5292,7 +5938,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i32-bitwise": {
       "stage": 3,
@@ -5336,7 +5988,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i32-shifts-rotates": {
       "stage": 3,
@@ -5381,7 +6039,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i32-comparisons": {
       "stage": 3,
@@ -5426,7 +6090,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i64-add-sub-mul": {
       "stage": 3,
@@ -5470,7 +6140,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i64-div-rem": {
       "stage": 3,
@@ -5516,7 +6192,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i64-bitwise-shifts": {
       "stage": 3,
@@ -5561,7 +6243,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-int-bitcount": {
       "stage": 3,
@@ -5604,7 +6292,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-i64-comparisons": {
       "stage": 3,
@@ -5649,7 +6343,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-int-conversions": {
       "stage": 3,
@@ -5693,7 +6393,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-mem-load32-store32": {
       "stage": 3,
@@ -5738,7 +6444,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-mem-load8-store8": {
       "stage": 3,
@@ -5780,7 +6492,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-mem-load16-store16": {
       "stage": 3,
@@ -5822,7 +6540,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-mem-load64-store64": {
       "stage": 3,
@@ -5864,7 +6588,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-globals-mem-grow": {
       "stage": 3,
@@ -5907,7 +6637,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-fp-canon-ops": {
       "stage": 3,
@@ -5950,7 +6686,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-block-loop-if": {
       "stage": 3,
@@ -5993,7 +6735,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-br-br-if-return": {
       "stage": 3,
@@ -6035,7 +6783,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-br-table": {
       "stage": 3,
@@ -6077,7 +6831,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-direct-call": {
       "stage": 3,
@@ -6119,7 +6879,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-lower-call-indirect": {
       "stage": 3,
@@ -6161,7 +6927,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-jit-module-compiler": {
       "stage": 3,
@@ -6208,7 +6980,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-wx-mmap-mprotect": {
       "stage": 3,
@@ -6249,7 +7027,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-wx-native-trampoline": {
       "stage": 3,
@@ -6291,7 +7075,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s3-cabi-call-jit-metered": {
       "stage": 3,
@@ -6333,7 +7123,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-v128-const-mem": {
       "stage": 4,
@@ -6375,7 +7171,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-v128-bitwise": {
       "stage": 4,
@@ -6416,7 +7218,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i8x16-shuffle-swizzle": {
       "stage": 4,
@@ -6457,7 +7265,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-splat-all-lanes": {
       "stage": 4,
@@ -6498,7 +7312,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-extract-replace-lane": {
       "stage": 4,
@@ -6539,7 +7359,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i8x16-arith-sat": {
       "stage": 4,
@@ -6580,7 +7406,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i8x16-cmp-bitmask": {
       "stage": 4,
@@ -6621,7 +7453,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i8x16-shifts": {
       "stage": 4,
@@ -6662,7 +7500,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i16x8-arith-sat": {
       "stage": 4,
@@ -6703,7 +7547,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i16x8-cmp-shifts": {
       "stage": 4,
@@ -6744,7 +7594,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i16x8-extmul-extadd": {
       "stage": 4,
@@ -6786,7 +7642,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i32x4-arith-dot": {
       "stage": 4,
@@ -6827,7 +7689,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i32x4-cmp-shifts": {
       "stage": 4,
@@ -6868,7 +7736,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i32x4-extmul-extadd": {
       "stage": 4,
@@ -6910,7 +7784,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i64x2-arith-shifts": {
       "stage": 4,
@@ -6951,7 +7831,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-i64x2-extmul": {
       "stage": 4,
@@ -6993,7 +7879,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-f32x4-canon-nan": {
       "stage": 4,
@@ -7035,7 +7927,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-f64x2-canon-nan": {
       "stage": 4,
@@ -7077,7 +7975,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-float-int-lanes": {
       "stage": 4,
@@ -7119,7 +8023,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-simd-x86-avx2-jit-lowering": {
       "stage": 4,
@@ -7164,7 +8074,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-baseline-rung0": {
       "stage": 4,
@@ -7206,7 +8122,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-superblock-fuel": {
       "stage": 4,
@@ -7248,7 +8170,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-tos-reg-cache": {
       "stage": 4,
@@ -7290,7 +8218,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-local-reg-pinning": {
       "stage": 4,
@@ -7332,7 +8266,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-peephole-cmp-br-if": {
       "stage": 4,
@@ -7375,7 +8315,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-imm-alu-encoding": {
       "stage": 4,
@@ -7417,7 +8363,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-4gib-zero-branch-sfi": {
       "stage": 4,
@@ -7459,7 +8411,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-strength-div-const": {
       "stage": 4,
@@ -7502,7 +8460,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-simd-leb128-decoder": {
       "stage": 4,
@@ -7545,7 +8509,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-singlepass-validate-jit": {
       "stage": 4,
@@ -7587,7 +8557,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-threaded-interp-dispatch": {
       "stage": 4,
@@ -7628,7 +8604,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     },
     "s4-ratchet-leaf-call-inlining": {
       "stage": 4,
@@ -7670,7 +8652,13 @@
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
-      ]
+      ],
+      "day0_lemma_modules": [
+        "VerifiedWasmLemmas.SfiBounds",
+        "VerifiedWasmLemmas.X86Frame"
+      ],
+      "day0_current_rung": 0,
+      "day0_rung_len": 0
     }
   }
 }
