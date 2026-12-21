@@ -33,7 +33,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: MuncleUscles/pnp.fun
-          ref: ec93fb956f311132ace099720a9920038e09c8a7
+          ref: ad5f0fa6b066e4d62911d3eb0a3ec655e5f7fd72
           path: protocol
           persist-credentials: false
           fetch-depth: 1
@@ -74,7 +74,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           repository: MuncleUscles/pnp.fun
-          ref: ec93fb956f311132ace099720a9920038e09c8a7
+          ref: ad5f0fa6b066e4d62911d3eb0a3ec655e5f7fd72
           path: protocol
           persist-credentials: false
           fetch-depth: 1
