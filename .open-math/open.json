@@ -6,11 +6,11 @@
   "lockup": "verifiedwasm \u00b7 runs on pnp.fun",
   "repository": "MuncleUscles/verified-wasm",
   "stage": {
-    "id": "wasm-core20-x86-64-universal-v2",
+    "id": "wasm-core20-x86-64-universal-9w-v2",
     "metric": "cg_universal_score",
-    "formula": "(mean_8 + worst_8) // 2",
+    "formula": "(mean_9 + worst_9) // 2",
     "differential": "(K=5 - K=1) // 4",
-    "day0StandingScore": 34728,
+    "day0StandingScore": 34514,
     "minStepDelta": 250
   },
   "lifecycle": {
@@ -33,7 +33,7 @@
     "machineModel": "x86-model",
     "dualKernelCheck": "antt-core --kernel both",
     "differentialOracle": "W3C spectest (.wast) + 56 per-brick probes + 12,000 wasm-smith modules vs wasmtime",
-    "deterministicMetric": "8-workload (K=5 - K=1) // 4 Valgrind Cachegrind 13-counter virtual cycles cg_universal_score = (mean_8 + worst_8) // 2 + perf instructions:u"
+    "deterministicMetric": "9-workload (K=5 - K=1) // 4 Valgrind Cachegrind 13-counter virtual cycles cg_universal_score = (mean_9 + worst_9) // 2 + perf instructions:u"
   },
   "bricksManifest": "bricks/manifest.json",
   "lemmasManifest": "lemmas/manifest.json",
@@ -42,7 +42,7 @@
   "refutationsDir": "refutations/",
   "policy": {
     "path": ".open-math/open-policy.json",
-    "version": 10,
-    "sha256": "ca5e3e0f636bf3ef3aab4fe39fc8192617b05c055b561de0eb1b73059dde0e0d"
+    "version": 11,
+    "sha256": "09a388f27e74400eb9a01bc28e43c29119a37a9ec8ab45691ec26c54a88de859"
   }
 }

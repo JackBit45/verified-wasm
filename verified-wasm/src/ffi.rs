@@ -50,7 +50,14 @@ static LIB: OnceLock<Result<VerifiedWasmLib, String>> = OnceLock::new();
 fn candidate_paths() -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Ok(p) = std::env::var("VERIFIED_WASM_LIB_PATH") {
-        out.push(PathBuf::from(p));
+        if !p.is_empty() {
+            out.push(PathBuf::from(p));
+        }
+    }
+    if let Ok(dir) = std::env::var("VERIFIED_WASM_LIB_DIR") {
+        if !dir.is_empty() {
+            out.push(PathBuf::from(dir).join("libverified_wasm.so"));
+        }
     }
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     if let Some(repo_root) = manifest_dir.parent() {
@@ -59,6 +66,11 @@ fn candidate_paths() -> Vec<PathBuf> {
     }
     out.push(PathBuf::from("lib/libverified_wasm.so"));
     out.push(PathBuf::from("/opt/verified-wasm/lib/libverified_wasm.so"));
+    if let Some(prebuilt) = crate::PREBUILT_SO_PATH {
+        if !prebuilt.is_empty() {
+            out.push(PathBuf::from(prebuilt));
+        }
+    }
     out
 }
 

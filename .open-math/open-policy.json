@@ -1,5 +1,5 @@
 {
-  "policyVersion": 10,
+  "policyVersion": 11,
   "trackKind": "equivalence-ratchet-v2",
   "initiative": "VerifiedWasm",
   "domain": "https://verifiedwasm.org",
@@ -12,19 +12,17 @@
   "ratchetMinStepDeltaIr": 250,
   "maxWorkloadRegressionBps": 2000,
   "maxK135NonlinearityBps": 1500,
-  "day0UniversalScore": 34728,
-  "day0Mean8": 28911,
-  "day0Worst8": 40546,
+  "day0UniversalScore": 34514,
   "day0WorstWorkload": "simd_v128_kernel",
-  "day0CachegrindBaselineIr": 34728,
+  "day0CachegrindBaselineIr": 34514,
   "maxDirectDependencies": 8,
   "proposalsDir": "proposals/",
   "proposalsSchema": "proposals/schema.json",
   "stage": {
-    "id": "wasm-core20-x86-64-universal-v2",
-    "name": "Stage 2 Universal 8-Workload W3C Core 2.0 + v128 Realism Scoreboard",
+    "id": "wasm-core20-x86-64-universal-9w-v2",
+    "name": "Stage 2 Universal 9-Workload W3C Core 2.0 + v128 Realism Scoreboard",
     "metric": "cg_universal_score",
-    "formula": "(mean_8 + worst_8) // 2",
+    "formula": "(mean_9 + worst_9) // 2",
     "virtualCyclesFormula": "ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds",
     "differential": "(K=5 - K=1) // 4",
     "cacheGeometry": {
@@ -39,74 +37,80 @@
         "slug": "int_alu_loops",
         "workUnits": 32,
         "provedDay0": true,
-        "day0Score": 29055
+        "day0Score": 28919
       },
       {
         "slug": "call_frames_recursion",
         "workUnits": 250,
         "provedDay0": true,
-        "day0Score": 13658
+        "day0Score": 13640
       },
       {
         "slug": "sfi_mem_streaming",
         "workUnits": 55,
         "provedDay0": true,
-        "day0Score": 33880
+        "day0Score": 33780
       },
       {
         "slug": "blake2s_rot_spill",
         "workUnits": 24,
         "provedDay0": true,
-        "day0Score": 35763
+        "day0Score": 35548
       },
       {
         "slug": "cfg_branch_sort",
         "workUnits": 44,
         "provedDay0": false,
-        "day0Score": 31150
+        "day0Score": 31027
       },
       {
         "slug": "ieee754_float_kernel",
         "workUnits": 26,
         "provedDay0": false,
-        "day0Score": 38735
+        "day0Score": 38737
       },
       {
         "slug": "simd_v128_kernel",
         "workUnits": 24,
         "provedDay0": false,
-        "day0Score": 40546
+        "day0Score": 40557
       },
       {
         "slug": "decode_validate_compile",
         "workUnits": 2600,
         "provedDay0": true,
-        "day0Score": 8504
+        "day0Score": 3473
+      },
+      {
+        "slug": "adversarial_wasm_torture",
+        "workUnits": 24,
+        "provedDay0": true,
+        "day0Score": 30569
       }
     ],
     "bossMarkers": {
-      "verified_wasm_stage2_interp": 293621,
-      "verified_wasm_day0_starter": 34728,
-      "wasmtime_cranelift": 33667,
-      "wasmi": 29530,
-      "wasmtime_winch": 12369,
-      "wasmtime_cranelift_exec_mean7": 2620
+      "verified_wasm_stage2_interp": 165392,
+      "verified_wasm_day0_starter": 34514,
+      "wasmtime_cranelift": 33284,
+      "wasmi": 29528,
+      "wasmtime_winch": 12212,
+      "wasmtime_cranelift_exec_mean8": 2630
     }
   },
   "ratchets": {
     "primary": {
-      "id": "wasm-core20-x86-64-universal-v2",
+      "id": "wasm-core20-x86-64-universal-9w-v2",
       "metric": "cg_universal_score",
-      "formula": "(mean_8 + worst_8) // 2",
+      "formula": "(mean_9 + worst_9) // 2",
       "direction": "minimize",
-      "standingScore": 34728,
+      "standingScore": 34514,
       "minImprovementBps": 200,
       "minStepDelta": 250,
       "maxWorkloadRegressionBps": 2000,
       "stretchTargets": {
-        "step_2pct_1x": 34033,
-        "leap_6pct_2x": 32644,
-        "architectural_15pct_4x": 29518
+        "step_2pct_1x": 33823,
+        "leap_6pct_2x": 32443,
+        "architectural_15pct_4x": 29336
       },
       "multipliers": {
         "step": 1.0,
@@ -254,7 +258,10 @@
       "refutations/schema.json",
       "verifier/",
       ".open-math/"
-    ]
+    ],
+    "soundnessCtfEntrypoint": "python3 verifier/verify_submission.py --mode soundness-ctf"
   },
-  "juryRubric": "contracts/verified_wasm_merit_rubric.py"
+  "juryRubric": "contracts/verified_wasm_merit_rubric.py",
+  "day0Mean9": 28472,
+  "day0Worst9": 40557
 }

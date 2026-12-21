@@ -10,7 +10,7 @@
 //! across all 8 orthogonal W3C WebAssembly workloads under BOTH:
 //!   - Pinned-core hardware PMU (`instructions:u` + `rdtscp` median cycles via `(K=5 - K=1) / 4`), and
 //!   - Deterministic Valgrind Cachegrind 13-counter virtual cycles (`ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds`)
-//!     using the Universal `(mean_8 + worst_8) // 2` scoreboard (`wasm-core20-x86-64-universal-v2`).
+//!     using the Universal `(mean_9 + worst_9) // 2` scoreboard (`wasm-core20-x86-64-universal-9w-v2`).
 
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -26,7 +26,7 @@ use verified_wasm::perf_counter::{
 use verified_wasm::workloads::{
     WAT_BLAKE2S, WAT_CALL_FRAMES_RECURSION, WAT_CFG_BR_TABLE, WAT_CFG_SHELLSORT,
     WAT_IEEE754_FLOAT_KERNEL, WAT_INT_ALU_LOOPS, WAT_SFI_MEM_STREAMING, WAT_SIMD_V128_KERNEL,
-    WAT_SIMD_V128_WINCH_SCALAR_LANES, WORKLOAD_SLUGS, build_salted_compile_bundle,
+    WAT_SIMD_V128_WINCH_SCALAR_LANES, WORKLOAD_SLUGS, build_salted_compile_bundle, build_wat_adversarial_wasm_torture, reference_adversarial_wasm_torture,
     build_wat_blake2s_rot_spill, reference_call_frames_recursion, reference_cfg_branch_sort,
     reference_ieee754_float_kernel, reference_int_alu_loops, reference_sfi_mem_streaming,
     reference_simd_v128_kernel, rep_salt, splitmix64,
@@ -79,8 +79,8 @@ struct EngineSummary {
     engine: String,
     engine_id: String,
     universal_score: u64,
-    mean_8: u64,
-    worst_8: u64,
+    mean_9: u64,
+    worst_9: u64,
     worst_workload: String,
     validation_mb_per_s: f64,
     compile_latency_us: f64,
@@ -107,8 +107,8 @@ struct CachegrindWorkloadScore {
 #[derive(Serialize, Clone, Debug)]
 struct CachegrindEngineScoreboard {
     universal_score: u64,
-    mean_8: u64,
-    worst_8: u64,
+    mean_9: u64,
+    worst_9: u64,
     worst_workload: String,
     bottleneck_queue: Vec<String>,
     workloads: BTreeMap<String, CachegrindWorkloadScore>,
@@ -133,8 +133,8 @@ struct UniversalStage2Config {
     max_workload_regression_bps: u64,
     compile_bundle_wasm_bytes: usize,
     day0_universal_score: u64,
-    day0_mean_8: u64,
-    day0_worst_8: u64,
+    day0_mean_9: u64,
+    day0_worst_9: u64,
     day0_worst_workload: String,
     day0_bottleneck_queue: Vec<String>,
     stretch_targets: StretchTargetsDoc,
@@ -201,6 +201,12 @@ fn workload_meta(slug: &str) -> (u64, &'static str, &'static str, bool) {
             2_600,
             "decode_validate_compile(65-fn 22 KiB Wasm)",
             "Binary .wasm LEB128 decode + polymorphic stack validation + x86-64 JIT compile",
+            true,
+        ),
+        "adversarial_wasm_torture" => (
+            24,
+            "adversarial_wasm_torture(48-local + CFG + SFI)",
+            "48-local spill ring, nested CFG diamonds, sub-word SFI loads/stores, signed div_s/rem_s & 6-arg calls",
             true,
         ),
         _ => panic!("unknown workload {slug}"),
@@ -486,7 +492,7 @@ fn measure_all_cachegrind(
     );
     let idx_atomic = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
-        for worker_id in 0..8 {
+        for worker_id in 0..4 {
             let jobs_ref = &jobs;
             let idx_ref = &idx_atomic;
             let res_ref = &results_mutex;
@@ -561,18 +567,18 @@ fn measure_all_cachegrind(
                 },
             );
         }
-        let mean_8 = scores.iter().map(|(_, s)| *s).sum::<u64>() / 8;
+        let mean_9 = scores.iter().map(|(_, s)| *s).sum::<u64>() / 9;
         let mut sorted_q = scores.clone();
         sorted_q.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-        let (worst_workload, worst_8) = sorted_q[0].clone();
-        let universal_score = (mean_8 + worst_8) / 2;
+        let (worst_workload, worst_9) = sorted_q[0].clone();
+        let universal_score = (mean_9 + worst_9) / 2;
         let bottleneck_queue = sorted_q.into_iter().map(|(w, _)| w).collect();
         out_map.insert(
             e.to_string(),
             CachegrindEngineScoreboard {
                 universal_score,
-                mean_8,
-                worst_8,
+                mean_9,
+                worst_9,
                 worst_workload,
                 bottleneck_queue,
                 workloads: wl_map,
@@ -648,7 +654,7 @@ fn main() {
         "Build `ratchet_runner` with `--features verified-wasm/bench-engines` before running `bench_compare`"
     );
 
-    println!("Running 80-invocation deterministic Valgrind Cachegrind Stage-2 Universal matrix...");
+    println!("Running 90-invocation deterministic Valgrind Cachegrind Stage-2 Universal matrix...");
     let cg_map = measure_all_cachegrind(&ratchet_bin, repo_root);
 
     let blake_wasm = wat::parse_str(WAT_BLAKE2S).unwrap();
@@ -733,8 +739,8 @@ fn main() {
     let (sample_bundle, _, _) = build_salted_compile_bundle(rep_salt(BENCH_SALT, 0));
     let compile_bundle_wasm_bytes = sample_bundle.len();
 
-    println!("Measuring pinned-core hardware PMU (K=5 - K=1)/4 across all 8 workloads...");
-    let mut workload_results = Vec::with_capacity(8);
+    println!("Measuring pinned-core hardware PMU (K=5 - K=1)/4 across all 9 workloads...");
+    let mut workload_results = Vec::with_capacity(9);
 
     for &slug in &WORKLOAD_SLUGS {
         let (wu, label, _, proved_day0) = workload_meta(slug);
@@ -1253,6 +1259,69 @@ fn main() {
                     }),
                 )
             }
+            "adversarial_wasm_torture" => {
+                let wasm = wat::parse_str(build_wat_adversarial_wasm_torture()).unwrap();
+                let slots: Vec<(Vec<u8>, i64)> = (0..NUM_REP_SLOTS)
+                    .map(|r| {
+                        let p = make_salted_bytes(rep_salt(BENCH_SALT, r) ^ 0xD1B5_4A32_D192_ED03, 512);
+                        let (exp, _) = reference_adversarial_wasm_torture(&p);
+                        (p, exp)
+                    })
+                    .collect();
+                let mut vwi = PreparedVw::new(&wasm, ExecMode::Interpreter);
+                let mut vwj = PreparedVw::new(&wasm, ExecMode::VerifiedJit);
+
+                let wm = wasmi::Module::new(&wasmi_eng, &wasm).unwrap();
+                let mut ws = wasmi::Store::new(&wasmi_eng, ());
+                ws.set_fuel(CALL_FUEL).unwrap();
+                let wi = wasmi::Linker::<()>::new(&wasmi_eng).instantiate(&mut ws, &wm).unwrap().start(&mut ws).unwrap();
+                let wm_mem = wi.get_memory(&ws, "memory").unwrap();
+                let wf = wi.get_typed_func::<(i32, i32, i32), i64>(&ws, "adversarial_wasm_torture").unwrap();
+
+                let wnm = wasmtime::Module::new(&winch_eng, &wasm).unwrap();
+                let mut wns = wasmtime::Store::new(&winch_eng, ());
+                wns.set_fuel(CALL_FUEL).unwrap();
+                let wni_i = wasmtime::Instance::new(&mut wns, &wnm, &[]).unwrap();
+                let wn_mem = wni_i.get_memory(&mut wns, "memory").unwrap();
+                let wnf = wni_i.get_typed_func::<(i32, i32, i32), i64>(&mut wns, "adversarial_wasm_torture").unwrap();
+
+                let clm = wasmtime::Module::new(&clift_eng, &wasm).unwrap();
+                let mut cls = wasmtime::Store::new(&clift_eng, ());
+                cls.set_fuel(CALL_FUEL).unwrap();
+                let cli_i = wasmtime::Instance::new(&mut cls, &clm, &[]).unwrap();
+                let cl_mem = cli_i.get_memory(&mut cls, "memory").unwrap();
+                let clf = cli_i.get_typed_func::<(i32, i32, i32), i64>(&mut cls, "adversarial_wasm_torture").unwrap();
+
+                (
+                    format!("0x{:016x}", slots[0].1 as u64),
+                    measure_delta(pmu.as_ref(), |r| {
+                        let (ref p, exp) = slots[r % NUM_REP_SLOTS];
+                        assert_eq!(vwi.call_with_mem(Some((0, p)), "adversarial_wasm_torture", &[Value::I32(0), Value::I32(512), Value::I32(1024)]), Value::I64(exp));
+                    }),
+                    measure_delta(pmu.as_ref(), |r| {
+                        let (ref p, exp) = slots[r % NUM_REP_SLOTS];
+                        assert_eq!(vwj.call_with_mem(Some((0, p)), "adversarial_wasm_torture", &[Value::I32(0), Value::I32(512), Value::I32(1024)]), Value::I64(exp));
+                    }),
+                    measure_delta(pmu.as_ref(), |r| {
+                        let (ref p, exp) = slots[r % NUM_REP_SLOTS];
+                        wm_mem.write(&mut ws, 0, p).unwrap();
+                        ws.set_fuel(CALL_FUEL).unwrap();
+                        assert_eq!(wf.call(&mut ws, (0, 512, 1024)).unwrap(), exp);
+                    }),
+                    measure_delta(pmu.as_ref(), |r| {
+                        let (ref p, exp) = slots[r % NUM_REP_SLOTS];
+                        wn_mem.write(&mut wns, 0, p).unwrap();
+                        wns.set_fuel(CALL_FUEL).unwrap();
+                        assert_eq!(wnf.call(&mut wns, (0, 512, 1024)).unwrap(), exp);
+                    }),
+                    measure_delta(pmu.as_ref(), |r| {
+                        let (ref p, exp) = slots[r % NUM_REP_SLOTS];
+                        cl_mem.write(&mut cls, 0, p).unwrap();
+                        cls.set_fuel(CALL_FUEL).unwrap();
+                        assert_eq!(clf.call(&mut cls, (0, 512, 1024)).unwrap(), exp);
+                    }),
+                )
+            }
             _ => unreachable!(),
         };
 
@@ -1294,13 +1363,13 @@ fn main() {
         architectural_15pct_4x: ((s * 85) / 100).min(s - MIN_STEP_DELTA),
     };
 
-    let cranelift_exec_mean_7 = clift_cg
+    let cranelift_exec_mean_8 = clift_cg
         .workloads
         .iter()
         .filter(|(k, _)| k.as_str() != "decode_validate_compile")
         .map(|(_, v)| v.score)
         .sum::<u64>()
-        / 7;
+        / 8;
 
     let mut boss_markers = BTreeMap::new();
     boss_markers.insert("verified_wasm_stage2_interp".into(), interp_cg.universal_score);
@@ -1308,7 +1377,7 @@ fn main() {
     boss_markers.insert("wasmtime_cranelift".into(), clift_cg.universal_score);
     boss_markers.insert("wasmi".into(), wasmi_cg.universal_score);
     boss_markers.insert("wasmtime_winch".into(), winch_cg.universal_score);
-    boss_markers.insert("wasmtime_cranelift_exec_mean7".into(), cranelift_exec_mean_7);
+    boss_markers.insert("wasmtime_cranelift_exec_mean8".into(), cranelift_exec_mean_8);
 
     let workload_specs = WORKLOAD_SLUGS
         .iter()
@@ -1324,9 +1393,9 @@ fn main() {
         .collect();
 
     let universal_ratchet_stage2 = UniversalStage2Config {
-        stage_id: "wasm-core20-x86-64-universal-v2".into(),
+        stage_id: "wasm-core20-x86-64-universal-9w-v2".into(),
         metric: "cg_universal_score".into(),
-        formula: "(mean_8 + worst_8) // 2".into(),
+        formula: "(mean_9 + worst_9) // 2".into(),
         virtual_cycles_formula: "ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds".into(),
         differential: "(K=5 - K=1) // 4".into(),
         canonical_salt: BENCH_SALT_HEX.into(),
@@ -1334,8 +1403,8 @@ fn main() {
         max_workload_regression_bps: MAX_WORKLOAD_REGRESSION_BPS,
         compile_bundle_wasm_bytes,
         day0_universal_score: jit_cg.universal_score,
-        day0_mean_8: jit_cg.mean_8,
-        day0_worst_8: jit_cg.worst_8,
+        day0_mean_9: jit_cg.mean_9,
+        day0_worst_9: jit_cg.worst_9,
         day0_worst_workload: jit_cg.worst_workload.clone(),
         day0_bottleneck_queue: jit_cg.bottleneck_queue.clone(),
         stretch_targets,
@@ -1354,8 +1423,8 @@ fn main() {
                 engine: "VerifiedWasm Stage 2 (Proved Interpreter)".into(),
                 engine_id: "verified_interp".into(),
                 universal_score: interp_cg.universal_score,
-                mean_8: interp_cg.mean_8,
-                worst_8: interp_cg.worst_8,
+                mean_9: interp_cg.mean_9,
+                worst_9: interp_cg.worst_9,
                 worst_workload: interp_cg.worst_workload.clone(),
                 validation_mb_per_s: (vw_val_mbs * 10.0).round() / 10.0,
                 compile_latency_us: (vw_compile_us * 10.0).round() / 10.0,
@@ -1366,8 +1435,8 @@ fn main() {
                 engine: "VerifiedWasm Stage 3 (Proved x86-64 JIT)".into(),
                 engine_id: "verified_jit".into(),
                 universal_score: jit_cg.universal_score,
-                mean_8: jit_cg.mean_8,
-                worst_8: jit_cg.worst_8,
+                mean_9: jit_cg.mean_9,
+                worst_9: jit_cg.worst_9,
                 worst_workload: jit_cg.worst_workload.clone(),
                 validation_mb_per_s: (vw_val_mbs * 10.0).round() / 10.0,
                 compile_latency_us: (vw_compile_us * 10.0).round() / 10.0,
@@ -1378,8 +1447,8 @@ fn main() {
                 engine: "wasmi 0.45 (Unverified Rust Interpreter)".into(),
                 engine_id: "wasmi".into(),
                 universal_score: wasmi_cg.universal_score,
-                mean_8: wasmi_cg.mean_8,
-                worst_8: wasmi_cg.worst_8,
+                mean_9: wasmi_cg.mean_9,
+                worst_9: wasmi_cg.worst_9,
                 worst_workload: wasmi_cg.worst_workload.clone(),
                 validation_mb_per_s: (wasmi_val_mbs * 10.0).round() / 10.0,
                 compile_latency_us: (wasmi_compile_us * 10.0).round() / 10.0,
@@ -1390,8 +1459,8 @@ fn main() {
                 engine: "Wasmtime 29 Winch (Unverified Baseline JIT)".into(),
                 engine_id: "wasmtime_winch".into(),
                 universal_score: winch_cg.universal_score,
-                mean_8: winch_cg.mean_8,
-                worst_8: winch_cg.worst_8,
+                mean_9: winch_cg.mean_9,
+                worst_9: winch_cg.worst_9,
                 worst_workload: winch_cg.worst_workload.clone(),
                 validation_mb_per_s: (wt_val_mbs * 10.0).round() / 10.0,
                 compile_latency_us: (winch_compile_us * 10.0).round() / 10.0,
@@ -1402,8 +1471,8 @@ fn main() {
                 engine: "Wasmtime 29 Cranelift (Unverified Opt JIT)".into(),
                 engine_id: "wasmtime_cranelift".into(),
                 universal_score: clift_cg.universal_score,
-                mean_8: clift_cg.mean_8,
-                worst_8: clift_cg.worst_8,
+                mean_9: clift_cg.mean_9,
+                worst_9: clift_cg.worst_9,
                 worst_workload: clift_cg.worst_workload.clone(),
                 validation_mb_per_s: (wt_val_mbs * 10.0).round() / 10.0,
                 compile_latency_us: (clift_compile_us * 10.0).round() / 10.0,
@@ -1420,5 +1489,5 @@ fn main() {
         serde_json::to_string_pretty(&report).unwrap() + "\n",
     )
     .unwrap();
-    println!("Saved head-to-head 8-workload benchmark report to {}", out_path.display());
+    println!("Saved head-to-head 9-workload benchmark report to {}", out_path.display());
 }

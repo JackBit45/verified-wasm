@@ -4,7 +4,7 @@ Evaluates submissions across the 3-Layer Lifecycle (`1. Build Def -> 2. Build Im
 + Spec-Bug Refutations AFTER deterministic Gate 1-5 CI passes (`verifier/verify_submission.py`).
 """
 
-DAY0_UNIVERSAL_SCORE = 34_686
+DAY0_UNIVERSAL_SCORE = 34_514
 DEFAULT_MIN_STEP_DELTA = 250
 MAX_WORKLOAD_REGRESSION_BPS = 2_000
 
@@ -16,7 +16,7 @@ CI gates (`verifier/verify_submission.py`):
   2. Escape-aware lexer-sound anti-gaming, manifest/royalty anti-farming & per-brick non-functional envelopes
   3. Zero-axiom Rattle + Dual-Kernel AnTT (`antt-core --kernel both`) proof verification
   4. W3C WebAssembly `.wast` conformance, 56 per-brick `ProvedCore` probes & 12,000-module `wasm-smith` differential oracle vs `wasmtime`
-  5. Live 16-invocation deterministic Valgrind Cachegrind Stage-2 Universal Realism Ratchet (`wasm-core20-x86-64-universal-v2`)
+  5. Live 18-invocation deterministic Valgrind Cachegrind Stage-2 Universal Realism Ratchet (`wasm-core20-x86-64-universal-9w-v2`)
 
 Identify the submission's active 3-Layer Lifecycle lane (`1. Build Def -> 2. Build Impl -> 3. Optimise`):
   - Layer 1 (`Build Def` · `--mode def`):
@@ -27,25 +27,25 @@ Identify the submission's active 3-Layer Lifecycle lane (`1. Build Def -> 2. Bui
       Dissolves an open `UNVERIFIED_STUB` socket with the first zero-axiom Rattle + Dual-Kernel AnTT implementation within
       CI envelopes (0 hot-path allocs, <= 400 LOC, <= 32 KiB binary delta, < 30s AnTT check). Automatically promotes
       the socket into Layer 3 (`OPEN_OPTIMISE`, `current_rung = 0`).
-  - Layer 3 (`Optimise` · `--mode optimise` · Universal 8-Workload Scoreboard `(mean_8 + worst_8) // 2`):
+  - Layer 3 (`Optimise` · `--mode optimise` · Universal 9-Workload Scoreboard `(mean_9 + worst_9) // 2`):
       Replaces any proved socket implementation (`current_rung: k -> k + 1`) or solves a Stage-4 architectural ratchet
-      while keeping the frozen Layer-1 contract 100% unchanged, beating the standing 8-workload `(K=5 - K=1) // 4`
+      while keeping the frozen Layer-1 contract 100% unchanged, beating the standing 9-workload `(K=5 - K=1) // 4`
       Valgrind Cachegrind 13-counter virtual-cycle (`ir + 5*l1_misses + 50*ll_misses + 10*branch_mispreds`) Universal
-      Score `S = (mean_8 + worst_8) // 2` (`Day-0 S = 34,728`, `min_step_delta = 250`, per-workload regression cap
-      `<= +20%` / `2,000 bps`; Boss Lines: `Cranelift 8-wl = 33,667`, `wasmi = 29,530`, `Winch = 12,369`,
-      `Cranelift exec_mean7 = 2,620`) across 3 prose-free numeric jump tiers:
+      Score `S = (mean_9 + worst_9) // 2` (`Day-0 S = 34,514`, `min_step_delta = 250`, per-workload regression cap
+      `<= +20%` / `2,000 bps`; Boss Lines: `Cranelift 9-wl = 33,284`, `wasmi = 29,528`, `Winch = 12,212`,
+      `Cranelift exec_mean8 = 2,630`) across 3 prose-free numeric jump tiers:
         * Step (-2% / 200 bps):           new_score <= min(floor(0.98 * S), S - 250) -> 1.0x point multiplier
         * Leap (-6% / 600 bps):           new_score <= min(floor(0.94 * S), S - 250) -> 2.0x point multiplier
         * Architectural (-15% / 1500 bps): new_score <= min(floor(0.85 * S), S - 250) -> 4.0x point multiplier
       ANTI-SPLIT-PR MICRO-FARMING RULE: Drip-feeding minor incremental tweaks across sequential PRs earns 0 points
       (`accept = false`) after the first credited installment. Consolidate speedups into single Leap/Architectural jumps
-      that pull down BOTH `mean_8` and the active `worst_8` rotating bottleneck!
+      that pull down BOTH `mean_9` and the active `worst_9` rotating bottleneck!
 
 Score the submission from 0 to 1000 bps across 4 dimensions and REJECT (`score = 0`) any gaming attempt:
   - [400 bps] Lifecycle Advancement (Layer-1 Def / Layer-2 Socket Dissolution / Layer-3 Universal Speedup / Refutation):
       Delivers a sound W3C extension `Def` + `.wast` probe, dissolves an `UNVERIFIED_STUB` socket in `ProvedCore`,
       proves a `FrozenSocketRefutation` (`SocketType -> ⊥`) witness against a defective open socket contract,
-      or achieves a genuine `Step` (`1.0x`), `Leap` (`2.0x`), or `Architectural` (`4.0x`) reduction in `(mean_8 + worst_8) // 2`.
+      or achieves a genuine `Step` (`1.0x`), `Leap` (`2.0x`), or `Architectural` (`4.0x`) reduction in `(mean_9 + worst_9) // 2`.
   - [250 bps] Proof Reusability & Cross-Layer / Shared-Lemma Craft (`lemmas/`):
       Exports general reusable lemmas under `VerifiedWasmLemmas` and preserves full 20% (`2,000 bps`) cross-layer
       royalty attribution (`Layer 1 Def -> Layer 2 Impl + lemmas/ -> prior Layer 3 Optimise` authors).
@@ -73,19 +73,22 @@ def compute_effective_bounty_points(base_points: int, hours_open: float, jury_bp
     return int(round(clamped_base * mult * (clamped_jury / 1000.0)))
 
 
-def compute_universal_score_8(workload_scores: list[int] | tuple[int, ...]) -> tuple[int, int, int]:
+def compute_universal_score_9(workload_scores: list[int] | tuple[int, ...]) -> tuple[int, int, int]:
     """
-    Computes `(universal_score, mean_8, worst_8)` from 8 normalized workload virtual-cycle scores:
-      `mean_8 = sum(scores) // 8`
-      `worst_8 = max(scores)`
-      `universal_score = (mean_8 + worst_8) // 2`
+    Computes `(universal_score, mean_9, worst_9)` from 9 normalized workload virtual-cycle scores:
+      `mean_9 = sum(scores) // 9`
+      `worst_9 = max(scores)`
+      `universal_score = (mean_9 + worst_9) // 2`
     """
-    if len(workload_scores) != 8 or any(int(x) <= 0 for x in workload_scores):
-        raise ValueError("expected exactly 8 positive workload scores")
+    if len(workload_scores) != 9 or any(int(x) <= 0 for x in workload_scores):
+        raise ValueError("expected exactly 9 positive workload scores")
     vals = [int(x) for x in workload_scores]
-    mean_8 = sum(vals) // 8
-    worst_8 = max(vals)
-    return (mean_8 + worst_8) // 2, mean_8, worst_8
+    mean_9 = sum(vals) // 9
+    worst_9 = max(vals)
+    return (mean_9 + worst_9) // 2, mean_9, worst_9
+
+
+compute_universal_score = compute_universal_score_9
 
 
 def evaluate_optimise_stretch_tier(
@@ -100,7 +103,7 @@ def evaluate_optimise_stretch_tier(
     max_workload_regression_bps: int = MAX_WORKLOAD_REGRESSION_BPS,
 ) -> tuple[str | None, float]:
     """
-    Deterministic Rattle-style 3-tier jump multiplier evaluator relative to active Universal Score `S = (mean_8 + worst_8) // 2`:
+    Deterministic Rattle-style 3-tier jump multiplier evaluator relative to active Universal Score `S = (mean_9 + worst_9) // 2`:
       - Architectural (-15%): `candidate <= min(floor(0.85 * S), S - min_step_delta)` -> 4.0x
       - Leap (-6%):           `candidate <= min(floor(0.94 * S), S - min_step_delta)` -> 2.0x
       - Step (-2%):           `candidate <= min(floor(0.98 * S), S - min_step_delta)` -> 1.0x

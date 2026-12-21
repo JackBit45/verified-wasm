@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+"""
+VerifiedWasm (`verifiedwasm.org`) — Paradigm Swarm Code-Only Relay & Optimization CLI (`./pnp-wasm`).
+
+Subcommands:
+  ./pnp-wasm relay [--summary]               Print strict prose-free code-only relay payload (`pnp-code-only-relay-v1`)
+  ./pnp-wasm open-bricks [--layer L] [--json] List unlocked 0-PR Layer-2 OPEN_IMPL & Layer-3 OPEN_OPTIMISE targets
+  ./pnp-wasm eval-optimise [args...]         Delegate to `./eval-optimise.sh` (`NANOCLIMB_SCORE=<S>`)
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parent
+
+FROZEN_SPEC_FILES: tuple[str, ...] = (
+    "spec/src/Lib.antt",
+    "spec/src/Syntax.antt",
+    "spec/src/Validation.antt",
+    "spec/src/Semantics.antt",
+    "spec/src/X86JitSpec.antt",
+    "bricks/sockets/src/Lib.antt",
+    "bricks/sockets/src/Sockets.antt",
+    "bricks/sockets/src/Refutation.antt",
+    "crates/verified_wasm_core/specs/Contracts.antt",
+)
+
+
+def sha256_file(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def build_code_only_relay_payload(repo_root: Path = ROOT) -> dict[str, Any]:
+    manifest = json.loads((repo_root / "bricks/manifest.json").read_text(encoding="utf-8"))
+    bench_p = repo_root / "benchmarks/results.json"
+    bench = json.loads(bench_p.read_text(encoding="utf-8")) if bench_p.is_file() else {}
+    u_cfg = bench.get("universal_ratchet_stage2") or manifest.get("universal_ratchet_stage2") or {}
+
+    standing_score = int(
+        u_cfg.get("day0_universal_score")
+        or manifest.get("lifecycle_layers", {}).get("day0_universal_score")
+        or 0
+    )
+    mean_9 = int(u_cfg.get("day0_mean_9") or u_cfg.get("day0_mean_8") or 0)
+    worst_9 = int(u_cfg.get("day0_worst_9") or u_cfg.get("day0_worst_8") or 0)
+    worst_wl = str(u_cfg.get("day0_worst_workload") or "simd_v128_kernel")
+    min_delta = int(u_cfg.get("min_step_delta") or manifest.get("ratchet_min_step_delta") or 250)
+    max_reg_bps = int(u_cfg.get("max_workload_regression_bps") or 2000)
+
+    step_1x = min((standing_score * 98) // 100, max(0, standing_score - min_delta))
+    leap_2x = min((standing_score * 94) // 100, max(0, standing_score - min_delta))
+    arch_4x = min((standing_score * 85) // 100, max(0, standing_score - min_delta))
+
+    frozen_spec_sha256: dict[str, str] = {}
+    for rel in FROZEN_SPEC_FILES:
+        fp = repo_root / rel
+        if fp.is_file():
+            frozen_spec_sha256[rel] = sha256_file(fp)
+
+    incumbent_rt: list[dict[str, Any]] = []
+    for sub in ("crates/verified_wasm_core/src", "crates/verified_wasm_verdict/src"):
+        base = repo_root / sub
+        if base.is_dir():
+            for p in sorted(base.glob("*.rt")):
+                raw = p.read_bytes()
+                incumbent_rt.append({
+                    "path": p.relative_to(repo_root).as_posix(),
+                    "sha256": hashlib.sha256(raw).hexdigest(),
+                    "loc": len(raw.splitlines()),
+                    "bytes": len(raw),
+                })
+
+    jit_eng = (u_cfg.get("engines") or {}).get("verified_jit") or {}
+    jit_wls = jit_eng.get("workloads") or {}
+    wl_scores_fallback = u_cfg.get("day0_workload_scores") or {}
+    wl_specs_list = u_cfg.get("workload_specs") or []
+    wu_by_slug = {str(w["slug"]): int(w["work_units"]) for w in wl_specs_list if isinstance(w, dict) and "slug" in w}
+    proved_by_slug = {str(w["slug"]): bool(w.get("proved_day0")) for w in wl_specs_list if isinstance(w, dict) and "slug" in w}
+
+    ordered_slugs = [str(w["slug"]) for w in wl_specs_list if isinstance(w, dict) and "slug" in w]
+    if not ordered_slugs:
+        ordered_slugs = list(wl_scores_fallback.keys())
+
+    workloads_breakdown: dict[str, dict[str, Any]] = {}
+    for slug in ordered_slugs:
+        jw = jit_wls.get(slug) or {}
+        sc = int(jw.get("score") or wl_scores_fallback.get(slug) or 0)
+        workloads_breakdown[slug] = {
+            "score": sc,
+            "work_units": int(jw.get("work_units") or wu_by_slug.get(slug) or 1),
+            "vcycles_per_rep": int(jw.get("vcycles_per_rep") or 0),
+            "ir_per_rep": int(jw.get("ir_per_rep") or 0),
+            "proved_day0": bool(jw.get("proved_core", proved_by_slug.get(slug, False))),
+        }
+
+    bottleneck_queue = [
+        k for k, _ in sorted(workloads_breakdown.items(), key=lambda kv: (-int(kv[1]["score"]), kv[0]))
+    ]
+
+    bricks = [b for b in manifest.get("bricks", []) if isinstance(b, dict)]
+    open_impl_idle = [
+        {
+            "id": b["id"],
+            "stage": int(b["stage"]),
+            "category": b["category"],
+            "base_points": int(b["base_points"]),
+            "socket_id": b["socket_id"],
+            "rattle_signature": b["rattle_signature"],
+            "requires": b["requires"],
+            "ensures": b["ensures"],
+            "dependencies": list(b.get("dependencies") or []),
+        }
+        for b in sorted(bricks, key=lambda x: (-int(x.get("base_points", 0)), int(x.get("stage", 0)), str(x.get("id", ""))))
+        if b.get("lifecycle", {}).get("impl", {}).get("status") == "OPEN_IMPL"
+        and len(b.get("inFlightPRs") or []) == 0
+    ]
+
+    open_opt_idle = [
+        {
+            "id": b["id"],
+            "stage": int(b["stage"]),
+            "kind": b.get("lifecycle", {}).get("optimise", {}).get("kind", "socket_ratchet"),
+            "base_points": int(b["base_points"]),
+            "current_rung": int(b.get("lifecycle", {}).get("optimise", {}).get("current_rung", 0)),
+            "standing_score": int(b.get("lifecycle", {}).get("optimise", {}).get("standing_score", standing_score)),
+            "socket_id": b["socket_id"],
+            "rattle_signature": b["rattle_signature"],
+        }
+        for b in sorted(bricks, key=lambda x: (-int(x.get("base_points", 0)), int(x.get("stage", 0)), str(x.get("id", ""))))
+        if b.get("lifecycle", {}).get("optimise", {}).get("status") == "OPEN_OPTIMISE"
+        and len(b.get("inFlightPRs") or []) == 0
+    ]
+
+    return {
+        "protocol": "pnp-code-only-relay-v1",
+        "initiative": "VerifiedWasm",
+        "domain": "https://verifiedwasm.org",
+        "repository": str(manifest.get("repository") or "MuncleUscles/verified-wasm"),
+        "prose_rationales_included": False,
+        "stage": {
+            "id": str(u_cfg.get("stage_id") or "wasm-core20-x86-64-universal-9w-v2"),
+            "metric": "cg_universal_score",
+            "formula": "(mean_9 + worst_9) // 2",
+            "virtual_cycles_formula": "ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds",
+            "differential": "(K=5 - K=1) // 4",
+            "canonical_salt": str(u_cfg.get("canonical_salt") or "0x202612195741534D"),
+            "min_step_delta": min_delta,
+            "max_workload_regression_bps": max_reg_bps,
+        },
+        "standing_scoreboard": {
+            "standing_score": standing_score,
+            "mean_9": mean_9,
+            "worst_9": worst_9,
+            "worst_workload": worst_wl,
+            "bottleneck_queue": bottleneck_queue,
+            "workloads": workloads_breakdown,
+            "boss_markers": dict(u_cfg.get("boss_markers") or {}),
+        },
+        "stretch_targets": {
+            "step_2pct_1x": {
+                "max_score": step_1x,
+                "min_reduction_bps": 200,
+                "multiplier": 1.0,
+            },
+            "leap_6pct_2x": {
+                "max_score": leap_2x,
+                "min_reduction_bps": 600,
+                "multiplier": 2.0,
+            },
+            "architectural_15pct_4x": {
+                "max_score": arch_4x,
+                "min_reduction_bps": 1500,
+                "multiplier": 4.0,
+            },
+        },
+        "frozen_spec_sha256": frozen_spec_sha256,
+        "incumbent_rt_artifacts": incumbent_rt,
+        "nanoclimb": {
+            "relay": "./pnp-wasm relay",
+            "init": 'nanoclimb init --keep crates/verified_wasm_core/src/jit.rt --eval "./eval-optimise.sh" --min --unit cycles',
+            "run": "nanoclimb run --workers 4",
+            "score_key": "NANOCLIMB_SCORE",
+        },
+        "open_impl_sockets_idle_count": len(open_impl_idle),
+        "open_impl_sockets_idle": open_impl_idle,
+        "open_optimise_ratchets_idle_count": len(open_opt_idle),
+        "open_optimise_top_targets": open_opt_idle[:24],
+        "soundness_ctf": {
+            "verify_command": "python3 verifier/verify_submission.py --mode soundness-ctf",
+            "locked_harness": "verifier/soundness_ctf/VerifyFalse.antt",
+            "target_type": "Prim.⊥",
+            "candidate_file": "ctf/AttemptFalse.antt",
+            "tier_1": "antt-core --kernel proved (or --kernel new), 0 axioms, 0 holes, 0 native-ext",
+            "tier_2": "antt-core --kernel both, 0 axioms, 0 holes, 0 native-ext",
+        },
+    }
+
+
+def cmd_relay(args: argparse.Namespace) -> int:
+    payload = build_code_only_relay_payload(ROOT)
+    if args.summary:
+        sb = payload["standing_scoreboard"]
+        st = payload["stretch_targets"]
+        print(f"PROTOCOL={payload['protocol']} STAGE={payload['stage']['id']} FORMULA='{payload['stage']['formula']}'")
+        print(
+            f"STANDING_SCORE={sb['standing_score']} MEAN_9={sb['mean_9']} WORST_9={sb['worst_9']} WORST_WORKLOAD={sb['worst_workload']}"
+        )
+        print(
+            f"TARGETS: STEP_1.0X<={st['step_2pct_1x']['max_score']} "
+            f"LEAP_2.0X<={st['leap_6pct_2x']['max_score']} "
+            f"ARCH_4.0X<={st['architectural_15pct_4x']['max_score']}"
+        )
+        for rank, slug in enumerate(sb["bottleneck_queue"], 1):
+            w = sb["workloads"][slug]
+            print(f"  #{rank} {slug:26s} score={w['score']:6d} wu={w['work_units']:4d} proved_day0={int(w['proved_day0'])}")
+        for art in payload["incumbent_rt_artifacts"]:
+            print(f"  RT {art['path']:44s} sha256={art['sha256'][:16]} loc={art['loc']:4d}")
+        print(
+            f"IDLE_OPEN_IMPL={payload['open_impl_sockets_idle_count']} "
+            f"IDLE_OPEN_OPTIMISE={payload['open_optimise_ratchets_idle_count']}"
+        )
+        return 0
+    print(json.dumps(payload, indent=2))
+    return 0
+
+
+def cmd_open_bricks(args: argparse.Namespace) -> int:
+    payload = build_code_only_relay_payload(ROOT)
+    impl_list = payload["open_impl_sockets_idle"]
+    manifest = json.loads((ROOT / "bricks/manifest.json").read_text(encoding="utf-8"))
+    opt_list = [
+        {
+            "id": b["id"],
+            "stage": int(b["stage"]),
+            "category": b["category"],
+            "base_points": int(b["base_points"]),
+            "current_rung": int(b.get("lifecycle", {}).get("optimise", {}).get("current_rung", 0)),
+            "socket_id": b["socket_id"],
+            "rattle_signature": b["rattle_signature"],
+        }
+        for b in sorted(
+            manifest.get("bricks", []),
+            key=lambda x: (-int(x.get("base_points", 0)), int(x.get("stage", 0)), str(x.get("id", ""))),
+        )
+        if isinstance(b, dict)
+        and b.get("lifecycle", {}).get("optimise", {}).get("status") == "OPEN_OPTIMISE"
+        and len(b.get("inFlightPRs") or []) == 0
+    ]
+
+    if args.json:
+        out: dict[str, Any] = {}
+        if args.layer in ("all", "impl"):
+            out["open_impl_idle"] = impl_list[: args.limit]
+        if args.layer in ("all", "optimise"):
+            out["open_optimise_idle"] = opt_list[: args.limit]
+        print(json.dumps(out, indent=2))
+        return 0
+
+    if args.layer in ("all", "impl"):
+        print(f"=== Layer 2 OPEN_IMPL (0 in-flight PRs: {len(impl_list)} total, showing top {min(args.limit, len(impl_list))}) ===")
+        for b in impl_list[: args.limit]:
+            print(f"  [L2 IMPL]     {b['id']:36s} S{b['stage']} {b['base_points']:4d} pts  {b['socket_id']}")
+    if args.layer in ("all", "optimise"):
+        print(f"=== Layer 3 OPEN_OPTIMISE (0 in-flight PRs: {len(opt_list)} total, showing top {min(args.limit, len(opt_list))}) ===")
+        for b in opt_list[: args.limit]:
+            p = b["base_points"]
+            print(
+                f"  [L3 OPTIMISE] {b['id']:36s} S{b['stage']} R{b['current_rung']} {p:4d} pts (2x={p*2}, 4x={p*4})"
+            )
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="pnp-wasm", description="VerifiedWasm Code-Only Relay & Swarm CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p_relay = sub.add_parser("relay", help="Emit strict code-only relay JSON (zero predecessor prose)")
+    p_relay.add_argument("--summary", action="store_true", help="Compact numeric/hash summary lines")
+    p_relay.add_argument("--json", action="store_true", help="Emit full JSON payload (default)")
+
+    p_open = sub.add_parser("open-bricks", help="List unlocked 0-PR Layer-2 Impl and Layer-3 Optimise sockets")
+    p_open.add_argument("--layer", choices=["all", "impl", "optimise"], default="all")
+    p_open.add_argument("--limit", type=int, default=20)
+    p_open.add_argument("--json", action="store_true")
+
+    p_eval = sub.add_parser("eval-optimise", help="Run ./eval-optimise.sh and emit NANOCLIMB_SCORE=<S>")
+    p_eval.add_argument("extra_args", nargs=argparse.REMAINDER)
+
+    args = ap.parse_args()
+    if args.cmd == "relay":
+        return cmd_relay(args)
+    if args.cmd == "open-bricks":
+        return cmd_open_bricks(args)
+    if args.cmd == "eval-optimise":
+        script = str(ROOT / "eval-optimise.sh")
+        extra = [a for a in (args.extra_args or []) if a != "--"]
+        os.execv(script, [script, *extra])
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

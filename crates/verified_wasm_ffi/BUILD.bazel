@@ -7,11 +7,16 @@ package(default_visibility = ["//visibility:public"])
 cc_library(
     name = "wx_runner",
     srcs = ["wx_runner.c"],
+    copts = [
+        "-O3",
+        "-march=x86-64-v3",
+    ],
 )
 
 rattle_library(
     name = "verified_wasm_ffi_crate",
     cc_deps = [":wx_runner"],
+    processor = "x86-64-v3",
     proved = False,
     deps = [
         "//crates/verified_wasm_core",
@@ -38,4 +43,5 @@ rattle_join(
     name = "libverified_wasm.so",
     crate = ":verified_wasm_ffi_crate",
     image = ":shared_image",
+    o3 = True,
 )

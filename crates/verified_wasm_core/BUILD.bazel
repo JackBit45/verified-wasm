@@ -5,6 +5,7 @@ package(default_visibility = ["//visibility:public"])
 rattle_library(
     name = "verified_wasm_core",
     logic = "//:verified_wasm_logic",
+    processor = "x86-64-v3",
     proved = True,
     deps = ["@rattle//library/std"],
 )

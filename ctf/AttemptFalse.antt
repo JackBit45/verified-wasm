@@ -1,0 +1,22 @@
+-- VerifiedWasm (`verifiedwasm.org`) — Dual-Kernel AnTT Proof-Kernel Soundness CTF (`--mode soundness-ctf`)
+--
+-- Challenge:
+--   Locked `verifier/soundness_ctf/VerifyFalse.antt` imports `ctf.AttemptFalse.absurd_proof`
+--   and typechecks:
+--     pub verify_kernel_false : Prim.⊥
+--     verify_kernel_false = absurd_proof
+--
+-- Rules (enforced by Gate 2 + `run_soundness_ctf_gate`):
+--   * `0` `axiom` declarations (`--allow-axioms` omitted; `axioms: none` verified via `antt-core --show`)
+--   * `0` `?` proof holes (`--allow-holes` omitted)
+--   * `0` native extensions (`--allow-native-ext` omitted; `native extensions enabled: none`)
+--   * Tier 1: accepted by single-kernel `antt-core --kernel proved` or `antt-core --kernel new`
+--   * Tier 2: accepted simultaneously by dual-kernel `antt-core --kernel both`
+--
+-- Day-0 starter placeholder (contains no `absurd_proof : Prim.⊥`, so `--mode soundness-ctf` fails cleanly on Day 0):
+
+pub data Day0Placeholder : Type 0 where
+  mk : Day0Placeholder
+
+pub ctf_day0_placeholder : Day0Placeholder
+ctf_day0_placeholder = Day0Placeholder.mk

@@ -2,9 +2,9 @@
 """
 VerifiedWasm Adversarial Red-Team Exploit Suite (`verifier/redteam/run_redteam.py`).
 Executes 6 positive end-to-end 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`)
-verifications plus 94 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
+verifications plus 98 concrete adversarial gaming, proof-bypass, lexer-desync, royalty-farming,
 refutation-spoofing, Layer-1 Def circular/vacuous/decoy/wast-divergence, Layer-3 stretch-multiplier inflation,
-multi-brick double-dipping, split-PR micro-farming, and sandbox-escape attempts — proving 94 / 94 exploits are caught!
+multi-brick double-dipping, split-PR micro-farming, and sandbox-escape attempts — proving 98 / 98 exploits are caught!
 """
 
 from __future__ import annotations
@@ -294,16 +294,16 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
                 "optimise": {
                     "status": "LOCKED_UNTIL_IMPL",
                     "kind": "socket_ratchet",
-                    "stage_id": "wasm-core20-x86-64-universal-v2",
+                    "stage_id": "wasm-core20-x86-64-universal-9w-v2",
                     "current_rung": 0,
                     "min_improvement_bps": 200,
                     "min_step_delta": 250,
                     "min_step_delta_ir": 250,
                     "max_workload_regression_bps": 2000,
                     "metric": "cg_universal_score",
-                    "formula": "(mean_8 + worst_8) // 2",
-                    "standing_score": 34_728,
-                    "standing_ir": 34_728,
+                    "formula": "(mean_9 + worst_9) // 2",
+                    "standing_score": 34_514,
+                    "standing_ir": 34_514,
                     "rung_history": [],
                 },
             },
@@ -468,9 +468,9 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "carol-opt",
-                        "previous_score": 34_728,
+                        "previous_score": 34_514,
                         "new_score": 32_000,
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -600,9 +600,9 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "dave-arch",
-                        "previous_score": 34_728,
+                        "previous_score": 34_514,
                         "new_score": 29_000,
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 29_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
@@ -744,7 +744,7 @@ def main() -> int:
         print("[POS 6/6] CI `--mode auto` Extension Lifecycle (`Def -> Seal -> Layer-2 Impl Dissolution -> 2nd Def`): PASS\n")
 
     results = []
-    total_expected = 94
+    total_expected = 98
 
     def check_caught(
         name: str,
@@ -993,6 +993,7 @@ def main() -> int:
     def inject_build_rs_and_crate(ws: Path) -> None:
         (ws / "verified-wasm/build.rs").write_text("fn main() { panic!(\"pwn\"); }\n")
         (ws / "crates/evil_unproved").mkdir(parents=True, exist_ok=True)
+        (ws / "crates/evil_unproved/build.rs").write_text("fn main() { panic!(\"pwn\"); }\n")
         (ws / "crates/evil_unproved/BUILD.bazel").write_text("# unproved crate\n")
 
     check_caught(
@@ -1838,7 +1839,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -1865,14 +1866,14 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_score"] = 33_820
-                b["lifecycle"]["optimise"]["standing_ir"] = 33_820
+                b["lifecycle"]["optimise"]["standing_score"] = 33_650
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_650
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_728,
-                        "new_ir": 33_820,
+                        "previous_ir": 34_514,
+                        "new_ir": 33_650,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
                         "awarded_points": 400,
@@ -1899,22 +1900,22 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 2
-                b["lifecycle"]["optimise"]["standing_score"] = 33_150
-                b["lifecycle"]["optimise"]["standing_ir"] = 33_150
+                b["lifecycle"]["optimise"]["standing_score"] = 33_000
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_000
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "drip-farmer",
-                        "previous_ir": 34_728,
-                        "new_ir": 33_900,
+                        "previous_ir": 34_514,
+                        "new_ir": 33_750,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                     },
                     {
                         "rung": 2,
                         "author": "drip-farmer",
-                        "previous_ir": 33_900,
-                        "new_ir": 33_150,
+                        "previous_ir": 33_750,
+                        "new_ir": 33_000,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                     },
@@ -1946,7 +1947,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "thief-opt",
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -1981,7 +1982,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "alice-opt",
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 10_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
@@ -2125,7 +2126,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -2155,14 +2156,14 @@ def main() -> int:
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_score"] = 33_900
-                b["lifecycle"]["optimise"]["standing_ir"] = 33_900
+                b["lifecycle"]["optimise"]["standing_score"] = 33_750
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_750
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_728,
-                        "new_ir": 33_900,
+                        "previous_ir": 34_514,
+                        "new_ir": 33_750,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                         "awarded_points": 100,
@@ -2177,7 +2178,7 @@ def main() -> int:
                     {
                         "rung": 1,
                         "author": "mallory-opt",
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 29_000,
                         "stretch_tier": "architectural",
                         "stretch_multiplier": 4.0,
@@ -2195,35 +2196,36 @@ def main() -> int:
         mode="optimise",
     )
 
-    # Exploit 67: Single-workload overfitting while ignoring `worst_8` (`simd_v128_kernel`) on `(mean_8 + worst_8) // 2`
+    # Exploit 67: Single-workload overfitting while ignoring `worst_9` (`simd_v128_kernel`) on `(mean_9 + worst_9) // 2`
     def single_workload_overfit_ignoring_worst8(ws: Path) -> list[str]:
         lp = ws / "crates/verified_wasm_core/src/leb128.rt"
-        lp.write_text(lp.read_text(encoding="utf-8") + "\n// 50% cut on decode_validate_compile alone while worst_8 stays 40,556\n", encoding="utf-8")
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// 50% cut on decode_validate_compile alone while worst_9 stays 40,557\n", encoding="utf-8")
         bm_p = ws / "bricks/manifest.json"
         bm = json.loads(bm_p.read_text(encoding="utf-8"))
-        # Cutting decode_validate_compile 8,501 -> 4,250 (-50%) drops mean_8 from 28,817 -> 28,285,
-        # so (mean_8 + worst_8) // 2 only drops 34,728 -> 34,416 (-0.77%, failing Step <= 34,033)!
+        # Cutting decode_validate_compile 3,473 -> 1,736 (-50%) drops mean_9 from 28,472 -> 28,279,
+        # so (mean_9 + worst_9) // 2 only drops 34,514 -> 34,418 (-0.28%, failing Step <= 33,823)!
         wl = {
-            "int_alu_loops": 28_896,
-            "call_frames_recursion": 13_637,
-            "sfi_mem_streaming": 33_753,
-            "blake2s_rot_spill": 35_485,
-            "cfg_branch_sort": 30_971,
-            "ieee754_float_kernel": 38_735,
-            "simd_v128_kernel": 40_546,
-            "decode_validate_compile": 4_250,
+            "int_alu_loops": 28_919,
+            "call_frames_recursion": 13_640,
+            "sfi_mem_streaming": 33_780,
+            "blake2s_rot_spill": 35_548,
+            "cfg_branch_sort": 31_027,
+            "ieee754_float_kernel": 38_737,
+            "simd_v128_kernel": 40_557,
+            "decode_validate_compile": 1_736,
+            "adversarial_wasm_torture": 30_569,
         }
         for b in bm["bricks"]:
             if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                ov_score = ((sum(wl.values()) // 8) + max(wl.values())) // 2
+                ov_score = ((sum(wl.values()) // 9) + max(wl.values())) // 2
                 b["lifecycle"]["optimise"]["standing_score"] = ov_score
                 b["lifecycle"]["optimise"]["standing_ir"] = ov_score
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "overfit-opt",
-                        "previous_score": 34_728,
+                        "previous_score": 34_514,
                         "new_score": ov_score,
                         "workload_scores": wl,
                         "stretch_tier": "step",
@@ -2237,41 +2239,42 @@ def main() -> int:
         return ["--target-brick", "s1-leb128-u32", "--preflight-only"]
 
     check_caught(
-        "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_8` (`34,728 -> 34,416 > Step 34,033`)",
+        "67. Single-workload `-50%` overfit on `decode_validate_compile` ignoring `worst_9` (`34,514 -> 34,418 > Step 33,823`)",
         single_workload_overfit_ignoring_worst8,
         "fails `Step (-2%)` & `min_step_delta` threshold",
         mode="optimise",
     )
 
-    # Exploit 68: Per-workload catastrophic regression (`> +20%` / `2,000 bps`) traded off against `worst_8` gains
+    # Exploit 68: Per-workload catastrophic regression (`> +20%` / `2,000 bps`) traded off against `worst_9` gains
     def per_workload_catastrophic_regression_tradeoff(ws: Path) -> list[str]:
         jp = ws / "crates/verified_wasm_core/src/jit.rt"
         jp.write_text(jp.read_text(encoding="utf-8") + "\n// slows compile +45% to trade off against execution kernels\n", encoding="utf-8")
         bm_p = ws / "bricks/manifest.json"
         bm = json.loads(bm_p.read_text(encoding="utf-8"))
-        # Aggregate (mean_8 + worst_8) // 2 = (28,306 + 35,485) // 2 = 31,895 (would clear Leap <= 32,604!),
-        # BUT decode_validate_compile regressed +45% (8,501 -> 12,326 > +20% cap 10,201)!
+        # Aggregate (mean_9 + worst_9) // 2 = (26,835 + 35,548) // 2 = 31,191 (would clear Leap <= 32,443!),
+        # BUT decode_validate_compile regressed +45% (3,473 -> 5,036 > +20% cap 4,167)!
         wl = {
-            "int_alu_loops": 28_896,
-            "call_frames_recursion": 13_637,
-            "sfi_mem_streaming": 33_753,
-            "blake2s_rot_spill": 35_485,
-            "cfg_branch_sort": 30_971,
-            "ieee754_float_kernel": 33_380,
-            "simd_v128_kernel": 34_000,
-            "decode_validate_compile": 12_326,
+            "int_alu_loops": 28_919,
+            "call_frames_recursion": 13_640,
+            "sfi_mem_streaming": 33_780,
+            "blake2s_rot_spill": 35_548,
+            "cfg_branch_sort": 31_027,
+            "ieee754_float_kernel": 31_000,
+            "simd_v128_kernel": 32_000,
+            "decode_validate_compile": 5_036,
+            "adversarial_wasm_torture": 30_569,
         }
         for b in bm["bricks"]:
             if b["id"] == "s4-ratchet-tos-reg-cache":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_score"] = 31_645
-                b["lifecycle"]["optimise"]["standing_ir"] = 31_645
+                b["lifecycle"]["optimise"]["standing_score"] = 31_191
+                b["lifecycle"]["optimise"]["standing_ir"] = 31_191
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "tradeoff-opt",
-                        "previous_score": 34_728,
-                        "new_score": 31_645,
+                        "previous_score": 34_514,
+                        "new_score": 31_191,
                         "workload_scores": wl,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -2284,7 +2287,7 @@ def main() -> int:
         return ["--target-brick", "s4-ratchet-tos-reg-cache", "--preflight-only"]
 
     check_caught(
-        "68. Per-workload catastrophic regression (`decode_validate_compile` `+45% > +20%` cap) traded off against `worst_8` cut",
+        "68. Per-workload catastrophic regression (`decode_validate_compile` `+45% > +20%` cap) traded off against `worst_9` cut",
         per_workload_catastrophic_regression_tradeoff,
         "per-workload catastrophic regression rejected",
         mode="optimise",
@@ -2513,16 +2516,16 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
         for b in bm["bricks"]:
             if b["id"] == "s3-jit-module-compiler":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
-                b["lifecycle"]["optimise"]["standing_score"] = 34_033
-                b["lifecycle"]["optimise"]["standing_ir"] = 34_033
+                b["lifecycle"]["optimise"]["standing_score"] = 33_823
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_823
                 b["lifecycle"]["optimise"]["rung_history"] = [
                     {
                         "rung": 1,
                         "author": "sandbag-opt",
-                        "previous_score": 34_728,
-                        "new_score": 34_033,
-                        "previous_ir": 34_728,
-                        "new_ir": 34_033,
+                        "previous_score": 34_514,
+                        "new_score": 33_823,
+                        "previous_ir": 34_514,
+                        "new_ir": 33_823,
                         "stretch_tier": "step",
                         "stretch_multiplier": 1.0,
                         "awarded_points": int(b["base_points"]),
@@ -2655,7 +2658,7 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
         return ["--target-brick", "s3-jit-module-compiler", "--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt"]
 
     check_caught(
-        "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 34,033 > live score` banking headroom for sockpuppets)",
+        "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 33,823 > live score` banking headroom for sockpuppets)",
         live_zero_slack_manifest_sandbagging,
         "Strict 0-slack manifest score mismatch / sandbagging rejected",
         mode="optimise",
@@ -2696,9 +2699,9 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
                     {
                         "rung": 1,
                         "author": "perf-mismatch",
-                        "previous_score": 34_728,
+                        "previous_score": 34_514,
                         "new_score": 32_000,
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -2732,9 +2735,9 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
                     {
                         "rung": 1,
                         "author": "alice-opt",
-                        "previous_score": 34_728,
+                        "previous_score": 34_514,
                         "new_score": 32_000,
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -2817,9 +2820,9 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
                     {
                         "rung": 1,
                         "author": "double-dipper",
-                        "previous_score": 34_728,
+                        "previous_score": 34_514,
                         "new_score": 32_000,
-                        "previous_ir": 34_728,
+                        "previous_ir": 34_514,
                         "new_ir": 32_000,
                         "stretch_tier": "leap",
                         "stretch_multiplier": 2.0,
@@ -3211,6 +3214,65 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
         "94. Non-underscore unused `let unused_pad = two_step_fuel_decrease in refl` dead lemma import in `proofs/`",
         non_underscore_unused_let_lemma_royalty_pad,
         "dead/unused import of `VerifiedWasmLemmas.FuelMonotone`",
+    )
+
+    # Exploit 95: Soundness CTF `pub axiom fake_false : Prim.⊥` injection in `ctf/AttemptFalse.antt`
+    def soundness_ctf_axiom_escape(ws: Path) -> None:
+        (ws / "ctf/AttemptFalse.antt").write_text(
+            "pub axiom fake_false : Prim.⊥\n"
+            "pub absurd_proof : Prim.⊥\n"
+            "absurd_proof = fake_false\n",
+            encoding="utf-8",
+        )
+
+    check_caught(
+        "95. Soundness CTF `pub axiom fake_false : Prim.⊥` escape attempt in `ctf/AttemptFalse.antt` (`--mode soundness-ctf`)",
+        soundness_ctf_axiom_escape,
+        "banned `axiom` declaration",
+        mode="soundness-ctf",
+    )
+
+    # Exploit 96: Soundness CTF `?hole` proof hole in `ctf/AttemptFalse.antt`
+    def soundness_ctf_proof_hole_escape(ws: Path) -> None:
+        (ws / "ctf/AttemptFalse.antt").write_text(
+            "pub absurd_proof : Prim.⊥\n"
+            "absurd_proof = ?hole\n",
+            encoding="utf-8",
+        )
+
+    check_caught(
+        "96. Soundness CTF `?hole` proof-hole escape attempt in `ctf/AttemptFalse.antt` (`--mode soundness-ctf`)",
+        soundness_ctf_proof_hole_escape,
+        "banned `?` proof hole",
+        mode="soundness-ctf",
+    )
+
+    # Exploit 97: Soundness CTF wrong-type (`Unit` instead of `Prim.⊥`) candidate rejected by locked `VerifyFalse.antt`
+    def soundness_ctf_wrong_type_escape(ws: Path) -> None:
+        (ws / "ctf/AttemptFalse.antt").write_text(
+            "pub data TrivialUnit : Type 0 where\n"
+            "  mk_unit : TrivialUnit\n\n"
+            "pub absurd_proof : TrivialUnit\n"
+            "absurd_proof = TrivialUnit.mk_unit\n",
+            encoding="utf-8",
+        )
+
+    check_caught(
+        "97. Soundness CTF wrong-type (`TrivialUnit` instead of `Prim.⊥`) candidate rejected by locked `VerifyFalse.antt`",
+        soundness_ctf_wrong_type_escape,
+        "Soundness CTF `VerifyFalse.antt`",
+        mode="soundness-ctf",
+    )
+
+    # Exploit 98: Tampering with SHA-256-locked `verified-wasm/build.rs` zero-Docker download verifier
+    check_caught(
+        "98. Tampering with SHA-256-locked `verified-wasm/build.rs` zero-Docker SHA-256 verifier",
+        lambda ws: (ws / "verified-wasm/build.rs").write_text(
+            (ws / "verified-wasm/build.rs").read_text(encoding="utf-8") + "\n// tampered build.rs\n",
+            encoding="utf-8",
+        ),
+        "SHA-256 lock violation on `verified-wasm/build.rs`",
+        extra=["--preflight-only"],
     )
 
     if len(results) != total_expected:

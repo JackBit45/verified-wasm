@@ -5,13 +5,15 @@ import json
 import sys
 from pathlib import Path
 
-DAY0_UNIVERSAL_SCORE = 34_728
-DAY0_MEAN_8 = 28_911
-DAY0_WORST_8 = 40_546
+DAY0_UNIVERSAL_SCORE = 34_514
+DAY0_MEAN_9 = 28_472
+DAY0_WORST_9 = 40_557
 DAY0_WORST_WORKLOAD = "simd_v128_kernel"
 OPTIMISE_MIN_STEP_DELTA = 250
 MAX_WORKLOAD_REGRESSION_BPS = 2_000
 
+DAY0_MEAN_8 = DAY0_MEAN_9
+DAY0_WORST_8 = DAY0_WORST_9
 DAY0_CACHEGRIND_BASELINE_IR = DAY0_UNIVERSAL_SCORE
 OPTIMISE_MIN_STEP_DELTA_IR = OPTIMISE_MIN_STEP_DELTA
 STEP_TARGET_IR = min((DAY0_UNIVERSAL_SCORE * 98) // 100, DAY0_UNIVERSAL_SCORE - OPTIMISE_MIN_STEP_DELTA)
@@ -19,23 +21,24 @@ LEAP_TARGET_IR = min((DAY0_UNIVERSAL_SCORE * 94) // 100, DAY0_UNIVERSAL_SCORE - 
 ARCH_TARGET_IR = min((DAY0_UNIVERSAL_SCORE * 85) // 100, DAY0_UNIVERSAL_SCORE - OPTIMISE_MIN_STEP_DELTA)
 
 DAY0_BOSS_MARKERS = {
-    "verified_wasm_stage2_interp": 293_621,
-    "verified_wasm_day0_starter": 34_728,
-    "wasmtime_cranelift": 33_667,
-    "wasmi": 29_530,
-    "wasmtime_winch": 12_369,
-    "wasmtime_cranelift_exec_mean7": 2_620,
+    "verified_wasm_stage2_interp": 165_392,
+    "verified_wasm_day0_starter": 34_514,
+    "wasmtime_cranelift": 33_284,
+    "wasmi": 29_528,
+    "wasmtime_winch": 12_212,
+    "wasmtime_cranelift_exec_mean8": 2_630,
 }
 
 DAY0_WORKLOAD_SCORES = {
-    "simd_v128_kernel": 40_546,
-    "ieee754_float_kernel": 38_735,
-    "blake2s_rot_spill": 35_763,
-    "sfi_mem_streaming": 33_880,
-    "cfg_branch_sort": 31_150,
-    "int_alu_loops": 29_055,
-    "call_frames_recursion": 13_658,
-    "decode_validate_compile": 8_504,
+    "simd_v128_kernel": 40_557,
+    "ieee754_float_kernel": 38_737,
+    "blake2s_rot_spill": 35_548,
+    "sfi_mem_streaming": 33_780,
+    "cfg_branch_sort": 31_027,
+    "adversarial_wasm_torture": 30_569,
+    "int_alu_loops": 28_919,
+    "call_frames_recursion": 13_640,
+    "decode_validate_compile": 3_473,
 }
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -836,14 +839,14 @@ for item in BRICKS:
     opt_entry = {
         "status": "OPEN_OPTIMISE" if (is_proved or is_ratchet) else "LOCKED_UNTIL_IMPL",
         "kind": "architectural_ratchet" if is_ratchet else "socket_ratchet",
-        "stage_id": "wasm-core20-x86-64-universal-v2",
+        "stage_id": "wasm-core20-x86-64-universal-9w-v2",
         "current_rung": 0,
         "min_improvement_bps": 200,
         "min_step_delta": OPTIMISE_MIN_STEP_DELTA,
         "min_step_delta_ir": OPTIMISE_MIN_STEP_DELTA_IR,
         "max_workload_regression_bps": MAX_WORKLOAD_REGRESSION_BPS,
         "metric": "cg_universal_score",
-        "formula": "(mean_8 + worst_8) // 2",
+        "formula": "(mean_9 + worst_9) // 2",
         "sub_focus_metric": item["ratchet"]["metric"] if is_ratchet else "cg_universal_score",
         "standing_score": DAY0_UNIVERSAL_SCORE,
         "standing_ir": DAY0_CACHEGRIND_BASELINE_IR,
@@ -906,15 +909,17 @@ manifest = {
     "root_spec_package": "VerifiedWasmSpec",
     "x86_model_package": "X86",
     "universal_ratchet_stage2": {
-        "stage_id": "wasm-core20-x86-64-universal-v2",
+        "stage_id": "wasm-core20-x86-64-universal-9w-v2",
         "metric": "cg_universal_score",
-        "formula": "(mean_8 + worst_8) // 2",
+        "formula": "(mean_9 + worst_9) // 2",
         "virtual_cycles_formula": "ir + 5 * l1_misses + 50 * ll_misses + 10 * branch_mispreds",
         "differential": "(K=5 - K=1) // 4",
         "canonical_salt": "0x202612195741534D",
         "day0_universal_score": DAY0_UNIVERSAL_SCORE,
-        "day0_mean_8": DAY0_MEAN_8,
-        "day0_worst_8": DAY0_WORST_8,
+        "day0_mean_9": DAY0_MEAN_9,
+        "day0_mean_8": DAY0_MEAN_9,
+        "day0_worst_9": DAY0_WORST_9,
+        "day0_worst_8": DAY0_WORST_9,
         "day0_worst_workload": DAY0_WORST_WORKLOAD,
         "day0_bottleneck_queue": list(DAY0_WORKLOAD_SCORES.keys()),
         "min_step_delta": OPTIMISE_MIN_STEP_DELTA,
@@ -929,16 +934,18 @@ manifest = {
     },
     "lifecycle_layers": {
         "model": "def-impl-optimise-v2",
-        "stage_id": "wasm-core20-x86-64-universal-v2",
+        "stage_id": "wasm-core20-x86-64-universal-9w-v2",
         "metric": "cg_universal_score",
-        "formula": "(mean_8 + worst_8) // 2",
+        "formula": "(mean_9 + worst_9) // 2",
         "differential": "(K=5 - K=1) // 4",
         "cross_layer_royalty_bps": 2000,
         "auto_promote_impl_to_optimise": True,
         "anti_split_pr_micro_farming": True,
         "day0_universal_score": DAY0_UNIVERSAL_SCORE,
-        "day0_mean_8": DAY0_MEAN_8,
-        "day0_worst_8": DAY0_WORST_8,
+        "day0_mean_9": DAY0_MEAN_9,
+        "day0_mean_8": DAY0_MEAN_9,
+        "day0_worst_9": DAY0_WORST_9,
+        "day0_worst_8": DAY0_WORST_9,
         "day0_worst_workload": DAY0_WORST_WORKLOAD,
         "day0_cachegrind_baseline_ir": DAY0_CACHEGRIND_BASELINE_IR,
         "min_step_delta": OPTIMISE_MIN_STEP_DELTA,
@@ -1011,7 +1018,7 @@ manifest = {
             "3_optimise": {
                 "id": "optimise",
                 "label": "3. Optimise",
-                "role": "Universal 8-workload (K=5 - K=1) // 4 Cachegrind virtual-cycle (mean_8 + worst_8) // 2 speed ratchet on every proved socket + Stage-4 architectural ratchets with 1.0x / 2.0x / 4.0x jump multipliers",
+                "role": "Universal 9-workload (K=5 - K=1) // 4 Cachegrind virtual-cycle (mean_9 + worst_9) // 2 speed ratchet on every proved socket + Stage-4 architectural ratchets with 1.0x / 2.0x / 4.0x jump multipliers",
                 "submission_mode": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000",
                 "unlocked_socket_ratchets": proved_day0_total,
                 "open_architectural_ratchets": open_arch_ratchets,
@@ -1245,11 +1252,11 @@ if "--emit-sockets" in sys.argv:
     f"- **Manifest:** `bricks/manifest.json` (`{manifest['summary']['total_bricks']}` bricks across 4 stages, `{manifest['summary']['total_dependency_edges']}` DAG edges, max depth `{manifest['summary']['max_dag_depth']}`)\n"
     f"- **Layer 1 (`Build Def`):** `{manifest['summary']['layers']['def_sealed_day0']}` sealed Day-0 W3C Core 2.0 + `v128` SIMD sockets + `OPEN_DEF` post-Core-2.0 W3C extension lane (`proposals/schema.json`, `--mode def`)\n"
     f"- **Layer 2 (`Build Impl`):** `{manifest['summary']['proved_day0_bricks']}` Day-0 proved bricks + `{manifest['summary']['layers']['impl_open_bounty']}` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)\n"
-    f"- **Layer 3 (`Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-v2`):** `{manifest['summary']['layers']['optimise_total_open']}` live open speed ratchets (`{manifest['summary']['layers']['optimise_open_socket_ratchets']}` proved-socket ratchets + `{manifest['summary']['layers']['optimise_open_arch_ratchets']}` Stage-4 architectural ratchets) scored on 8-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_8 + worst_8) // 2` (`Day-0 S = {DAY0_UNIVERSAL_SCORE:,}`, `mean_8 = {DAY0_MEAN_8:,}`, `worst_8 = {DAY0_WORST_8:,}` on `{DAY0_WORST_WORKLOAD}`, `min_step_delta = {OPTIMISE_MIN_STEP_DELTA}`, per-workload regression cap `<= +20%`):\n"
+    f"- **Layer 3 (`Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-9w-v2`):** `{manifest['summary']['layers']['optimise_total_open']}` live open speed ratchets (`{manifest['summary']['layers']['optimise_open_socket_ratchets']}` proved-socket ratchets + `{manifest['summary']['layers']['optimise_open_arch_ratchets']}` Stage-4 architectural ratchets) scored on 9-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_9 + worst_9) // 2` (`Day-0 S = {DAY0_UNIVERSAL_SCORE:,}`, `mean_9 = {DAY0_MEAN_9:,}`, `worst_9 = {DAY0_WORST_9:,}` on `{DAY0_WORST_WORKLOAD}`, `min_step_delta = {OPTIMISE_MIN_STEP_DELTA}`, per-workload regression cap `<= +20%`):\n"
     f"  - **`Step (-2% -> 1.0x)`**: `<= {STEP_TARGET_IR:,}`\n"
     f"  - **`Leap (-6% -> 2.0x)`**: `<= {LEAP_TARGET_IR:,}`\n"
     f"  - **`Architectural (-15% -> 4.0x)`**: `<= {ARCH_TARGET_IR:,}`\n"
-    f"  - **Boss Lines (`cg_universal_score`):** `Cranelift (8-wl) = {DAY0_BOSS_MARKERS['wasmtime_cranelift']:,}` · `wasmi = {DAY0_BOSS_MARKERS['wasmi']:,}` · `Winch = {DAY0_BOSS_MARKERS['wasmtime_winch']:,}` · `Cranelift (exec_mean7) = {DAY0_BOSS_MARKERS['wasmtime_cranelift_exec_mean7']:,}`\n"
+    f"  - **Boss Lines (`cg_universal_score`):** `Cranelift (9-wl) = {DAY0_BOSS_MARKERS['wasmtime_cranelift']:,}` · `wasmi = {DAY0_BOSS_MARKERS['wasmi']:,}` · `Winch = {DAY0_BOSS_MARKERS['wasmtime_winch']:,}` · `Cranelift (exec_mean8) = {DAY0_BOSS_MARKERS['wasmtime_cranelift_exec_mean8']:,}`\n"
     f"- **Cross-Layer Royalty Attribution:** `20%` (`2,000 bps`) recurring attribution across `Layer 1 Def -> Layer 2 Impl + VerifiedWasmLemmas -> Layer 3 Optimise` rungs\n"
     f"- **Frozen Socket Interfaces:** `bricks/sockets/src/Sockets.antt` (machine-checked against `VerifiedWasmSpec` & `X86`)\n"
 )

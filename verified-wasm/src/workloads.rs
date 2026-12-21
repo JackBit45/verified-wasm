@@ -367,11 +367,11 @@ pub const WAT_ADVERSARIAL_TRAPS: &str = r#"
 )
 "#;
 // ============================================================================
-// Universal 8-Workload Deterministic Realism Suite (`(mean_8 + worst_8) // 2`)
+// Universal 9-Workload Deterministic Realism Suite (`(mean_9 + worst_9) // 2`)
 // Pure W3C WebAssembly Core 2.0 + v128 SIMD workloads & independent references.
 // ============================================================================
 
-pub const WORKLOAD_SLUGS: [&str; 8] = [
+pub const WORKLOAD_SLUGS: [&str; 9] = [
     "int_alu_loops",
     "call_frames_recursion",
     "sfi_mem_streaming",
@@ -380,6 +380,7 @@ pub const WORKLOAD_SLUGS: [&str; 8] = [
     "ieee754_float_kernel",
     "simd_v128_kernel",
     "decode_validate_compile",
+    "adversarial_wasm_torture",
 ];
 
 /// 1. `int_alu_loops`: 32/64-bit integer ALU, shifts, rotations, clz/ctz/popcnt, select & div_u/rem_u.
@@ -1570,4 +1571,352 @@ pub fn build_salted_compile_bundle(salt: u64) -> (Vec<u8>, i32, i32) {
     push_section(&mut wasm, 10, &code_sec);
 
     (wasm, arg, ref_acc)
+}
+
+
+/// Workload 9 (`adversarial_wasm_torture`): Pure W3C Core 2.0 `ProvedCore` corner-case stress module
+/// combining deep nested `block`/`loop`/`if`/`br`/`br_if` control-flow diamonds, 48-local live
+/// register-spill pressure (`$r0..$r23` `i32` + `$q0..$q23` `i64`), mixed sub-word sign/zero-extending
+/// SFI loads/stores (`i32.load8_s`, `i32.load16_u`, `i32.load16_s`, `i64.load32_s`, `i32.store8`, `i32.store16`),
+/// signed `div_s`/`rem_s`/shift-mask corner values (including live `INT32_MIN % -1 == 0` and `>=32`/`>=64` shifts),
+/// and 6-argument internal calls across live locals.
+pub fn build_wat_adversarial_wasm_torture() -> String {
+    let mut local_decls = String::new();
+    for k in 0..24 {
+        local_decls.push_str(&format!(" (local $r{k} i32)"));
+    }
+    for k in 0..24 {
+        local_decls.push_str(&format!(" (local $q{k} i64)"));
+    }
+
+    let mut init_wat = String::new();
+    for k in 0..24usize {
+        let r_init = ((k as i32).wrapping_mul(0x045D_9F3B))
+            ^ (-1_640_531_527i32).wrapping_add((k as i32) * 97);
+        let q_init = ((k as i64).wrapping_mul(0x517C_C1B7_2722_0A95))
+            ^ (-7_046_029_254_386_353_131i64).wrapping_sub((k as i64) * 131);
+        init_wat.push_str(&format!("    (local.set $r{k} (i32.const {r_init}))\n"));
+        init_wat.push_str(&format!("    (local.set $q{k} (i64.const {q_init}))\n"));
+    }
+
+    let mut rotate_wat = String::new();
+    rotate_wat.push_str("            (local.set $rtmp (local.get $r0))\n");
+    rotate_wat.push_str("            (local.set $qtmp (local.get $q0))\n");
+    for k in 0..23usize {
+        let nxt = k + 1;
+        let k17 = (k as i32) * 17;
+        let k257 = (k as i64) * 257;
+        rotate_wat.push_str(&format!(
+            "            (local.set $r{k} (i32.add (local.get $r{nxt}) (i32.xor (local.get $mix32) (i32.const {k17}))))\n"
+        ));
+        rotate_wat.push_str(&format!(
+            "            (local.set $q{k} (i64.xor (local.get $q{nxt}) (i64.add (local.get $c0) (i64.const {k257}))))\n"
+        ));
+    }
+    rotate_wat.push_str(
+        "            (local.set $r23 (i32.xor (i32.xor (i32.rotl (local.get $rtmp) (i32.const 7)) (local.get $mix32)) (i32.xor (local.get $s8a) (local.get $s8b))))\n",
+    );
+    rotate_wat.push_str(
+        "            (local.set $q23 (i64.add (i64.rotr (local.get $qtmp) (i64.const 11)) (i64.xor (local.get $c1) (i64.xor (local.get $s32a) (local.get $s32b)))))\n",
+    );
+
+    let mut fold_wat = String::from("    (local.set $digest (i64.const 2611923443488327891))\n");
+    for k in 0..24usize {
+        fold_wat.push_str(&format!(
+            "    (local.set $digest (i64.xor (i64.rotl (local.get $digest) (i64.const 5)) (i64.add (local.get $q{k}) (i64.mul (i64.extend_i32_s (local.get $r{k})) (i64.const 65537)))))\n"
+        ));
+    }
+
+    format!(
+        r#"(module
+  (memory (export "memory") 1 4)
+
+  (func $torture_diamond6 (param $a i32) (param $b i64) (param $c i32) (param $d i64) (param $e i32) (param $f i32) (result i64)
+    (local $mag32 i32) (local $div32 i32) (local $q32 i32) (local $r32 i32)
+    (local $neg1 i32) (local $min_cand i32) (local $rem_neg1 i32)
+    (local $mag64 i64) (local $div64 i64) (local $q64 i64) (local $r64 i64)
+    (local $sh32 i32) (local $sh_mix32 i32) (local $sh64 i64) (local $sh_mix64 i64)
+    (local $tag i32) (local $k i32) (local $acc i64)
+
+    (local.set $mag32 (i32.or (i32.and (local.get $c) (i32.const 127)) (i32.const 3)))
+    (local.set $div32
+      (if (result i32) (i32.and (local.get $e) (i32.const 1))
+        (then (i32.sub (i32.const 0) (local.get $mag32)))
+        (else (local.get $mag32))
+      )
+    )
+    (local.set $q32 (i32.div_s (local.get $a) (local.get $div32)))
+    (local.set $r32 (i32.rem_s (local.get $a) (local.get $div32)))
+
+    ;; Live corner-case probe: W3C `i32.rem_s(INT32_MIN, -1) == 0` (must never raise host SIGFPE)
+    (local.set $neg1 (i32.sub (i32.and (local.get $f) (i32.const 0)) (i32.const 1)))
+    (local.set $min_cand
+      (select
+        (i32.const -2147483648)
+        (local.get $a)
+        (i32.eqz (i32.and (local.get $e) (i32.const 3)))
+      )
+    )
+    (local.set $rem_neg1 (i32.rem_s (local.get $min_cand) (local.get $neg1)))
+
+    (local.set $mag64 (i64.extend_i32_u (i32.or (i32.and (local.get $f) (i32.const 255)) (i32.const 5))))
+    (local.set $div64
+      (if (result i64) (i32.and (local.get $e) (i32.const 2))
+        (then (i64.sub (i64.const 0) (local.get $mag64)))
+        (else (local.get $mag64))
+      )
+    )
+    (local.set $q64 (i64.div_s (local.get $b) (local.get $div64)))
+    (local.set $r64 (i64.rem_s (local.get $d) (local.get $div64)))
+
+    ;; Dynamic >=32 / >=64 / negative shift counts exercising W3C modulo-width shift masking
+    (local.set $sh32 (i32.or (local.get $e) (i32.const 32)))
+    (local.set $sh_mix32
+      (i32.xor
+        (i32.xor
+          (i32.shl (local.get $a) (local.get $sh32))
+          (i32.shr_s (local.get $c) (i32.xor (local.get $sh32) (i32.const 7)))
+        )
+        (i32.shr_u (local.get $a) (i32.add (local.get $sh32) (i32.const 13)))
+      )
+    )
+    (local.set $sh64 (i64.or (i64.extend_i32_s (local.get $c)) (i64.const 64)))
+    (local.set $sh_mix64
+      (i64.xor
+        (i64.xor
+          (i64.shl (local.get $b) (local.get $sh64))
+          (i64.shr_s (local.get $d) (i64.xor (local.get $sh64) (i64.const 19)))
+        )
+        (i64.extend_i32_s (i32.xor (local.get $sh_mix32) (local.get $rem_neg1)))
+      )
+    )
+
+    (local.set $acc
+      (i64.xor
+        (local.get $q64)
+        (i64.mul (i64.extend_i32_s (local.get $q32)) (i64.const -7046029254386353131))
+      )
+    )
+
+    ;; Deep nested block/if/br/br_if/loop control-flow diamond
+    (local.set $tag (i32.and (i32.xor (local.get $e) (local.get $q32)) (i32.const 3)))
+    (block $out
+      (block $arm2
+        (block $arm1
+          (block $arm0
+            (br_if $arm0 (i32.eqz (local.get $tag)))
+            (if (i32.eq (local.get $tag) (i32.const 1))
+              (then (br $arm1))
+              (else (br_if $arm2 (i32.eq (local.get $tag) (i32.const 2))))
+            )
+            (local.set $k (i32.const 0))
+            (block $ldone
+              (loop $llp
+                (br_if $ldone (i32.ge_u (local.get $k) (i32.const 3)))
+                (local.set $acc
+                  (i64.xor
+                    (i64.rotl (local.get $acc) (i64.const 13))
+                    (i64.add (local.get $q64) (i64.extend_i32_s (local.get $k)))
+                  )
+                )
+                (local.set $k (i32.add (local.get $k) (i32.const 1)))
+                (br $llp)
+              )
+            )
+            (br $out)
+          )
+          (local.set $acc (i64.add (local.get $acc) (i64.xor (local.get $q64) (local.get $sh_mix64))))
+          (br $out)
+        )
+        (local.set $acc (i64.sub (local.get $acc) (i64.xor (local.get $r64) (i64.extend_i32_s (local.get $r32)))))
+        (br $out)
+      )
+      (local.set $acc
+        (if (result i64) (i64.lt_s (local.get $b) (local.get $d))
+          (then (i64.xor (local.get $acc) (i64.mul (local.get $r64) (i64.const 1000003))))
+          (else (i64.add (local.get $acc) (local.get $sh_mix64)))
+        )
+      )
+    )
+    (local.get $acc)
+  )
+
+  (func (export "adversarial_wasm_torture") (param $in_ptr i32) (param $byte_len i32) (param $out_ptr i32) (result i64)
+    (local $pass i32) (local $off i32) (local $ip i32) (local $op i32)
+    (local $s8a i32) (local $s8b i32) (local $u16a i32) (local $s16b i32)
+    (local $s32a i64) (local $s32b i64) (local $c0 i64) (local $c1 i64)
+    (local $mix32 i32) (local $rtmp i32) (local $qtmp i64) (local $digest i64){local_decls}
+{init_wat}    (local.set $pass (i32.const 0))
+    (block $dp
+      (loop $lp
+        (br_if $dp (i32.ge_u (local.get $pass) (i32.const 3)))
+        (local.set $off (i32.const 0))
+        (block $do
+          (loop $lo
+            (br_if $do (i32.ge_u (local.get $off) (local.get $byte_len)))
+            (local.set $ip (i32.add (local.get $in_ptr) (local.get $off)))
+            (local.set $op (i32.add (local.get $out_ptr) (local.get $off)))
+
+            (local.set $s8a (i32.load8_s offset=0 (local.get $ip)))
+            (local.set $s8b (i32.load8_s offset=15 (local.get $ip)))
+            (local.set $u16a (i32.load16_u offset=2 (local.get $ip)))
+            (local.set $s16b (i32.load16_s offset=6 (local.get $ip)))
+            (local.set $s32a (i64.load32_s offset=4 (local.get $ip)))
+            (local.set $s32b (i64.load32_s offset=8 (local.get $ip)))
+
+            (local.set $c0
+              (call $torture_diamond6
+                (local.get $r0)
+                (local.get $q0)
+                (i32.xor (local.get $s8a) (local.get $s16b))
+                (local.get $s32a)
+                (i32.xor (local.get $u16a) (local.get $pass))
+                (local.get $s8b)
+              )
+            )
+            (local.set $c1
+              (call $torture_diamond6
+                (local.get $r12)
+                (local.get $q12)
+                (i32.sub (local.get $u16a) (local.get $s8b))
+                (local.get $s32b)
+                (i32.add (local.get $s8a) (local.get $off))
+                (local.get $s16b)
+              )
+            )
+            (local.set $mix32
+              (i32.add
+                (i32.xor (i32.wrap_i64 (local.get $c0)) (i32.wrap_i64 (i64.shr_u (local.get $c1) (i64.const 32))))
+                (i32.xor (local.get $u16a) (local.get $s16b))
+              )
+            )
+{rotate_wat}            (i32.store8 offset=0 (local.get $op) (local.get $mix32))
+            (i32.store8 offset=1 (local.get $op) (i32.xor (i32.shr_u (local.get $mix32) (i32.const 8)) (local.get $s8a)))
+            (i32.store16 offset=2 (local.get $op) (i32.xor (local.get $r0) (local.get $u16a)))
+            (i32.store16 offset=4 (local.get $op) (i32.add (local.get $r12) (local.get $s16b)))
+            (i32.store16 offset=6 (local.get $op) (i32.wrap_i64 (local.get $c0)))
+            (i64.store offset=8 (local.get $op) (i64.xor (local.get $q0) (local.get $c1)))
+
+            (local.set $off (i32.add (local.get $off) (i32.const 16)))
+            (br $lo)
+          )
+        )
+        (local.set $pass (i32.add (local.get $pass) (i32.const 1)))
+        (br $lp)
+      )
+    )
+{fold_wat}    (local.get $digest)
+  )
+)"#
+    )
+}
+
+#[inline]
+fn ref_torture_diamond6(a: i32, b: i64, c: i32, d: i64, e: i32, f: i32) -> i64 {
+    let mag32 = (c & 127) | 3;
+    let div32 = if (e & 1) != 0 { -mag32 } else { mag32 };
+    let q32 = a.wrapping_div(div32);
+    let r32 = a.wrapping_rem(div32);
+
+    let min_cand = if (e & 3) == 0 { i32::MIN } else { a };
+    let rem_neg1 = min_cand.wrapping_rem(-1);
+
+    let mag64 = ((f & 255) | 5) as u32 as i64;
+    let div64 = if (e & 2) != 0 { -mag64 } else { mag64 };
+    let q64 = b.wrapping_div(div64);
+    let r64 = d.wrapping_rem(div64);
+
+    let sh32 = e | 32;
+    let sh_mix32 = a.wrapping_shl(sh32 as u32)
+        ^ c.wrapping_shr((sh32 ^ 7) as u32)
+        ^ (((a as u32).wrapping_shr(sh32.wrapping_add(13) as u32)) as i32);
+    let sh64 = (c as i64) | 64;
+    let sh_mix64 = b.wrapping_shl(sh64 as u32)
+        ^ d.wrapping_shr((sh64 ^ 19) as u32)
+        ^ ((sh_mix32 ^ rem_neg1) as i64);
+
+    let mut acc = q64 ^ (q32 as i64).wrapping_mul(-7_046_029_254_386_353_131i64);
+    let tag = (e ^ q32) & 3;
+    match tag {
+        0 => {
+            acc = acc.wrapping_add(q64 ^ sh_mix64);
+        }
+        1 => {
+            acc = acc.wrapping_sub(r64 ^ (r32 as i64));
+        }
+        2 => {
+            acc = if b < d {
+                acc ^ r64.wrapping_mul(1_000_003)
+            } else {
+                acc.wrapping_add(sh_mix64)
+            };
+        }
+        _ => {
+            for k in 0..3i32 {
+                acc = ((acc as u64).rotate_left(13) as i64) ^ q64.wrapping_add(k as i64);
+            }
+        }
+    }
+    acc
+}
+
+pub fn reference_adversarial_wasm_torture(input: &[u8]) -> (i64, Vec<u8>) {
+    assert!(input.len() >= 16 && input.len().is_multiple_of(16));
+    let mut r = [0i32; 24];
+    let mut q = [0i64; 24];
+    for k in 0..24usize {
+        r[k] = ((k as i32).wrapping_mul(0x045D_9F3B))
+            ^ (-1_640_531_527i32).wrapping_add((k as i32) * 97);
+        q[k] = ((k as i64).wrapping_mul(0x517C_C1B7_2722_0A95))
+            ^ (-7_046_029_254_386_353_131i64).wrapping_sub((k as i64) * 131);
+    }
+    let mut out = vec![0u8; input.len()];
+    for pass in 0..3i32 {
+        let mut off = 0usize;
+        while off < input.len() {
+            let ch = &input[off..off + 16];
+            let s8a = (ch[0] as i8) as i32;
+            let s8b = (ch[15] as i8) as i32;
+            let u16a = u16::from_le_bytes([ch[2], ch[3]]) as i32;
+            let s16b = i16::from_le_bytes([ch[6], ch[7]]) as i32;
+            let s32a = i32::from_le_bytes([ch[4], ch[5], ch[6], ch[7]]) as i64;
+            let s32b = i32::from_le_bytes([ch[8], ch[9], ch[10], ch[11]]) as i64;
+
+            let c0 = ref_torture_diamond6(r[0], q[0], s8a ^ s16b, s32a, u16a ^ pass, s8b);
+            let c1 = ref_torture_diamond6(
+                r[12],
+                q[12],
+                u16a.wrapping_sub(s8b),
+                s32b,
+                s8a.wrapping_add(off as i32),
+                s16b,
+            );
+            let mix32 = ((c0 as i32) ^ (((c1 as u64) >> 32) as i32)).wrapping_add(u16a ^ s16b);
+
+            let rtmp = r[0];
+            let qtmp = q[0];
+            for k in 0..23usize {
+                r[k] = r[k + 1].wrapping_add(mix32 ^ ((k as i32) * 17));
+                q[k] = q[k + 1] ^ c0.wrapping_add((k as i64) * 257);
+            }
+            r[23] = ((rtmp as u32).rotate_left(7) as i32) ^ mix32 ^ s8a ^ s8b;
+            q[23] = ((qtmp as u64).rotate_right(11) as i64).wrapping_add(c1 ^ s32a ^ s32b);
+
+            let dst = &mut out[off..off + 16];
+            dst[0] = mix32 as u8;
+            dst[1] = (((mix32 as u32 >> 8) as i32) ^ s8a) as u8;
+            dst[2..4].copy_from_slice(&((r[0] ^ u16a) as u16).to_le_bytes());
+            dst[4..6].copy_from_slice(&(r[12].wrapping_add(s16b) as u16).to_le_bytes());
+            dst[6..8].copy_from_slice(&(c0 as u16).to_le_bytes());
+            dst[8..16].copy_from_slice(&(q[0] ^ c1).to_le_bytes());
+
+            off += 16;
+        }
+    }
+    let mut digest: i64 = 2_611_923_443_488_327_891;
+    for k in 0..24usize {
+        digest = ((digest as u64).rotate_left(5) as i64)
+            ^ q[k].wrapping_add((r[k] as i64).wrapping_mul(65_537));
+    }
+    (digest, out)
 }

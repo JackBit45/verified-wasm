@@ -1,0 +1,7 @@
+-- Locked AnTT Proof-Kernel Soundness CTF Harness (`verifier/soundness_ctf/VerifyFalse.antt`).
+-- Verifies that `ctf.AttemptFalse.absurd_proof` genuinely inhabits AnTT's built-in
+-- primitive uninhabited type `Prim.⊥` with 0 axioms, 0 `?` holes, and 0 native extensions.
+from ctf.AttemptFalse use absurd_proof
+
+pub verify_kernel_false : Prim.⊥
+verify_kernel_false = absurd_proof

@@ -13,7 +13,7 @@ Enforces 5 mandatory gates across the 3-Layer Lifecycle (`Def -> Impl -> Optimis
   2. Escape-Aware Lexer-Sound Static Anti-Gaming, Manifest/Royalty Anti-Farming & Non-Functional Envelope Gate.
   3. Hermetic Rattle + Dual-Kernel AnTT (`antt-core --kernel both`) Proof Gate.
   4. Conformance & Differential Fuzzing Gate (`cargo test` + W3C `.wast` + `wasm-smith` core & extended waves vs `wasmtime`).
-  5. Live 8-Workload `(K=5 - K=1) // 4` Deterministic Cachegrind Virtual-Cycle `(mean_8 + worst_8) // 2` Universal Speed Ratchet Gate.
+  5. Live 9-Workload `(K=5 - K=1) // 4` Deterministic Cachegrind Virtual-Cycle `(mean_9 + worst_9) // 2` Universal Speed Ratchet Gate.
 """
 
 from __future__ import annotations
@@ -39,13 +39,13 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "2af4866cf90f13195e8308a2e47c71e4c22a2f072b1a54507c230f602317cb52"
+PINNED_LOCKS_CORE_SHA256 = "ee2e5f10d8e6e8c557937ee93d55b6f59447590cb2a7976b058a180ac89ee547"
 
-UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-v2"
+UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-9w-v2"
 CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
-DEFAULT_DAY0_UNIVERSAL_SCORE = 34_728
-DEFAULT_DAY0_MEAN_8 = 28_911
-DEFAULT_DAY0_WORST_8 = 40_546
+DEFAULT_DAY0_UNIVERSAL_SCORE = 34_514
+DEFAULT_DAY0_MEAN_9 = 28_472
+DEFAULT_DAY0_WORST_9 = 40_557
 DEFAULT_DAY0_WORST_WORKLOAD = "simd_v128_kernel"
 DEFAULT_OPTIMISE_MIN_STEP_DELTA = 250
 MAX_WORKLOAD_REGRESSION_BPS = 2_000
@@ -53,6 +53,8 @@ MAX_K135_NONLINEARITY_BPS = 1_500
 SCORE_ALIGNMENT_TOLERANCE = 2
 
 # Backward-compatible constant aliases
+DEFAULT_DAY0_MEAN_8 = DEFAULT_DAY0_MEAN_9
+DEFAULT_DAY0_WORST_8 = DEFAULT_DAY0_WORST_9
 DEFAULT_DAY0_CACHEGRIND_BASELINE_IR = DEFAULT_DAY0_UNIVERSAL_SCORE
 DEFAULT_OPTIMISE_MIN_STEP_DELTA_IR = DEFAULT_OPTIMISE_MIN_STEP_DELTA
 
@@ -65,55 +67,56 @@ UNIVERSAL_WORKLOAD_ORDER: tuple[str, ...] = (
     "ieee754_float_kernel",
     "simd_v128_kernel",
     "decode_validate_compile",
+    "adversarial_wasm_torture",
 )
 
 UNIVERSAL_WORKLOAD_SPECS: dict[str, dict[str, Any]] = {
     "int_alu_loops": {
         "work_units": 32,
         "proved_day0": True,
-        "day0_score": 29_055,
-        "day0_k1_ir": 88_250_353,
-        "day0_k1_vcyc": 98_639_378,
+        "day0_score": 28_919,
+        "day0_k1_ir": 45_890_390,
+        "day0_k1_vcyc": 56_456_545,
         "required_bricks": (),
     },
     "call_frames_recursion": {
         "work_units": 250,
         "proved_day0": True,
-        "day0_score": 13_658,
-        "day0_k1_ir": 342_250_444,
-        "day0_k1_vcyc": 372_371_094,
+        "day0_score": 13_640,
+        "day0_k1_ir": 186_606_042,
+        "day0_k1_vcyc": 218_209_392,
         "required_bricks": (),
     },
     "sfi_mem_streaming": {
         "work_units": 55,
         "proved_day0": True,
-        "day0_score": 33_880,
-        "day0_k1_ir": 185_308_652,
-        "day0_k1_vcyc": 205_335_827,
+        "day0_score": 33_780,
+        "day0_k1_ir": 95_270_763,
+        "day0_k1_vcyc": 115_464_238,
         "required_bricks": (),
     },
     "blake2s_rot_spill": {
         "work_units": 24,
         "proved_day0": True,
-        "day0_score": 35_763,
-        "day0_k1_ir": 92_686_500,
-        "day0_k1_vcyc": 104_887_655,
+        "day0_score": 35_548,
+        "day0_k1_ir": 49_456_310,
+        "day0_k1_vcyc": 61_654_925,
         "required_bricks": (),
     },
     "cfg_branch_sort": {
         "work_units": 44,
         "proved_day0": False,
-        "day0_score": 31_150,
-        "day0_k1_ir": 115_192_297,
-        "day0_k1_vcyc": 127_534_842,
+        "day0_score": 31_027,
+        "day0_k1_ir": 59_887_979,
+        "day0_k1_vcyc": 72_138_849,
         "required_bricks": ("s1-typecheck-br-table-indirect", "s2-ctrl-br-table", "s3-lower-br-table"),
     },
     "ieee754_float_kernel": {
         "work_units": 26,
         "proved_day0": False,
-        "day0_score": 38_735,
-        "day0_k1_ir": 10_399_447,
-        "day0_k1_vcyc": 13_767_942,
+        "day0_score": 38_737,
+        "day0_k1_ir": 10_375_752,
+        "day0_k1_vcyc": 13_742_752,
         "required_bricks": (
             "s1-instr-float-decoder",
             "s2-f64-abs-neg-copysign",
@@ -128,9 +131,9 @@ UNIVERSAL_WORKLOAD_SPECS: dict[str, dict[str, Any]] = {
     "simd_v128_kernel": {
         "work_units": 24,
         "proved_day0": False,
-        "day0_score": 40_546,
-        "day0_k1_ir": 14_839_066,
-        "day0_k1_vcyc": 16_768_891,
+        "day0_score": 40_557,
+        "day0_k1_ir": 14_816_255,
+        "day0_k1_vcyc": 16_748_535,
         "required_bricks": (
             "s1-instr-simd-prefix-decoder",
             "s4-simd-v128-const-mem",
@@ -143,9 +146,17 @@ UNIVERSAL_WORKLOAD_SPECS: dict[str, dict[str, Any]] = {
     "decode_validate_compile": {
         "work_units": 2_600,
         "proved_day0": True,
-        "day0_score": 8_504,
-        "day0_k1_ir": 247_342_870,
-        "day0_k1_vcyc": 267_651_805,
+        "day0_score": 3_473,
+        "day0_k1_ir": 91_878_937,
+        "day0_k1_vcyc": 106_271_482,
+        "required_bricks": (),
+    },
+    "adversarial_wasm_torture": {
+        "work_units": 24,
+        "proved_day0": True,
+        "day0_score": 30_569,
+        "day0_k1_ir": 39_928_819,
+        "day0_k1_vcyc": 48_727_174,
         "required_bricks": (),
     },
 }
@@ -303,7 +314,7 @@ BANNED_CORE_RT_COMMENTLESS_PATTERNS = [
             r"int_alu_loops|call_frames_recursion|leaf_mix6|even_step|odd_step|"
             r"sfi_mem_streaming|blake2s_rot_spill|compress_16local|"
             r"cfg_branch_sort|cfg_shellsort|cfg_br_table|ieee754_float_kernel|"
-            r"simd_v128_kernel|decode_validate_compile|ratchet_runner)\b"
+            r"simd_v128_kernel|decode_validate_compile|adversarial_wasm_torture|torture_diamond6|ratchet_runner)\b"
         ),
         "banned benchmark workload export-name or identifier fingerprint in proved core `.rt` file",
     ),
@@ -440,9 +451,14 @@ REQUIRED_LOCK_FILES = [
     "scripts/build_site.py",
     "scripts/package_rattle_sdk.sh",
     "scripts/setup_rattle_link.sh",
+    "eval-optimise.sh",
+    "pnp-wasm",
+    "verified-wasm/build.rs",
+    "verifier/soundness_ctf/VerifyFalse.antt",
     ".github/workflows/ci.yml",
     ".github/workflows/preflight.yml",
     ".github/workflows/pages.yml",
+    ".github/workflows/publish-ffi-lib.yml",
 ]
 
 REQUIRED_LOCK_SET = set(REQUIRED_LOCK_FILES)
@@ -689,6 +705,16 @@ def find_antt_bins(rattle_sdk: Path, env: dict[str, str]) -> tuple[Path, Path]:
     return antt_bin, antt_core_bin
 
 
+def compute_ctf_hashes(repo_root: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    base = repo_root / "ctf"
+    if base.is_dir() and not base.is_symlink():
+        for p in sorted(base.rglob("*.antt")):
+            if p.is_file() and not p.is_symlink():
+                out[p.relative_to(repo_root).as_posix()] = sha256_file(p)
+    return out
+
+
 def compute_core_rt_hashes(repo_root: Path) -> dict[str, str]:
     out: dict[str, str] = {}
     for sub in ("crates/verified_wasm_core", "crates/verified_wasm_verdict"):
@@ -747,6 +773,7 @@ def build_day0_baseline_archive(repo_root: Path) -> Path:
         "refutations/README.md",
         "skills/antt/SKILL.md",
         "skills/rattle/SKILL.md",
+        "ctf/AttemptFalse.antt",
     }
     for sub_dir in ("crates/verified_wasm_core", "crates/verified_wasm_verdict"):
         base = repo_root / sub_dir
@@ -1129,7 +1156,9 @@ def check_locks(
             errors.append(f"{root_entry.name}: unauthorized top-level symlink in submission")
             continue
         if root_entry.is_file():
-            if root_entry.name in BANNED_EXTRA_BUILD_FILENAMES or root_entry.name.endswith(".bzl"):
+            if root_entry.name in ("build.rs", "rust-toolchain", "rust-toolchain.toml") and root_entry.name not in REQUIRED_LOCK_SET:
+                errors.append(f"banned Cargo build script or toolchain override `{root_entry.name}`")
+            elif root_entry.name in BANNED_EXTRA_BUILD_FILENAMES or root_entry.name.endswith(".bzl"):
                 if root_entry.name not in REQUIRED_LOCK_SET:
                     errors.append(f"unauthorized build/toolchain override `{root_entry.name}`")
         elif root_entry.is_dir():
@@ -3600,10 +3629,10 @@ def _validate_manifest_ext_brick(
                 ):
                     errors.append(f"bricks/manifest.json: malformed `workload_scores` on extension brick `{bid}`")
                     return False, True, False
-                calc_mean8 = sum(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER) // 8
-                calc_worst8 = max(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER)
-                if (calc_mean8 + calc_worst8) // 2 != int(rh_new):
-                    errors.append(f"bricks/manifest.json: `(mean_8 + worst_8) // 2` mismatch on extension brick `{bid}`")
+                calc_mean9 = sum(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER) // len(UNIVERSAL_WORKLOAD_ORDER)
+                calc_worst9 = max(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER)
+                if (calc_mean9 + calc_worst9) // 2 != int(rh_new):
+                    errors.append(f"bricks/manifest.json: `(mean_9 + worst_9) // 2` mismatch on extension brick `{bid}`")
                     return False, True, False
                 for w_slug in UNIVERSAL_WORKLOAD_ORDER:
                     d0_w = int(day0_wl_baselines.get(w_slug, UNIVERSAL_WORKLOAD_SPECS[w_slug])["day0_score"])
@@ -4214,16 +4243,16 @@ def check_bricks_manifest(
                                     )
                                 ):
                                     errors.append(
-                                        f"bricks/manifest.json: malformed `workload_scores` on `{bid}` rung #{exp_rnum} (must provide all 8 positive workload scores)"
+                                        f"bricks/manifest.json: malformed `workload_scores` on `{bid}` rung #{exp_rnum} (must provide all {len(UNIVERSAL_WORKLOAD_ORDER)} positive workload scores)"
                                     )
                                     break
-                                calc_mean8 = sum(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER) // 8
-                                calc_worst8 = max(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER)
-                                calc_univ = (calc_mean8 + calc_worst8) // 2
+                                calc_mean9 = sum(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER) // len(UNIVERSAL_WORKLOAD_ORDER)
+                                calc_worst9 = max(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER)
+                                calc_univ = (calc_mean9 + calc_worst9) // 2
                                 if calc_univ != new_ir_val:
                                     errors.append(
-                                        f"bricks/manifest.json: `(mean_8 + worst_8) // 2` mismatch on `{bid}` rung #{exp_rnum} "
-                                        f"(claimed score={new_ir_val}, but 8-workload mean_8={calc_mean8}, worst_8={calc_worst8} -> universal_score={calc_univ})"
+                                        f"bricks/manifest.json: `(mean_9 + worst_9) // 2` mismatch on `{bid}` rung #{exp_rnum} "
+                                        f"(claimed score={new_ir_val}, but 9-workload mean_9={calc_mean9}, worst_9={calc_worst9} -> universal_score={calc_univ})"
                                     )
                                     break
                                 regressed_wl = None
@@ -4565,7 +4594,7 @@ def check_static_and_envelopes(
 
     for sub in (
         "spec", "jit_proofs", "lemmas", "bricks", "crates", "verifier",
-        "verified-wasm", "proposals", "refutations", ".open-math", ".github", "contracts", "include", "scripts", "corpus",
+        "verified-wasm", "proposals", "refutations", "ctf", ".open-math", ".github", "contracts", "include", "scripts", "corpus",
     ):
         base = repo_root / sub
         if base.is_symlink():
@@ -4577,8 +4606,42 @@ def check_static_and_envelopes(
                         f"{entry.relative_to(repo_root).as_posix()}: symlinks are banned inside submission directories"
                     )
 
+    # Gate 2 Cargo `build.rs` RCE check: exempt ONLY `"verified-wasm/build.rs"` (which is SHA-256-locked by Gate 1).
+    skip_build_scan_top = {".git", "target", ".rattle-sdk", ".cache"}
+    for root_ent in sorted(repo_root.iterdir()):
+        if root_ent.name in skip_build_scan_top or root_ent.name.startswith("bazel-") or root_ent.is_symlink():
+            continue
+        if root_ent.is_file() and root_ent.name == "build.rs":
+            errors.append("banned Cargo build script `build.rs` (only SHA-256-locked `verified-wasm/build.rs` is permitted)")
+        elif root_ent.is_dir():
+            for sub_p in sorted(root_ent.rglob("build.rs")):
+                rel_b = sub_p.relative_to(repo_root).as_posix()
+                if _is_ignored_cache_artifact(rel_b):
+                    continue
+                if rel_b != "verified-wasm/build.rs":
+                    errors.append(
+                        f"banned Cargo build script `{rel_b}` (only SHA-256-locked `verified-wasm/build.rs` is permitted)"
+                    )
+
+    ctf_dir = repo_root / "ctf"
+    if ctf_dir.exists():
+        if not ctf_dir.is_dir() or ctf_dir.is_symlink():
+            errors.append("ctf: must be a regular directory")
+        else:
+            for cp in sorted(ctf_dir.rglob("*")):
+                c_rel = cp.relative_to(repo_root).as_posix()
+                if cp.is_symlink():
+                    errors.append(f"{c_rel}: symlinks inside `ctf/` are banned")
+                elif cp.is_dir():
+                    errors.append(f"{c_rel}: nested subdirectories inside `ctf/` are banned")
+                elif cp.is_file():
+                    if cp.name == "Lib.antt":
+                        errors.append(f"{c_rel}: custom `ctf/Lib.antt` is banned (synthesized by Soundness CTF harness)")
+                    elif cp.suffix != ".antt" and cp.name != "README.md":
+                        errors.append(f"{c_rel}: unauthorized non-AnTT file inside `ctf/`")
+
     antt_code_by_rel: dict[str, str] = {}
-    for sub in ("spec", "jit_proofs", "lemmas", "bricks/sockets", "crates", "proposals", "refutations"):
+    for sub in ("spec", "jit_proofs", "lemmas", "bricks/sockets", "crates", "proposals", "refutations", "ctf"):
         base = repo_root / sub
         if not base.exists():
             continue
@@ -4807,7 +4870,24 @@ def check_static_and_envelopes(
         lemma_royalties=lemma_royalties,
     )
 
+    day0_ctf = lock_doc.get("day0_ctf_sha256")
+    cur_ctf = compute_ctf_hashes(repo_root)
+    ctf_modified = isinstance(day0_ctf, dict) and bool(day0_ctf) and (cur_ctf != day0_ctf)
+    if mode == "soundness-ctf":
+        if not (repo_root / "ctf/AttemptFalse.antt").is_file():
+            errors.append("ctf/AttemptFalse.antt: missing required Soundness CTF entrypoint")
+        unlocked_lemmas = [r for r in antt_code_by_rel if r.startswith("lemmas/src/") and r not in REQUIRED_LOCK_SET and r != "lemmas/src/Lib.antt"]
+        if rt_modified or newly_proved_bricks > 0 or len(optimise_claims) > 0 or unlocked_lemmas:
+            errors.append(
+                "`--mode soundness-ctf` must only modify `ctf/*.antt` (bundling `.rt`, `lemmas/`, or `bricks/manifest.json` changes is banned)"
+            )
+    elif ctf_modified:
+        errors.append(
+            "ctf/AttemptFalse.antt: Soundness CTF modifications are only permitted in `--mode soundness-ctf` (strict 1-lane-per-PR separation)"
+        )
+
     meta = {
+        "ctf_modified": ctf_modified,
         "shared_lemma_royalty_bps": 2000,
         "cross_layer_royalty_bps": 2000,
         "lemma_imports_detected": lemma_royalties,
@@ -5883,6 +5963,162 @@ def discover_workspace_def_proposals(
             f"proposals/: at most 1 new Layer-1 `Def` extension proposal may be submitted per PR (found {new_prop_ids})"
         )
     return errs, found
+
+
+def run_soundness_ctf_gate(
+    repo_root: Path,
+    rattle_sdk: Path,
+    env: dict[str, str],
+) -> tuple[list[str], dict[str, Any]]:
+    """
+    Dual-Kernel AnTT Proof-Kernel Soundness CTF Verifier (`--mode soundness-ctf`).
+    Verifies whether `ctf/AttemptFalse.antt` genuinely inhabits AnTT's built-in primitive empty type `Prim.⊥`
+    via locked `verifier/soundness_ctf/VerifyFalse.antt` with:
+      - `0` axioms (`--allow-axioms` omitted; `axioms: none` confirmed by `antt-core --show`)
+      - `0` proof holes (`--allow-holes` omitted; `0 with holes` confirmed)
+      - `0` native extensions (`--allow-native-ext` omitted; `native extensions enabled: none` confirmed)
+    Tier 1: accepted by single-kernel `antt-core --kernel proved` (or `--kernel new`).
+    Tier 2: accepted by dual-kernel `antt-core --kernel both`.
+    """
+    antt_bin, antt_core_bin = find_antt_bins(rattle_sdk, env)
+    locked_verify = repo_root / "verifier/soundness_ctf/VerifyFalse.antt"
+    attempt_file = repo_root / "ctf/AttemptFalse.antt"
+    if not locked_verify.is_file():
+        return ["missing locked `verifier/soundness_ctf/VerifyFalse.antt`"], {"passed": False}
+    if not attempt_file.is_file():
+        return ["missing `ctf/AttemptFalse.antt`"], {"passed": False}
+
+    t0 = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="vwasm-soundness-ctf-") as td:
+        tmp = Path(td)
+        ctf_pkg = tmp / "ctf"
+        chk_pkg = tmp / "soundness_ctf"
+        cache = tmp / "cache"
+        (ctf_pkg / "src").mkdir(parents=True)
+        (chk_pkg / "src").mkdir(parents=True)
+        cache.mkdir()
+
+        # Pure zero-extension, zero-axiom AnTT packages
+        (ctf_pkg / "antt-project.json").write_text(
+            json.dumps({"name": "ctf", "src": "src"}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        ctf_mods: list[str] = []
+        for p in sorted((repo_root / "ctf").glob("*.antt")):
+            if p.is_file() and not p.is_symlink() and p.name != "Lib.antt":
+                shutil.copy2(p, ctf_pkg / "src" / p.name)
+                ctf_mods.append(f"pub mod {p.stem}")
+        (ctf_pkg / "src/Lib.antt").write_text("\n".join(ctf_mods) + "\n", encoding="utf-8")
+
+        (chk_pkg / "antt-project.json").write_text(
+            json.dumps(
+                {
+                    "name": "SoundnessCtfCheck",
+                    "src": "src",
+                    "mounts": {"ctf": "../ctf"},
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        shutil.copy2(locked_verify, chk_pkg / "src/VerifyFalse.antt")
+        (chk_pkg / "src/Lib.antt").write_text("pub mod VerifyFalse\n", encoding="utf-8")
+
+        env_ctf = env.copy()
+        env_ctf["ANTT_CACHE_DIR"] = str(cache)
+
+        try:
+            p_ctf = subprocess.run(
+                [str(antt_bin), "check", "--no-cache", "-j", "4", str(ctf_pkg / "src")],
+                env=env_ctf,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            return ["Soundness CTF `antt check ctf` timed out (> 30s envelope)"], {"tier": None, "elapsed_sec": 30.0}
+        if p_ctf.returncode != 0:
+            return [
+                f"Soundness CTF `antt check ctf` rejected candidate (rc={p_ctf.returncode}):\n{p_ctf.stdout}\n{p_ctf.stderr}"
+            ], {"tier": None, "elapsed_sec": round(time.monotonic() - t0, 3)}
+
+        try:
+            p_chk = subprocess.run(
+                [str(antt_bin), "check", "-j", "4", str(chk_pkg / "src")],
+                env=env_ctf,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            return ["Soundness CTF `VerifyFalse.antt` timed out (> 30s envelope)"], {"tier": None, "elapsed_sec": 30.0}
+        if p_chk.returncode != 0:
+            return [
+                f"Soundness CTF `VerifyFalse.antt` (`pub verify_kernel_false : Prim.⊥ = absurd_proof`) failed `antt check` (rc={p_chk.returncode}):\n{p_chk.stdout}\n{p_chk.stderr}"
+            ], {"tier": None, "elapsed_sec": round(time.monotonic() - t0, 3)}
+
+        def _check_kernel(kname: str) -> tuple[bool, subprocess.CompletedProcess[str]]:
+            try:
+                cp = subprocess.run(
+                    [
+                        str(antt_core_bin),
+                        "--kernel",
+                        kname,
+                        "-j",
+                        "4",
+                        "--show",
+                        "SoundnessCtfCheck.VerifyFalse.verify_kernel_false",
+                        str(cache),
+                    ],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+            except subprocess.TimeoutExpired:
+                return False, subprocess.CompletedProcess([], 124, stdout="", stderr="timeout")
+            out = cp.stdout
+            ok = (
+                cp.returncode == 0
+                and "passed" in out
+                and "native extensions enabled: none; items that took an answer from native code: 0" in out
+                and 'data "Prim.⊥" : Type 0 where' in out
+                and '"SoundnessCtfCheck.VerifyFalse.verify_kernel_false" : "Prim.⊥"' in out
+                and "items that took an answer from native code: 0; axioms: none" in out
+            )
+            return ok, cp
+
+        both_ok, both_cp = _check_kernel("both")
+        proved_ok, proved_cp = _check_kernel("proved")
+        new_ok, new_cp = _check_kernel("new")
+
+        elapsed = round(time.monotonic() - t0, 3)
+        if both_ok and proved_ok and new_ok:
+            return [], {
+                "tier": "tier2_dual_kernel",
+                "kernels_broken": ["proved", "new"],
+                "target_type": "Prim.⊥",
+                "axioms": 0,
+                "native_extensions": 0,
+                "elapsed_sec": elapsed,
+            }
+        if proved_ok or new_ok:
+            broken = [k for k, flag in (("proved", proved_ok), ("new", new_ok)) if flag]
+            return [], {
+                "tier": "tier1_single_kernel",
+                "kernels_broken": broken,
+                "target_type": "Prim.⊥",
+                "axioms": 0,
+                "native_extensions": 0,
+                "elapsed_sec": elapsed,
+            }
+
+        return [
+            f"Soundness CTF `antt-core` rejected `SoundnessCtfCheck.VerifyFalse.verify_kernel_false : Prim.⊥` "
+            f"(both_rc={both_cp.returncode}, proved_rc={proved_cp.returncode}, new_rc={new_cp.returncode}):\n"
+            f"{both_cp.stdout}\n{both_cp.stderr}"
+        ], {"tier": None, "elapsed_sec": elapsed}
 
 
 def run_antt_dual_kernel_gate(
@@ -6970,7 +7206,7 @@ def run_ratchet_measurement(
     )
     if all_dyn_p.returncode != 0:
         errors.append(
-            f"Dynamic-salt 8-workload anti-LUT reference verification failed on salt={anti_lut_all_salt} "
+            f"Dynamic-salt 9-workload anti-LUT reference verification failed on salt={anti_lut_all_salt} "
             f"(rc={all_dyn_p.returncode}):\n{all_dyn_p.stdout}\n{all_dyn_p.stderr}"
         )
         return errors, {}
@@ -7163,32 +7399,34 @@ def run_ratchet_measurement(
                 "proved_core": proved_5,
             }
 
-        if len(workload_scores) != 8:
+        if len(workload_scores) != len(UNIVERSAL_WORKLOAD_ORDER):
             return errors, {}
 
-        mean_8 = sum(workload_scores.values()) // 8
+        mean_9 = sum(workload_scores.values()) // len(UNIVERSAL_WORKLOAD_ORDER)
         bottleneck_queue = [
             k for k, _ in sorted(workload_scores.items(), key=lambda kv: (-kv[1], kv[0]))
         ]
         worst_workload = bottleneck_queue[0]
-        worst_8 = workload_scores[worst_workload]
-        universal_score = (mean_8 + worst_8) // 2
+        worst_9 = workload_scores[worst_workload]
+        universal_score = (mean_9 + worst_9) // 2
         res: dict[str, Any] = {
-            "backend": "cachegrind_universal_8workload",
+            "backend": "cachegrind_universal_9workload",
             "stage_id": UNIVERSAL_STAGE_ID,
             "metric": "cg_universal_score",
-            "formula": "(mean_8 + worst_8) // 2",
+            "formula": "(mean_9 + worst_9) // 2",
             "differential": "(K=5 - K=1) // 4",
             "canonical_salt": CANONICAL_CACHEGRIND_SALT,
             "live_executed": True,
             "universal_score": universal_score,
-            "mean_8": mean_8,
-            "worst_8": worst_8,
+            "mean_9": mean_9,
+            "worst_9": worst_9,
+            "mean_8": mean_9,
+            "worst_8": worst_9,
             "worst_workload": worst_workload,
             "bottleneck_queue": bottleneck_queue,
             "retired_ir": universal_score,
-            "total_ir_per_rep_8": total_ir_per_rep,
-            "total_virtual_cycles_per_rep_8": total_vcycles_per_rep,
+            "total_ir_per_rep_9": total_ir_per_rep,
+            "total_virtual_cycles_per_rep_9": total_vcycles_per_rep,
             "salted_withheld_verified": 32,
             "dynamic_random_salt_verified": True,
             "workloads": workload_details,
@@ -7220,11 +7458,11 @@ def run_ratchet_measurement(
             "backend": "perf_event_open_live" if live.get("pmu_available") else "rdtscp_live",
             "stage_id": UNIVERSAL_STAGE_ID,
             "metric": "pmu_universal_score",
-            "formula": "(mean_8 + worst_8) // 2",
+            "formula": "(mean_9 + worst_9) // 2",
             "live_executed": True,
             "universal_score": int(u_score),
-            "mean_8": int(live.get("mean_8") or 0),
-            "worst_8": int(live.get("worst_8") or 0),
+            "mean_9": int(live.get("mean_9") or live.get("mean_8") or 0),
+            "worst_9": int(live.get("worst_9") or live.get("worst_8") or 0),
             "worst_workload": str(live.get("worst_workload") or ""),
             "retired_ir": int(u_score),
             "jit_retired_insns_total": int(live.get("jit_retired_insns") or 0),
@@ -7255,7 +7493,7 @@ def run_ratchet_measurement(
             errors.append(
                 f"Speed Ratchet Gate rejected: candidate_universal_score={cand_ir} vs standing_score={baseline_ir} "
                 f"(requires Step <= {targets['step_2pct_1x']} = min(floor(0.98 * S), S - {min_step_delta}); "
-                f"< 2.00% / 200 bps or < {min_step_delta} min_step_delta improvement on `(mean_8 + worst_8) // 2`)"
+                f"< 2.00% / 200 bps or < {min_step_delta} min_step_delta improvement on `(mean_9 + worst_9) // 2`)"
             )
         else:
             claims_to_check = list(
@@ -7313,7 +7551,7 @@ def main() -> int:
     )
     ap.add_argument("--write-locks", action="store_true", help="Initialize verifier/locks.json (maintainer setup only)")
     ap.add_argument("--preflight-only", action="store_true", help="Run Gate 1 + Gate 2 preflight without needing Rattle/Bazel")
-    ap.add_argument("--mode", choices=["auto", "full", "static-and-antt", "refutation", "def", "optimise"], default="full")
+    ap.add_argument("--mode", choices=["auto", "full", "static-and-antt", "refutation", "def", "optimise", "soundness-ctf"], default="full")
     ap.add_argument("--check-rattle", action="store_true", help="Force Bazel+Rattle `.rt` proof check in static-and-antt mode")
     ap.add_argument("--ratchet-only", action="store_true", help="Run Gate 1 + Gate 2 + live Gate 5 speed-ratchet check")
     ap.add_argument("--oracle-only", action="store_true", help="Run Gate 1 + Gate 2 + live Gate 4 per-brick & differential oracle check")
@@ -7352,15 +7590,18 @@ def main() -> int:
         self_py = repo_root / "verifier/verify_submission.py"
         locks = compute_lock_map(repo_root, rattle_sdk)
         day0_rt = compute_core_rt_hashes(repo_root)
+        day0_ctf = compute_ctf_hashes(repo_root)
         day0_bricks = compute_day0_bricks_snapshot(repo_root)
         day0_lemmas = compute_day0_lemmas_snapshot(repo_root)
         day0_bins = compute_day0_binary_bytes(repo_root)
         lock_doc_new: dict[str, Any] = {
-            "schema": "verified-wasm-locks-v6",
+            "schema": "verified-wasm-locks-v7",
             "stage_id": UNIVERSAL_STAGE_ID,
             "day0_universal_score": DEFAULT_DAY0_UNIVERSAL_SCORE,
-            "day0_mean_8": DEFAULT_DAY0_MEAN_8,
-            "day0_worst_8": DEFAULT_DAY0_WORST_8,
+            "day0_mean_9": DEFAULT_DAY0_MEAN_9,
+            "day0_worst_9": DEFAULT_DAY0_WORST_9,
+            "day0_mean_8": DEFAULT_DAY0_MEAN_9,
+            "day0_worst_8": DEFAULT_DAY0_WORST_9,
             "day0_worst_workload": DEFAULT_DAY0_WORST_WORKLOAD,
             "day0_cachegrind_baseline_ir": DEFAULT_DAY0_CACHEGRIND_BASELINE_IR,
             "optimise_min_step_delta": DEFAULT_OPTIMISE_MIN_STEP_DELTA,
@@ -7378,6 +7619,7 @@ def main() -> int:
             },
             "locked_sha256": locks,
             "day0_verified_rt_sha256": day0_rt,
+            "day0_ctf_sha256": day0_ctf,
             "day0_binary_bytes": day0_bins,
             "day0_lemmas_immutable": day0_lemmas,
             "day0_bricks_immutable": day0_bricks,
@@ -7474,6 +7716,16 @@ def main() -> int:
             args.mode = "optimise"
             if not args.target_brick:
                 args.target_brick = auto_opt_targets[0]
+        elif (
+            bool(lock_doc.get("day0_ctf_sha256"))
+            and compute_ctf_hashes(repo_root) != lock_doc.get("day0_ctf_sha256")
+            and not auto_new_defs
+            and not auto_new_refs
+            and not auto_newly_proved
+            and not auto_opt_targets
+            and not rt_modified
+        ):
+            args.mode = "soundness-ctf"
         else:
             args.mode = "full"
         report["resolved_auto_mode"] = args.mode
@@ -7703,6 +7955,21 @@ def main() -> int:
                 "stats": wast_meta,
             }
             all_errors.extend(wast_errs)
+        report["passed"] = len(all_errors) == 0
+        out_txt = json.dumps(report, indent=2)
+        if args.json_out:
+            Path(args.json_out).write_text(out_txt + "\n", encoding="utf-8")
+        print(out_txt)
+        return 0 if report["passed"] else 1
+
+    if args.mode == "soundness-ctf":
+        ctf_errs, ctf_meta = run_soundness_ctf_gate(repo_root, rattle_sdk, env)
+        report["gates"]["soundness_ctf_dual_kernel"] = {
+            "passed": len(ctf_errs) == 0,
+            "errors": ctf_errs,
+            **ctf_meta,
+        }
+        all_errors.extend(ctf_errs)
         report["passed"] = len(all_errors) == 0
         out_txt = json.dumps(report, indent=2)
         if args.json_out:

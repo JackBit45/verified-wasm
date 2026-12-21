@@ -1,11 +1,13 @@
 {
-  "schema": "verified-wasm-locks-v6",
-  "stage_id": "wasm-core20-x86-64-universal-v2",
-  "day0_universal_score": 34728,
-  "day0_mean_8": 28911,
-  "day0_worst_8": 40546,
+  "schema": "verified-wasm-locks-v7",
+  "stage_id": "wasm-core20-x86-64-universal-9w-v2",
+  "day0_universal_score": 34514,
+  "day0_mean_9": 28472,
+  "day0_worst_9": 40557,
+  "day0_mean_8": 28472,
+  "day0_worst_8": 40557,
   "day0_worst_workload": "simd_v128_kernel",
-  "day0_cachegrind_baseline_ir": 34728,
+  "day0_cachegrind_baseline_ir": 34514,
   "optimise_min_step_delta": 250,
   "optimise_min_step_delta_ir": 250,
   "max_workload_regression_bps": 2000,
@@ -13,58 +15,65 @@
     "int_alu_loops": {
       "work_units": 32,
       "proved_day0": true,
-      "day0_score": 29055,
-      "day0_k1_ir": 88250353,
-      "day0_k1_vcyc": 98639378
+      "day0_score": 28919,
+      "day0_k1_ir": 45890390,
+      "day0_k1_vcyc": 56456545
     },
     "call_frames_recursion": {
       "work_units": 250,
       "proved_day0": true,
-      "day0_score": 13658,
-      "day0_k1_ir": 342250444,
-      "day0_k1_vcyc": 372371094
+      "day0_score": 13640,
+      "day0_k1_ir": 186606042,
+      "day0_k1_vcyc": 218209392
     },
     "sfi_mem_streaming": {
       "work_units": 55,
       "proved_day0": true,
-      "day0_score": 33880,
-      "day0_k1_ir": 185308652,
-      "day0_k1_vcyc": 205335827
+      "day0_score": 33780,
+      "day0_k1_ir": 95270763,
+      "day0_k1_vcyc": 115464238
     },
     "blake2s_rot_spill": {
       "work_units": 24,
       "proved_day0": true,
-      "day0_score": 35763,
-      "day0_k1_ir": 92686500,
-      "day0_k1_vcyc": 104887655
+      "day0_score": 35548,
+      "day0_k1_ir": 49456310,
+      "day0_k1_vcyc": 61654925
     },
     "cfg_branch_sort": {
       "work_units": 44,
       "proved_day0": false,
-      "day0_score": 31150,
-      "day0_k1_ir": 115192297,
-      "day0_k1_vcyc": 127534842
+      "day0_score": 31027,
+      "day0_k1_ir": 59887979,
+      "day0_k1_vcyc": 72138849
     },
     "ieee754_float_kernel": {
       "work_units": 26,
       "proved_day0": false,
-      "day0_score": 38735,
-      "day0_k1_ir": 10399447,
-      "day0_k1_vcyc": 13767942
+      "day0_score": 38737,
+      "day0_k1_ir": 10375752,
+      "day0_k1_vcyc": 13742752
     },
     "simd_v128_kernel": {
       "work_units": 24,
       "proved_day0": false,
-      "day0_score": 40546,
-      "day0_k1_ir": 14839066,
-      "day0_k1_vcyc": 16768891
+      "day0_score": 40557,
+      "day0_k1_ir": 14816255,
+      "day0_k1_vcyc": 16748535
     },
     "decode_validate_compile": {
       "work_units": 2600,
       "proved_day0": true,
-      "day0_score": 8504,
-      "day0_k1_ir": 247342870,
-      "day0_k1_vcyc": 267651805
+      "day0_score": 3473,
+      "day0_k1_ir": 91878937,
+      "day0_k1_vcyc": 106271482
+    },
+    "adversarial_wasm_torture": {
+      "work_units": 24,
+      "proved_day0": true,
+      "day0_score": 30569,
+      "day0_k1_ir": 39928819,
+      "day0_k1_vcyc": 48727174
     }
   },
   "locked_sha256": {
@@ -100,26 +109,26 @@
     "lemmas/src/X86Frame.antt": "3fa93233a3ae7a689adba37baca09ab35474cb56b9ff5a1ff3f290487052a840",
     "lemmas/src/Leb128Bits.antt": "dcae371e3041de9531f8b8c6ed15d528873a120834fbc9cf2eb8cdd6d44a701d",
     "lemmas/src/FuelMonotone.antt": "4387974c8683099428cb78a7fc0f71cabd00744f2c9cd254dea949724441a08c",
-    "crates/verified_wasm_core/BUILD.bazel": "cba76154db4c81d3a0e5da8a8ce46f16bd18db922c5c7e7f800bd314a03ec958",
+    "crates/verified_wasm_core/BUILD.bazel": "410b43dab9b80b359a448c480185e27257cba6915be2d3d63200cd4dd4f0382f",
     "crates/verified_wasm_core/specs/Contracts.antt": "414933671939b7880e13c9952b4cef338d8f33bf0248179c09bc872c6271b790",
-    "crates/verified_wasm_verdict/BUILD.bazel": "3b64e70ad8513655449bed9a5c6bba6736c78f7cf6aa8730195ab80c7d0f1086",
+    "crates/verified_wasm_verdict/BUILD.bazel": "bdcbe8b2cde4cc385b1d21dcda79732497a86711323d9c0051876a6d39528a30",
     "crates/verified_wasm_verdict/proofs/Lib.antt": "782a265e5578c6b027fc97e46bb1fdf4afeb7cceaf5b89293613abd86d14bb76",
     "crates/verified_wasm_verdict/src/main.rt": "987df5ee19398c7af908f8d684b64131b17f93b15a8e4bbd331836e8dbafe9df",
-    "crates/verified_wasm_ffi/BUILD.bazel": "5c23187c1b3f4cf85bc09796666b5a901d9256225015669f588a0e736ed58a4e",
+    "crates/verified_wasm_ffi/BUILD.bazel": "8cd1de15d8c68803a016016b394789533b2cc838b908b448e594128362e1b033",
     "crates/verified_wasm_ffi/src/lib.rt": "ef259a929e2a26cbef18b9c4a6694a143346754e7ef98c05357c44817d6693c3",
     "crates/verified_wasm_ffi/wx_runner.c": "190644a498b53f7e1699bb4ee65eac9dd75b8995f9db1d926935fdf424a48b55",
-    "include/verified_wasm.h": "7aabfa14a78a3c946bcba29c547a619a8e78cae74ed395d17e7761e3a8ad44ca",
+    "include/verified_wasm.h": "04d8830448c49d93d9cb8083f39153c35ff62475b797809ac087165ffe12a105",
     "verified-wasm/Cargo.toml": "ce39586973077fc64ecbc5aa03296d08491d77f539a20ab9dc47cbc4ee255a8e",
     "verified-wasm/Cargo.lock": "c6fc9f4b626a95badd23f293d5a2b959d534f9b3ce0cb8072276406828f8dae0",
-    "verified-wasm/src/lib.rs": "83c98785ff27bc7b70940180e87fa46432f5771b7aac681077db13b69e85d610",
-    "verified-wasm/src/ffi.rs": "ee82cd29b218bccfd92122ae1022d19790dbddde36b619287f69991604d8b9bb",
+    "verified-wasm/src/lib.rs": "dd5f63879274bce3315f6bf910127d959816db97a45cabc8166ad858d07231c3",
+    "verified-wasm/src/ffi.rs": "ca8645aca3ee836a773d1097466c6f9548f1bbd4d042d5ffcfa5e3e7380fb621",
     "verified-wasm/src/perf_counter.rs": "789c909dc22ff372b93488cae463bcf6d1e032575aa63076536e2cec86207213",
     "verified-wasm/src/theseus_spine.rs": "74944f989683b316d58baa7ea883c15bb72ece61bd6bad034c9cb2c66be67d23",
-    "verified-wasm/src/workloads.rs": "47beb5a4c57144eccfc8ba877fe8ce0b793f472efe428d38e77a286e52416c5d",
-    "verified-wasm/src/bin/ratchet_runner.rs": "6ed9b1ce380e79feb1e8e39312e4939848a4859f1c2cd5e1304ada088f903aa5",
-    "verified-wasm/src/bin/bench_compare.rs": "9c2e698d7ac453825dd4bf681f83ade45bf3c94338e017cf2405bf4cca44af39",
+    "verified-wasm/src/workloads.rs": "8823a6955db9333a3d78f703b0d9630c8cd95defb1b71b9a112624f67424ee93",
+    "verified-wasm/src/bin/ratchet_runner.rs": "80f763bc100e7b11724458787ef2537385967d737da1cf88e6c4aae856d94756",
+    "verified-wasm/src/bin/bench_compare.rs": "91e2070a3929a5e45db76ac2d2355c01968c958cca4a5be24bcd140df3ad80f8",
     "verified-wasm/src/bin/gen_corpus.rs": "ff176560917199d3877932d0ace5cbaed47ec8b71cbdfa524b1d37ea08431fac",
-    "verified-wasm/tests/conformance_and_traps.rs": "512af40e765db43d62573a725433c752dc16c10862b14b6cb22b2f36cf31d662",
+    "verified-wasm/tests/conformance_and_traps.rs": "16238b65fcd3f0ad75fa8896d2ff2d5eab4c154ab0b88767fd90e7cf7092d670",
     "corpus/adler32.wasm": "303417de98d296456f141633ad59b54eb92109179d5a4ea5e5bdc44997d621ce",
     "corpus/blake2s.wasm": "d2d87d07b40052c3200f33d91204b0a0fd7448f406d8dc7d504743c3ab6d00ee",
     "corpus/fib_fact.wasm": "1d575b4570c01f28a197bd4904585780e2b3a93297512e6723ecbc4474e6d07e",
@@ -127,7 +136,7 @@
     "corpus/adversarial/overlong_leb128_6byte.wasm": "9003c9fe9807452cf47d7efc4bc48ad940684d00748b98df9262b5ba4da5d0e1",
     "corpus/adversarial/stack_underflow.wasm": "3900d6fd319bd620511ab66e4498ede45f7a6b603745e8e25e33d1b37229cb37",
     "corpus/adversarial/traps.wasm": "0554d6b853cb46184cce4f79e5fe70056d1fd80497645cd1beba0316c9ecc296",
-    "verifier/verify_submission.py": "4d3e01ca46ff6f767f178956bd63dd668a83438c0c0b75acd494913222c9179c",
+    "verifier/verify_submission.py": "64a38be3e5df9e82d5e9fde48df4cd04711e907e832243b66b903e167f55ece1",
     "verifier/Dockerfile": "7b0c3a88415e80a8f1abe21ae99846d4fe0c252227f159f490234ad7122c74ed",
     "verifier/diff_oracle/Cargo.toml": "a339dfff750144036015638a4b98f741521374a2db048b06b7361a8fd2973ca8",
     "verifier/diff_oracle/src/main.rs": "c3e7d8ddc962cfcdb7df297574de5806d6eb04f3f0cb1496ce701f6a4e87fbfa",
@@ -136,19 +145,24 @@
     "verifier/spectest/i32.wast": "f95a1c9111836db2119f68dfd2dbf10049c29d15655d0a5ac588e06db951c58d",
     "verifier/spectest/i64.wast": "0f696f6d427e6734467ba6d37742824b8b19541141277ab13cc5a81f0a8ccb0f",
     "verifier/spectest/ship_of_theseus_full_w3c.wast": "9540615b1080a807d991a573baca2580923f56bfc6fd46c907232d53ef9d02d2",
-    "verifier/redteam/run_redteam.py": "b41c3df4706214cac5562859f5ebac9573faa85ffeeeceac65424ee4811bb72d",
-    "verifier/redteam/day0_baseline.tar.gz": "0a2e088a04abd1da84c7bb0e826da5254072fefe3b3c9dc0e285e823c3988d0d",
-    ".open-math/open.json": "27dc586a2996b0668ec3af3cbaf28f31b7e553247619086ab37ac9f5111b6365",
-    ".open-math/open-policy.json": "ca5e3e0f636bf3ef3aab4fe39fc8192617b05c055b561de0eb1b73059dde0e0d",
-    ".open-math/open-deployment.json": "d611a29142e656e500a52793980c5e993f642a77bdf1d2afb21568de23261715",
-    "contracts/verified_wasm_merit_rubric.py": "37e92f5f26605d645f320cb0fba7c4039eac5d39f102596b77a81d881122b16a",
-    "scripts/generate_brick_dag.py": "78bb3c7590ce1d3615a68c5fe18c44fd649d302101cdf9a1deb2c1e36c3a2bee",
-    "scripts/build_site.py": "9640f2487b938ff8f8783cc3803eb0d1521c961dafc87d2359c471dcd0a3b947",
+    "verifier/redteam/run_redteam.py": "3c781fd45340aa4c02be732a30b89445d2f6519d3d4969c4f0f9c3fd69bb0351",
+    "verifier/redteam/day0_baseline.tar.gz": "b0112c8457fff96436bebda3172e128ed791f4c8aba4f2623c0a5ac8bc5344c4",
+    ".open-math/open.json": "2bcd2d934df38ffbd5082fbc09284b6b07c9fd3f74c72f9b7b3fc011709e2f84",
+    ".open-math/open-policy.json": "09a388f27e74400eb9a01bc28e43c29119a37a9ec8ab45691ec26c54a88de859",
+    ".open-math/open-deployment.json": "e9761532bdd1ea0b2346d26264651c3d0d7caa3010928cd73fee18b544d22911",
+    "contracts/verified_wasm_merit_rubric.py": "19a4f737fe76f95fab020648e349a938da396dad89b8e19b2ffd4add89b5152b",
+    "scripts/generate_brick_dag.py": "a8d5989e42f93f105fa3a14480edb5d68a057fea50f2d6c9f6c9c1e1309a795f",
+    "scripts/build_site.py": "d313e6725822595ecb903116ca7fa17152a4f2d6a009eed82b537579c80e1c05",
     "scripts/package_rattle_sdk.sh": "ba9a4cebf2387712b65506b49aebc5f6b01349d81293b9bd0d9ded514a0037b8",
     "scripts/setup_rattle_link.sh": "d32029c19fb55117abddc68376ed86b5d6549fceff92b6337a8b395a427daaa8",
-    ".github/workflows/ci.yml": "dafcbffe52f4f270b4a5cfe7d73c55a2620f7d2c8077a644186a993f6fa07760",
+    "eval-optimise.sh": "c69cb9757b1b68f53d9f19023495a47a873821a00503a65e30254e3eabcb6765",
+    "pnp-wasm": "16434ffe1634f4774aa8b92c8fad366551ab19d012af8c0bb33be2163904e5d9",
+    "verified-wasm/build.rs": "1ab4b452a104c97b69de6b8f97bdbadab1ec0d5d0a3f7209a3be46ae59eef478",
+    "verifier/soundness_ctf/VerifyFalse.antt": "61db7e1f43d5ff618a86131d5fa2a576bfe950279ef0d43a17385cbdc3cbf450",
+    ".github/workflows/ci.yml": "29028cc24e4acb522e8a554b28146589474fdda40853ddc9cf8128bcb0857c67",
     ".github/workflows/preflight.yml": "89a5ddb7182ab65c6ff32f04fed2452ca7ccba03c4322ed8315db46ee3758d6e",
     ".github/workflows/pages.yml": "c477b77ef40a2ee6160a8e3db98425045c2ee899e537a5a4d9c14dd073a31790",
+    ".github/workflows/publish-ffi-lib.yml": "971bda14f44fa7f8d86e3e34136a005ed423c689cf29640050991ad379e8b4bb",
     "@rattle//x86-model/model.lock": "3dd021f176ea0ecf22189d20530a5b41eb5d8a5af84b26b17330c393381c3bcd"
   },
   "day0_verified_rt_sha256": {
@@ -162,9 +176,12 @@
     "crates/verified_wasm_core/src/x86_enc.rt": "7ffc217f93308bad53ac2a7a6d5f079db02ba9f530f8911f55490db907a18bc4",
     "crates/verified_wasm_verdict/src/main.rt": "987df5ee19398c7af908f8d684b64131b17f93b15a8e4bbd331836e8dbafe9df"
   },
+  "day0_ctf_sha256": {
+    "ctf/AttemptFalse.antt": "dd9f1f70b76cc14ace7f731fefda1dcce28ed49b119b0a184a861f0f43c37e93"
+  },
   "day0_binary_bytes": {
     "bin/verified_wasm_verdict": 232480,
-    "lib/libverified_wasm.so": 354384
+    "lib/libverified_wasm.so": 344720
   },
   "day0_lemmas_immutable": {
     "lemma-sfi-bounds": {
@@ -256,7 +273,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -306,7 +323,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -356,7 +373,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -406,7 +423,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -456,7 +473,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -506,7 +523,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -556,7 +573,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -607,7 +624,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -657,7 +674,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -707,7 +724,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -757,7 +774,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -807,7 +824,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -859,7 +876,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -911,7 +928,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -962,7 +979,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1013,7 +1030,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -1064,7 +1081,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1117,7 +1134,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -1168,7 +1185,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1219,7 +1236,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -1270,7 +1287,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -1321,7 +1338,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1371,7 +1388,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1425,7 +1442,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1475,7 +1492,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -1525,7 +1542,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -1578,7 +1595,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1631,7 +1648,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1682,7 +1699,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -1732,7 +1749,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1783,7 +1800,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1833,7 +1850,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1885,7 +1902,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1937,7 +1954,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -1988,7 +2005,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -2044,7 +2061,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2094,7 +2111,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2144,7 +2161,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2194,7 +2211,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2244,7 +2261,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2294,7 +2311,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2344,7 +2361,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2394,7 +2411,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2444,7 +2461,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -2494,7 +2511,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2544,7 +2561,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2594,7 +2611,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -2644,7 +2661,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2694,7 +2711,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2744,7 +2761,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2794,7 +2811,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2844,7 +2861,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2894,7 +2911,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2944,7 +2961,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -2994,7 +3011,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3044,7 +3061,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3094,7 +3111,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3144,7 +3161,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3194,7 +3211,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3244,7 +3261,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3294,7 +3311,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3344,7 +3361,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3394,7 +3411,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3445,7 +3462,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3495,7 +3512,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3545,7 +3562,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3595,7 +3612,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -3645,7 +3662,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3695,7 +3712,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3745,7 +3762,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3795,7 +3812,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3845,7 +3862,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3895,7 +3912,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3945,7 +3962,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -3995,7 +4012,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4045,7 +4062,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4095,7 +4112,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4147,7 +4164,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4197,7 +4214,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4247,7 +4264,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4298,7 +4315,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4349,7 +4366,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4399,7 +4416,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4450,7 +4467,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4500,7 +4517,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4552,7 +4569,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4603,7 +4620,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -4660,7 +4677,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4711,7 +4728,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4761,7 +4778,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4812,7 +4829,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4864,7 +4881,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4914,7 +4931,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -4964,7 +4981,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5016,7 +5033,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5069,7 +5086,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5121,7 +5138,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5173,7 +5190,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5225,7 +5242,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5277,7 +5294,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5329,7 +5346,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5381,7 +5398,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -5433,7 +5450,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5486,7 +5503,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5538,7 +5555,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5591,7 +5608,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5643,7 +5660,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -5695,7 +5712,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5749,7 +5766,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5805,7 +5822,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5862,7 +5879,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -5914,7 +5931,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -5968,7 +5985,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6020,7 +6037,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6074,7 +6091,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6127,7 +6144,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6180,7 +6197,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6234,7 +6251,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6288,7 +6305,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6342,7 +6359,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6397,7 +6414,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6453,7 +6470,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6509,7 +6526,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6562,7 +6579,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6617,7 +6634,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6673,7 +6690,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6729,7 +6746,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6784,7 +6801,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6841,7 +6858,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6897,7 +6914,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -6951,7 +6968,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -7007,7 +7024,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7062,7 +7079,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7118,7 +7135,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7171,7 +7188,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7224,7 +7241,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -7277,7 +7294,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7331,7 +7348,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -7385,7 +7402,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -7439,7 +7456,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7492,7 +7509,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7545,7 +7562,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -7598,7 +7615,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7651,7 +7668,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -7709,7 +7726,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7761,7 +7778,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7814,7 +7831,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7867,7 +7884,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -7920,7 +7937,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -7972,7 +7989,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8024,7 +8041,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8076,7 +8093,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8128,7 +8145,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8180,7 +8197,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8232,7 +8249,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8284,7 +8301,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8336,7 +8353,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8388,7 +8405,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8441,7 +8458,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8493,7 +8510,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8545,7 +8562,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8598,7 +8615,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8650,7 +8667,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8703,7 +8720,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8756,7 +8773,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8809,7 +8826,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8862,7 +8879,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8918,7 +8935,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "UNVERIFIED_STUB"
@@ -8971,7 +8988,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "proved_day0",
       "locked_spine_status": "PROVED_RATTLE_ANTT"
@@ -9024,7 +9041,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9077,7 +9094,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9130,7 +9147,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9184,7 +9201,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9237,7 +9254,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9290,7 +9307,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9344,7 +9361,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9398,7 +9415,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9451,7 +9468,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9503,7 +9520,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"
@@ -9556,7 +9573,7 @@
       "day0_current_rung": 0,
       "day0_rung_len": 0,
       "day0_rung_history": [],
-      "day0_standing_score": 34728,
+      "day0_standing_score": 34514,
       "is_extension": false,
       "locked_status": "open_bounty",
       "locked_spine_status": "SPEED_RATCHET_TARGET"

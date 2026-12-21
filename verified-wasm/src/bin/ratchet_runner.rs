@@ -1,4 +1,4 @@
-//! Deterministic Universal 8-Workload Speed Ratchet Harness (`ratchet_runner`).
+//! Deterministic Universal 9-Workload Speed Ratchet Harness (`ratchet_runner`).
 //!
 //! Implements the `rattle-json` Stage-2 realism architecture for W3C WebAssembly:
 //!   1. Algebraic `(K=5 - K=1) // 4` Cachegrind 13-counter virtual-cycle isolation (`--workload <slug> --reps <K> --salt <salt>`),
@@ -27,7 +27,8 @@ use verified_wasm::perf_counter::{
 use verified_wasm::workloads::{
     WAT_CALL_FRAMES_RECURSION, WAT_CFG_BR_TABLE, WAT_CFG_SHELLSORT, WAT_IEEE754_FLOAT_KERNEL,
     WAT_INT_ALU_LOOPS, WAT_SFI_MEM_STREAMING, WAT_SIMD_V128_KERNEL, WORKLOAD_SLUGS,
-    build_salted_compile_bundle, build_wat_blake2s_rot_spill, reference_call_frames_recursion,
+    build_salted_compile_bundle, build_wat_adversarial_wasm_torture, build_wat_blake2s_rot_spill,
+    reference_adversarial_wasm_torture, reference_call_frames_recursion,
     reference_cfg_branch_sort, reference_ieee754_float_kernel, reference_int_alu_loops,
     reference_sfi_mem_streaming, reference_simd_v128_kernel, rep_salt, splitmix64,
 };
@@ -134,8 +135,8 @@ struct RatchetRunReport {
     salted_withheld_verified: usize,
     pmu_available: bool,
     universal_score: u64,
-    mean_8: u64,
-    worst_8: u64,
+    mean_9: u64,
+    worst_9: u64,
     worst_workload: String,
     workloads: BTreeMap<String, PmuWorkloadTelemetry>,
     jit_retired_insns: Option<u64>,
@@ -1738,6 +1739,137 @@ fn prepare_workload_runner(slug: &str, engine: EngineKind, base_salt: u64) -> Pr
             }
         }
 
+        "adversarial_wasm_torture" => {
+            let wasm = wat::parse_str(build_wat_adversarial_wasm_torture()).unwrap();
+            let slots: Vec<(Vec<u8>, i64, Vec<u8>)> = (0..=NUM_REP_SLOTS)
+                .map(|idx| {
+                    let payload = make_salted_bytes(slot_salt(idx) ^ 0xD1B5_4A32_D192_ED03, 512);
+                    let (exp_digest, exp_mem) = reference_adversarial_wasm_torture(&payload);
+                    (payload, exp_digest, exp_mem)
+                })
+                .collect();
+
+            match engine {
+                EngineKind::VerifiedJit | EngineKind::VerifiedInterp => {
+                    let mode = if engine == EngineKind::VerifiedJit {
+                        ExecMode::VerifiedJit
+                    } else {
+                        ExecMode::Interpreter
+                    };
+                    let mut prep = PreparedVerifiedModule::prepare(&wasm, mode);
+                    prep.calibrate_slots("adversarial_wasm_torture", |idx| {
+                        let (ref payload, _, _) = slots[idx];
+                        (
+                            Some((0, payload.as_slice())),
+                            vec![Value::I32(0), Value::I32(512), Value::I32(1024)],
+                        )
+                    });
+                    let proved = prep.is_proved_core();
+                    assert!(
+                        proved,
+                        "adversarial_wasm_torture must execute 100% inside ProvedCore"
+                    );
+                    let mut step = move |slot_idx: usize| -> u64 {
+                        let (ref payload, exp_digest, ref exp_mem) = slots[slot_idx];
+                        let (v, mem_opt) = prep.call_slot_with_mem_and_read(
+                            slot_idx,
+                            Some((0, black_box(payload.as_slice()))),
+                            "adversarial_wasm_torture",
+                            &[
+                                Value::I32(black_box(0)),
+                                Value::I32(black_box(512)),
+                                Value::I32(black_box(1024)),
+                            ],
+                            Some((1024, 512)),
+                        );
+                        assert_eq!(v, Value::I64(exp_digest));
+                        assert_eq!(mem_opt.as_deref(), Some(exp_mem.as_slice()));
+                        exp_digest as u64
+                    };
+                    let _ = step(NUM_REP_SLOTS);
+                    PreparedWorkload {
+                        proved_core: proved,
+                        winch_scalar_simd_fallback: false,
+                        runner: Box::new(move |rep| step(rep % NUM_REP_SLOTS)),
+                        post_check: None,
+                    }
+                }
+                EngineKind::Wasmi => {
+                    let w_eng = build_wasmi_bench_engine();
+                    let w_mod = wasmi::Module::new(&w_eng, &wasm).unwrap();
+                    let mut store = wasmi::Store::new(&w_eng, ());
+                    store.set_fuel(CALL_FUEL).unwrap();
+                    let inst = wasmi::Linker::<()>::new(&w_eng)
+                        .instantiate(&mut store, &w_mod)
+                        .unwrap()
+                        .start(&mut store)
+                        .unwrap();
+                    let mem = inst.get_memory(&store, "memory").unwrap();
+                    let func = inst
+                        .get_typed_func::<(i32, i32, i32), i64>(&store, "adversarial_wasm_torture")
+                        .unwrap();
+                    let mut out_buf = vec![0u8; 512];
+                    let mut step = move |slot_idx: usize| -> u64 {
+                        let (ref payload, exp_digest, ref exp_mem) = slots[slot_idx];
+                        mem.write(&mut store, 0, black_box(payload.as_slice())).unwrap();
+                        store.set_fuel(CALL_FUEL).unwrap();
+                        let got = func
+                            .call(
+                                &mut store,
+                                (black_box(0), black_box(512), black_box(1024)),
+                            )
+                            .unwrap();
+                        assert_eq!(got, exp_digest);
+                        mem.read(&store, 1024, &mut out_buf).unwrap();
+                        assert_eq!(&out_buf, exp_mem);
+                        got as u64
+                    };
+                    let _ = step(NUM_REP_SLOTS);
+                    PreparedWorkload {
+                        proved_core: false,
+                        winch_scalar_simd_fallback: false,
+                        runner: Box::new(move |rep| step(rep % NUM_REP_SLOTS)),
+                        post_check: None,
+                    }
+                }
+                #[cfg(feature = "bench-engines")]
+                EngineKind::WasmtimeWinch | EngineKind::WasmtimeCranelift => {
+                    let wt_eng = build_wasmtime_bench_engine(engine == EngineKind::WasmtimeWinch);
+                    let wt_mod = wasmtime::Module::new(&wt_eng, &wasm).unwrap();
+                    let mut store = wasmtime::Store::new(&wt_eng, ());
+                    store.set_fuel(CALL_FUEL).unwrap();
+                    let inst = wasmtime::Instance::new(&mut store, &wt_mod, &[]).unwrap();
+                    let mem = inst.get_memory(&mut store, "memory").unwrap();
+                    let func = inst
+                        .get_typed_func::<(i32, i32, i32), i64>(&mut store, "adversarial_wasm_torture")
+                        .unwrap();
+                    let mut out_buf = vec![0u8; 512];
+                    let mut step = move |slot_idx: usize| -> u64 {
+                        let (ref payload, exp_digest, ref exp_mem) = slots[slot_idx];
+                        mem.write(&mut store, 0, black_box(payload.as_slice())).unwrap();
+                        store.set_fuel(CALL_FUEL).unwrap();
+                        let got = func
+                            .call(
+                                &mut store,
+                                (black_box(0), black_box(512), black_box(1024)),
+                            )
+                            .unwrap();
+                        assert_eq!(got, exp_digest);
+                        mem.read(&store, 1024, &mut out_buf).unwrap();
+                        assert_eq!(&out_buf, exp_mem);
+                        got as u64
+                    };
+                    let _ = step(NUM_REP_SLOTS);
+                    PreparedWorkload {
+                        proved_core: false,
+                        winch_scalar_simd_fallback: false,
+                        runner: Box::new(move |rep| step(rep % NUM_REP_SLOTS)),
+                        post_check: None,
+                    }
+                }
+            }
+        }
+
         other => panic!("Unknown --workload `{other}`"),
     }
 }
@@ -1752,6 +1884,7 @@ pub fn workload_work_units(slug: &str) -> u64 {
         "ieee754_float_kernel" => 26,
         "simd_v128_kernel" => 24,
         "decode_validate_compile" => 2_600,
+        "adversarial_wasm_torture" => 24,
         _ => 1,
     }
 }
@@ -1953,21 +2086,21 @@ fn main() {
         );
     }
 
-    let mean_8 = scores.iter().map(|(_, s)| *s).sum::<u64>() / (scores.len() as u64);
-    let (worst_workload, worst_8) = scores
+    let mean_9 = scores.iter().map(|(_, s)| *s).sum::<u64>() / (scores.len() as u64);
+    let (worst_workload, worst_9) = scores
         .iter()
         .max_by_key(|(_, s)| *s)
         .map(|(k, v)| (k.clone(), *v))
         .unwrap();
-    let universal_score = (mean_8 + worst_8) / 2;
+    let universal_score = (mean_9 + worst_9) / 2;
 
     let rep = RatchetRunReport {
         public_workloads_verified: WORKLOAD_SLUGS.len(),
         salted_withheld_verified: withheld_cnt,
         pmu_available: pmu.is_some(),
         universal_score,
-        mean_8,
-        worst_8,
+        mean_9,
+        worst_9,
         worst_workload,
         workloads: per_wl,
         jit_retired_insns: if all_insns_present {

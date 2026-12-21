@@ -1,0 +1,182 @@
+name: Publish VerifiedWasm Prebuilt FFI Library (ffi-latest)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "crates/verified_wasm_core/**"
+      - "crates/verified_wasm_ffi/**"
+      - ".github/workflows/publish-ffi-lib.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-ffi-lib
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RATTLE_HOME: /opt/rattle/rattle
+
+jobs:
+  publish-ffi-latest:
+    name: Build, Prove & Publish libverified_wasm-x86_64-linux.so (ffi-latest)
+    runs-on: ubuntu-24.04
+    env:
+      BAZEL_JOBS: "4"
+    steps:
+      - name: Checkout VerifiedWasm
+        uses: actions/checkout@v4
+
+      - name: Ensure GitHub Runner Disk Headroom, Bazel JVM Cap & Writable /opt/rattle
+        run: |
+          FREE_GIB="$(df -BG / | awk 'NR==2 {gsub(/G/, "", $4); print $4}')"
+          if [[ "${GITHUB_ACTIONS:-}" == "true" && "${FREE_GIB:-0}" -lt 40 ]]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache/CodeQL || true
+          fi
+          if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
+            echo "startup --host_jvm_args=-Xmx2560m" >> "$HOME/.bazelrc"
+          fi
+          sudo mkdir -p /opt/rattle
+          sudo chown -R "$USER:$USER" /opt/rattle
+
+      - name: Install Build Dependencies (Bazelisk, Musl & Zstd)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            ca-certificates \
+            curl \
+            git \
+            musl-tools \
+            python3 \
+            zstd
+          curl -fsSL https://github.com/bazelbuild/bazelisk/releases/latest/download/bazelisk-linux-amd64 -o /tmp/bazel
+          chmod +x /tmp/bazel
+          sudo mv /tmp/bazel /usr/local/bin/bazel
+
+      - name: Install Pinned Rust Toolchain (1.94.0 + x86_64-unknown-linux-musl)
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.94.0"
+          targets: x86_64-unknown-linux-musl
+
+      - name: Restore Pre-Bootstrapped Rattle + AnTT + x86-model SDK Cache
+        id: rattle-cache
+        uses: actions/cache@v4
+        with:
+          path: /opt/rattle
+          key: verifiedwasm-rattle-sdk-ubuntu2404-v1-${{ vars.RATTLE_SDK_SHA256 || 'default' }}
+          restore-keys: |
+            verifiedwasm-rattle-sdk-ubuntu2404-v1
+
+      - name: Provision Rattle SDK from rattle-sdk-v1 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RATTLE_SDK_TARBALL_URL: ${{ vars.RATTLE_SDK_TARBALL_URL }}
+          RATTLE_SDK_SHA256: ${{ vars.RATTLE_SDK_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -x /opt/rattle/rattle/build/rattle && -x /opt/rattle/antt/target/release/antt && -x /opt/rattle/antt/target/release/antt-core && -d /opt/rattle/x86-model ]]; then
+            echo "Cached Rattle SDK under /opt/rattle is already complete."
+            exit 0
+          fi
+          sudo rm -rf /opt/rattle
+          sudo mkdir -p /opt/rattle
+          sudo chown -R "$USER:$USER" /opt/rattle
+
+          DEFAULT_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/rattle-sdk-v1/rattle-sdk-linux-x86_64.tar.zst"
+          SDK_URL="${RATTLE_SDK_TARBALL_URL:-$DEFAULT_URL}"
+          ARCHIVE="${RUNNER_TEMP:-/tmp}/rattle-sdk-linux-x86_64.tar.zst"
+          rm -f "$ARCHIVE"
+
+          if ! curl -fsSL --retry 3 "$SDK_URL" -o "$ARCHIVE"; then
+            gh release download rattle-sdk-v1 --repo "$GITHUB_REPOSITORY" --pattern "rattle-sdk-linux-x86_64.tar.zst" --output "$ARCHIVE"
+          fi
+          if [[ -n "${RATTLE_SDK_SHA256:-}" ]]; then
+            printf '%s  %s\n' "$RATTLE_SDK_SHA256" "$ARCHIVE" | sha256sum --check --strict
+          fi
+          tar --zstd -xf "$ARCHIVE" -C /opt/rattle
+          rm -f "$ARCHIVE"
+          if [[ ! -d /opt/rattle/rattle ]]; then
+            SUBDIR="$(find /opt/rattle -mindepth 1 -maxdepth 1 -type d | head -n 1 || true)"
+            if [[ -n "$SUBDIR" && -d "$SUBDIR/rattle" ]]; then
+              shopt -s dotglob
+              mv "$SUBDIR"/* /opt/rattle/
+              rmdir "$SUBDIR"
+              shopt -u dotglob
+            fi
+          fi
+          test -x /opt/rattle/rattle/build/rattle
+          test -x /opt/rattle/antt/target/release/antt
+          test -x /opt/rattle/antt/target/release/antt-core
+          test -d /opt/rattle/x86-model
+
+      - name: Seal /opt/rattle Read-Only & Link SDK
+        run: |
+          sudo chown -R root:root /opt/rattle
+          sudo chmod -R u+w,go-w,a+rX /opt/rattle
+          export RATTLE_HOME=/opt/rattle/rattle
+          ./scripts/setup_rattle_link.sh
+
+      - name: Build & Prove libverified_wasm.so (x86-64-v3)
+        run: |
+          export VERIFIED_WASM_BAZEL_DISK_CACHE="${RUNNER_TEMP:-/tmp}/vwasm-bazel-disk-cache"
+          mkdir -p "$VERIFIED_WASM_BAZEL_DISK_CACHE" lib
+          bazel build \
+            --jobs=4 \
+            --local_resources=memory=HOST_RAM*.65 \
+            "--disk_cache=$VERIFIED_WASM_BAZEL_DISK_CACHE" \
+            //crates/verified_wasm_core \
+            //crates/verified_wasm_ffi:libverified_wasm.so
+          cp -f bazel-bin/crates/verified_wasm_ffi/libverified_wasm.so lib/libverified_wasm.so
+          chmod 0755 lib/libverified_wasm.so
+
+      - name: Run Conformance & Trap Suite Against Built libverified_wasm.so
+        run: |
+          cargo test --release --locked -p verified-wasm
+
+      - name: Upload Rolling Release Assets to `ffi-latest`
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          STAGE_DIR="${RUNNER_TEMP:-/tmp}/vwasm-ffi-release"
+          rm -rf "$STAGE_DIR"
+          mkdir -p "$STAGE_DIR"
+          cp -f lib/libverified_wasm.so "$STAGE_DIR/libverified_wasm-x86_64-linux.so"
+          (
+            cd "$STAGE_DIR"
+            sha256sum libverified_wasm-x86_64-linux.so > libverified_wasm-x86_64-linux.so.sha256
+            sha256sum --check --strict libverified_wasm-x86_64-linux.so.sha256
+          )
+          SO_SHA="$(awk '{print $1}' "$STAGE_DIR/libverified_wasm-x86_64-linux.so.sha256")"
+          NOTES="Prebuilt Rattle + Dual-Kernel AnTT verified libverified_wasm.so (x86-64-v3) built from ${GITHUB_SHA} (SHA-256: ${SO_SHA})."
+          if gh release view ffi-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload ffi-latest \
+              "$STAGE_DIR/libverified_wasm-x86_64-linux.so" \
+              "$STAGE_DIR/libverified_wasm-x86_64-linux.so.sha256" \
+              --clobber \
+              --repo "$GITHUB_REPOSITORY"
+            gh release edit ffi-latest \
+              --target "$GITHUB_SHA" \
+              --notes "$NOTES" \
+              --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create ffi-latest \
+              "$STAGE_DIR/libverified_wasm-x86_64-linux.so" \
+              "$STAGE_DIR/libverified_wasm-x86_64-linux.so.sha256" \
+              --target "$GITHUB_SHA" \
+              --title "VerifiedWasm Prebuilt x86-64 Linux Shared Library (ffi-latest)" \
+              --notes "$NOTES" \
+              --repo "$GITHUB_REPOSITORY"
+          fi
+
+      - name: Prepare /opt/rattle Ownership Before actions/cache Post-Save
+        if: always() && steps.rattle-cache.outputs.cache-hit != 'true'
+        run: |
+          if [[ -d /opt/rattle ]]; then
+            sudo chown -R "$USER:$USER" /opt/rattle || true
+          fi

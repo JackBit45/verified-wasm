@@ -10,6 +10,10 @@ pub mod perf_counter;
 pub mod theseus_spine;
 pub mod workloads;
 
+/// Compile-time SHA-256-verified fallback path to `$OUT_DIR/libverified_wasm.so`
+/// populated by `verified-wasm/build.rs` when building outside a Bazel/Rattle checkout.
+pub const PREBUILT_SO_PATH: Option<&str> = option_env!("VERIFIED_WASM_PREBUILT_SO_PATH");
+
 use ffi::{CConfig, CReceipt, get_lib};
 use serde::{Deserialize, Serialize};
 use theseus_spine::stub_code_to_socket_id;

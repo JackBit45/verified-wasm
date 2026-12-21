@@ -4,10 +4,10 @@ VerifiedWasm organizes every runtime socket into a first-class **3-Layer Lifecyc
 
 1. **Layer 1 — `Build Def` (`proposals/`):** Define a new standard W3C WebAssembly extension socket contract (`requires`/`ensures` sound-anchored to root `VerifiedWasmSpec`) with a machine-checked **Constructive Inhabitability Witness** (`pub socket_witness : <SocketRecord>`), an explicit `UNVERIFIED_STUB` fallback descriptor (`base_points <= 600`), and an isolated post-Core-2.0 W3C `.wast` differential oracle probe verified against both a strict Core-2.0 `wasmtime` engine (which must reject at least one post-Core-2.0 module) and a single-feature `wasmtime` engine (`0` divergence).
 2. **Layer 2 — `Build Impl` (`crates/verified_wasm_core/`):** Replace the `UNVERIFIED_STUB` fallback with the first zero-axiom Rattle + Dual-Kernel AnTT proof within CI envelopes (`0` hot-path heap allocations, `<= 400` LOC per new module, `<= 32 KiB` binary delta, `< 30s` check). Dissolving `UNVERIFIED_STUB` **automatically promotes** the socket into Layer 3 (`OPEN_OPTIMISE`, `current_rung: 0`) and requires both `ProvedCore` (`strict_eng`) and `ShipOfTheseus` to pass the proposal `.wast` oracle.
-3. **Layer 3 — `Optimise` (`--mode optimise`):** Perpetual open-ended deterministic 8-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual-cycle `(mean_8 + worst_8) // 2` speed ratchet (`cg_universal_score`, Day-0 standing record `S = 34,728`, `min_step_delta = 250`) on every proved socket while keeping the frozen Layer-1 socket contract 100% unchanged, paying **3-tier superlinear jump multipliers** relative to standing record `S`:
-   - **`Step (-2% / 200 bps)`**: `<= min(floor(0.98 * S), S - 250)` (`<= 34,033` on Day 0) -> **`1.0x`** points
-   - **`Leap (-6% / 600 bps)`**: `<= min(floor(0.94 * S), S - 250)` (`<= 32,644` on Day 0) -> **`2.0x`** points
-   - **`Architectural (-15% / 1,500 bps)`**: `<= min(floor(0.85 * S), S - 250)` (`<= 29,518` on Day 0) -> **`4.0x`** points
+3. **Layer 3 — `Optimise` (`--mode optimise`):** Perpetual open-ended deterministic 9-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual-cycle `(mean_9 + worst_9) // 2` speed ratchet (`cg_universal_score`, Day-0 standing record `S = 34,514`, `min_step_delta = 250`) on every proved socket while keeping the frozen Layer-1 socket contract 100% unchanged, paying **3-tier superlinear jump multipliers** relative to standing record `S`:
+   - **`Step (-2% / 200 bps)`**: `<= min(floor(0.98 * S), S - 250)` (`<= 33,823` on Day 0) -> **`1.0x`** points
+   - **`Leap (-6% / 600 bps)`**: `<= min(floor(0.94 * S), S - 250)` (`<= 32,443` on Day 0) -> **`2.0x`** points
+   - **`Architectural (-15% / 1,500 bps)`**: `<= min(floor(0.85 * S), S - 250)` (`<= 29,336` on Day 0) -> **`4.0x`** points
 
 ## Immutability of Existing Sealed Sockets
 

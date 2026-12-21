@@ -617,12 +617,13 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
         WAT_CALL_FRAMES_RECURSION, WAT_CFG_BR_TABLE, WAT_CFG_SHELLSORT, WAT_IEEE754_FLOAT_KERNEL,
         WAT_INT_ALU_LOOPS, WAT_SFI_MEM_STREAMING, WAT_SIMD_V128_KERNEL,
         WAT_SIMD_V128_WINCH_SCALAR_LANES, WORKLOAD_SLUGS, build_salted_compile_bundle,
-        build_wat_blake2s_rot_spill, reference_call_frames_recursion, reference_cfg_branch_sort,
+        build_wat_adversarial_wasm_torture, build_wat_blake2s_rot_spill,
+        reference_adversarial_wasm_torture, reference_call_frames_recursion, reference_cfg_branch_sort,
         reference_ieee754_float_kernel, reference_int_alu_loops, reference_sfi_mem_streaming,
         reference_simd_v128_kernel, rep_salt, splitmix64,
     };
 
-    assert_eq!(WORKLOAD_SLUGS.len(), 8);
+    assert_eq!(WORKLOAD_SLUGS.len(), 9);
     let base_salt: u64 = 0x2026_1219_5741_534D;
     let strict_eng = Engine::new(Config::strict_verified_only()).unwrap();
     let theseus_eng = Engine::new(Config::ship_of_theseus_full_w3c()).unwrap();
@@ -1061,6 +1062,57 @@ fn test_all_8_universal_realism_workloads_and_stage2_stage3_parity() {
         assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
         assert_eq!(ri.value, Some(Value::I32(exp)));
         assert_eq!(ri, rj);
+    }
+
+    // 9. adversarial_wasm_torture (48-local spill ring + nested CFG diamonds + sub-word SFI + signed div_s/rem_s/shifts)
+    let m_tort = Module::validate(
+        &strict_eng,
+        &wat::parse_str(build_wat_adversarial_wasm_torture()).unwrap(),
+    )
+    .unwrap();
+    assert!(m_tort.is_proved_core());
+    let mut tort_i = Instance::instantiate(&m_tort).unwrap();
+    let mut tort_j = Instance::instantiate(&m_tort).unwrap();
+    assert!(tort_j.jit_machine_code().unwrap().len() > 2_048);
+    for rep in 0..5usize {
+        let payload = make_bytes(rep_salt(base_salt, rep) ^ 0xD1B5_4A32_D192_ED03, 512);
+        let (exp_digest, exp_mem) = reference_adversarial_wasm_torture(&payload);
+        tort_i.write_memory(0, &payload).unwrap();
+        tort_j.write_memory(0, &payload).unwrap();
+        let ri = tort_i
+            .call_metered_with_mode(
+                "adversarial_wasm_torture",
+                &[Value::I32(0), Value::I32(512), Value::I32(1_024)],
+                10_000_000,
+                ExecMode::Interpreter,
+            )
+            .unwrap();
+        let rj = tort_j
+            .call_metered_with_mode(
+                "adversarial_wasm_torture",
+                &[Value::I32(0), Value::I32(512), Value::I32(1_024)],
+                10_000_000,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert!(ri.executed_by_proved_core && rj.executed_by_proved_core);
+        assert_eq!(ri.value, Some(Value::I64(exp_digest)));
+        assert_eq!(ri, rj);
+        assert_eq!(tort_i.read_memory(1_024, 512).unwrap(), exp_mem);
+        assert_eq!(tort_j.read_memory(1_024, 512).unwrap(), exp_mem);
+
+        // Fuel-boundary exactness (`fuel_consumed - 1` -> OutOfFuel in ProvedCore JIT)
+        tort_j.write_memory(0, &payload).unwrap();
+        let r_oof = tort_j
+            .call_metered_with_mode(
+                "adversarial_wasm_torture",
+                &[Value::I32(0), Value::I32(512), Value::I32(1_024)],
+                rj.fuel_consumed - 1,
+                ExecMode::VerifiedJit,
+            )
+            .unwrap();
+        assert!(r_oof.executed_by_proved_core);
+        assert_eq!(r_oof.trap, Some(Trap::OutOfFuel));
     }
 }
 

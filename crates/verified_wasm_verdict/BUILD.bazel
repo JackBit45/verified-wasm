@@ -7,6 +7,7 @@ rattle_binary(
     axioms = [],
     logic = "//:verified_wasm_logic",
     o3 = True,
+    processor = "x86-64-v3",
     proved = True,
     deps = [
         "//crates/verified_wasm_core",
