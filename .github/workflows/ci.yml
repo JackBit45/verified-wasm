@@ -18,7 +18,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       BAZEL_JOBS: "4"
-      VERIFIED_WASM_BAZEL_DISK_CACHE: ${{ runner.temp }}/vwasm-bazel-disk-cache
     steps:
       - name: Checkout VerifiedWasm
         uses: actions/checkout@v4
@@ -40,6 +39,7 @@ jobs:
             cp -f verifier/locks.json "$TRUSTED_DIR/locks.json"
           fi
           chmod -R a-w,a+rX "$TRUSTED_DIR"
+          export VERIFIED_WASM_BAZEL_DISK_CACHE="${RUNNER_TEMP:-/tmp}/vwasm-bazel-disk-cache"
           python3 "$TRUSTED_DIR/verify_submission.py" \
             --locks-file "$TRUSTED_DIR/locks.json" \
             --repo-root "$PWD" \
@@ -198,6 +198,7 @@ jobs:
           if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
             BAZEL_JOBS_FLAG=("--jobs=4" "--local_resources=memory=HOST_RAM*.65")
           fi
+          export VERIFIED_WASM_BAZEL_DISK_CACHE="${RUNNER_TEMP:-/tmp}/vwasm-bazel-disk-cache"
           mkdir -p "$VERIFIED_WASM_BAZEL_DISK_CACHE"
           bazel build \
             "${BAZEL_JOBS_FLAG[@]}" \
@@ -229,6 +230,7 @@ jobs:
           set -euo pipefail
           TRUSTED_DIR="${RUNNER_TEMP:-/tmp}/vwasm-trusted-verifier"
           SALT="0x$(printf '%s' "${GITHUB_RUN_ID:-0}:${GITHUB_RUN_ATTEMPT:-1}:${GITHUB_SHA:-20261219}" | sha256sum | cut -c1-16)"
+          export VERIFIED_WASM_BAZEL_DISK_CACHE="${RUNNER_TEMP:-/tmp}/vwasm-bazel-disk-cache"
           python3 "$TRUSTED_DIR/verify_submission.py" \
             --locks-file "$TRUSTED_DIR/locks.json" \
             --repo-root "$PWD" \
