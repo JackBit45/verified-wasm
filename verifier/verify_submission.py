@@ -7633,11 +7633,16 @@ def main() -> int:
     )
     ap.add_argument("--json-out", default=None)
     args = ap.parse_args()
-    cumulative_ratchet = bool(args.cumulative_ratchet or os.environ.get("VERIFIED_WASM_CUMULATIVE_RATCHET") == "1")
 
     env = tool_env()
     repo_root = Path(args.repo_root).resolve()
     trusted_locks_file = Path(args.locks_file).resolve() if args.locks_file else (Path(__file__).resolve().parent / "locks.json").resolve()
+    cumulative_ratchet = bool(
+        args.cumulative_ratchet
+        or os.environ.get("VERIFIED_WASM_CUMULATIVE_RATCHET") == "1"
+        or Path(__file__).resolve().as_posix().startswith("/trusted/verified-wasm/")
+        or trusted_locks_file.as_posix().startswith("/trusted/verified-wasm/")
+    )
 
     rattle_sdk: Path | None = None
     if args.preflight_only:
