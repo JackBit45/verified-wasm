@@ -2,3 +2,4 @@
 
 pub mod X86EncoderProofs
 pub mod LoweringProofs
+pub mod LogicalOps
