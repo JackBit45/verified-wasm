@@ -34,4 +34,5 @@ jobs:
           python3 "$TRUSTED_DIR/verify_submission.py" \
             --locks-file "$TRUSTED_DIR/locks.json" \
             --repo-root "$PWD" \
+            --mode auto \
             --preflight-only

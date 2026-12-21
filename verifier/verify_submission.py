@@ -39,7 +39,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "ae64f52c18f01a3072222b7e791786157848d90eec9ce26851d8e5f279ca4ff8"
+PINNED_LOCKS_CORE_SHA256 = "62153f69b3e17878b0e6dc2bba6e2e2d3b4548e3a8fab433f321a4f71bc0e6f3"
 
 UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-v2"
 CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
@@ -442,6 +442,7 @@ REQUIRED_LOCK_FILES = [
     "scripts/setup_rattle_link.sh",
     ".github/workflows/ci.yml",
     ".github/workflows/preflight.yml",
+    ".github/workflows/pages.yml",
 ]
 
 REQUIRED_LOCK_SET = set(REQUIRED_LOCK_FILES)
