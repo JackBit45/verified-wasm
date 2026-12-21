@@ -2,8 +2,8 @@
 
 - **Manifest:** `bricks/manifest.json` (`180` bricks across 4 stages, `356` DAG edges, max depth `21`)
 - **Layer 1 (`Build Def`):** `180` sealed Day-0 W3C Core 2.0 + `v128` SIMD sockets + `OPEN_DEF` post-Core-2.0 W3C extension lane (`proposals/schema.json`, `--mode def`)
-- **Layer 2 (`Build Impl`):** `113` Day-0 proved bricks + `56` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)
-- **Layer 3 (`Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-9w-v2`):** `124` live open speed ratchets (`113` proved-socket ratchets + `11` Stage-4 architectural ratchets) scored on 9-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_9 + worst_9) // 2` (`Day-0 S = 34,514`, `mean_9 = 28,472`, `worst_9 = 40,557` on `simd_v128_kernel`, `min_step_delta = 250`, per-workload regression cap `<= +20%`):
+- **Layer 2 (`Build Impl`):** `4` Day-0 proved bricks + `164` open `UNVERIFIED_STUB` bounties (auto-promoting `IMPL -> OPTIMISE` upon proof)
+- **Layer 3 (`Optimise` · Stage-2 Universal Ratchet `wasm-core20-x86-64-universal-9w-v2`):** `16` live open speed ratchets (`4` proved-socket ratchets + `12` Stage-4 architectural ratchets) scored on 9-workload `(K=5 - K=1) // 4` Valgrind Cachegrind 13-counter virtual cycles `cg_universal_score = (mean_9 + worst_9) // 2` (`Day-0 S = 34,514`, `mean_9 = 28,472`, `worst_9 = 40,557` on `simd_v128_kernel`, `min_step_delta = 250`, per-workload regression cap `<= +20%`):
   - **`Step (-2% -> 1.0x)`**: `<= 33,823`
   - **`Leap (-6% -> 2.0x)`**: `<= 32,443`
   - **`Architectural (-15% -> 4.0x)`**: `<= 29,336`

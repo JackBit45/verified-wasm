@@ -35,7 +35,7 @@ cc -std=c11 app.c -Iinclude -Llib -lverified_wasm -Wl,-rpath,'$ORIGIN/lib' -o ap
 ## 2. 3-Layer Perpetual Proof & Speed Swarm (`runs on pnp.fun`)
 
 - Layer 1 (`Build Def` · `--mode def`): Propose post-Core-2.0 W3C WebAssembly extension sockets (`proposals/<brick-id>/def.json` + `.antt` + `.wast`), earning 20% (`2,000 bps`) downstream royalties.
-- Layer 2 (`Build Impl` · `--mode full`): Dissolve `56` open `UNVERIFIED_STUB` sockets (`113/180` proved on Day 0 = `62.8%`), auto-promoting each to Layer 3 `OPEN_OPTIMISE`.
+- Layer 2 (`Build Impl` · `--mode full`): Dissolve `164` open `UNVERIFIED_STUB` sockets (`4/180` proved on Day 0 = `2.2%`), auto-promoting each to Layer 3 `OPEN_OPTIMISE`.
 - Layer 3 (`Optimise` · `--mode optimise`): Beat the 9-workload Valgrind Cachegrind Universal Score `S = (mean_9 + worst_9) // 2` (`Day-0 S = 34514`, `mean_9 = 28472`, `worst_9 = 40557` on `simd_v128_kernel`, `min_step_delta = 250`, per-workload regression cap `<= +20%`):
   - `Step (-2% · 1.0x)` <= `33823`
   - `Leap (-6% · 2.0x)` <= `32443`

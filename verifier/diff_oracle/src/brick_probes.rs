@@ -105,6 +105,118 @@ pub const ALL_56_UNVERIFIED_STUB_BRICKS: [&str; 56] = [
     "s4-simd-x86-avx2-jit-lowering",
 ];
 
+pub const DAY0_SPINE_OPEN_PROOF_BRICKS: [&str; 108] = [
+    "s1-cursor-bounds",
+    "s1-leb128-s32",
+    "s1-leb128-s64",
+    "s1-leb128-u64",
+    "s1-leb128-s33-blocktype",
+    "s1-magic-version",
+    "s1-section-framing",
+    "s1-section-ordering",
+    "s1-utf8-export-name",
+    "s1-valtype-decoder",
+    "s1-limits-decoder",
+    "s1-type-section",
+    "s1-func-section",
+    "s1-memory-section",
+    "s1-export-section",
+    "s1-locals-rle-decoder",
+    "s1-memarg-decoder",
+    "s1-instr-core-decoder",
+    "s1-code-section",
+    "s1-data-section",
+    "s1-poly-operand-stack",
+    "s1-ctrl-label-stack",
+    "s1-typecheck-alu-locals",
+    "s1-typecheck-memory",
+    "s1-typecheck-control-calls",
+    "s1-module-validator",
+    "s1-config-floats-gate",
+    "s2-mem-alloc-init",
+    "s2-mem-load-i32",
+    "s2-mem-store-i32",
+    "s2-mem-load8-store8",
+    "s2-mem-load64-store64",
+    "s2-mem-size-grow",
+    "s2-i32-add-sub-mul",
+    "s2-i32-div-s",
+    "s2-i32-div-u",
+    "s2-i32-rem-s",
+    "s2-i32-rem-u",
+    "s2-i32-bitwise",
+    "s2-i32-shifts",
+    "s2-i32-rotates",
+    "s2-i32-bitcount",
+    "s2-i32-comparisons",
+    "s2-i64-add-sub-mul",
+    "s2-i64-div-rem-s",
+    "s2-i64-div-rem-u",
+    "s2-i64-bitwise-shifts",
+    "s2-i64-bitcount",
+    "s2-i64-comparisons",
+    "s2-int-conversions",
+    "s2-f32-canon-nan",
+    "s2-f64-canon-nan",
+    "s2-locals-frame",
+    "s2-parametric-ops",
+    "s2-ctrl-block-if",
+    "s2-ctrl-loop-br",
+    "s2-call-frame-stack",
+    "s2-interp-step-engine",
+    "s2-export-lookup",
+    "s2-cabi-validate",
+    "s2-cabi-instantiate",
+    "s2-cabi-call-metered",
+    "s2-cabi-memory-slice",
+    "s3-x86-le-imm",
+    "s3-x86-enc-mov",
+    "s3-x86-enc-extend-cwd",
+    "s3-x86-enc-alu32",
+    "s3-x86-enc-alu64",
+    "s3-x86-enc-div-idiv",
+    "s3-x86-enc-shift-rot",
+    "s3-x86-enc-cmp-setcc",
+    "s3-x86-enc-mem-disp32",
+    "s3-x86-enc-sfi-sib",
+    "s3-x86-enc-stack-branch",
+    "s3-abi-vmctx-layout",
+    "s3-sysv-prologue-epilogue",
+    "s3-fuel-check-lowering",
+    "s3-sfi-bounds-lowering",
+    "s3-scratch-vstack-ops",
+    "s3-reloc-label-patcher",
+    "s3-call-depth-guard-lowering",
+    "s3-trap-landing-pads",
+    "s3-multi-func-call-linker",
+    "s3-lower-const",
+    "s3-lower-locals",
+    "s3-lower-drop-select-nop",
+    "s3-lower-i32-add-sub-mul",
+    "s3-lower-i32-div-s",
+    "s3-lower-i32-div-u-rem-u",
+    "s3-lower-i32-rem-s",
+    "s3-lower-i32-bitwise",
+    "s3-lower-i32-shifts-rotates",
+    "s3-lower-i32-comparisons",
+    "s3-lower-i64-add-sub-mul",
+    "s3-lower-i64-div-rem",
+    "s3-lower-i64-bitwise-shifts",
+    "s3-lower-i64-comparisons",
+    "s3-lower-int-conversions",
+    "s3-lower-mem-load32-store32",
+    "s3-lower-mem-load8-store8",
+    "s3-lower-mem-load64-store64",
+    "s3-lower-block-loop-if",
+    "s3-lower-br-br-if-return",
+    "s3-lower-direct-call",
+    "s3-jit-module-compiler",
+    "s3-wx-mmap-mprotect",
+    "s3-wx-native-trampoline",
+    "s3-cabi-call-jit-metered",
+];
+
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClaimedTier {
     Stage1Validate,
@@ -157,9 +269,13 @@ pub fn verify_manifest_56_brick_alignment(repo_root: &Path) -> Result<(), String
     let Some(arr) = doc.get("bricks").and_then(|v| v.as_array()) else {
         return Err("bricks/manifest.json missing `bricks` array".into());
     };
-    let expected: BTreeSet<&str> = ALL_56_UNVERIFIED_STUB_BRICKS.iter().copied().collect();
-    if expected.len() != 56 {
-        return Err("duplicate brick ID in ALL_56_UNVERIFIED_STUB_BRICKS".into());
+    let expected: BTreeSet<&str> = ALL_56_UNVERIFIED_STUB_BRICKS
+        .iter()
+        .chain(DAY0_SPINE_OPEN_PROOF_BRICKS.iter())
+        .copied()
+        .collect();
+    if expected.len() != 164 {
+        return Err("duplicate brick ID in 164-brick OPEN_IMPL probe registry".into());
     }
     let mut manifest_non_day0_non_ratchet: BTreeSet<String> = BTreeSet::new();
     for b in arr {
@@ -196,7 +312,9 @@ pub fn verify_manifest_56_brick_alignment(repo_root: &Path) -> Result<(), String
 }
 
 pub fn tier_for_brick(brick_id: &str) -> Option<ClaimedTier> {
-    if !ALL_56_UNVERIFIED_STUB_BRICKS.contains(&brick_id) {
+    if !ALL_56_UNVERIFIED_STUB_BRICKS.contains(&brick_id)
+        && !DAY0_SPINE_OPEN_PROOF_BRICKS.contains(&brick_id)
+    {
         return None;
     }
     if brick_id.starts_with("s1-") {
@@ -577,6 +695,38 @@ fn build_stage1_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<Stage1Prob
                 positive_wasms: vec![p1],
                 negative_wasms: vec![n1, n2, n3, n4],
                 exec_smoke: Some(("run", vec![Value::I32(0)])),
+                require_floats_disabled_reject: false,
+            })
+        }
+        _ if DAY0_SPINE_OPEN_PROOF_BRICKS.contains(&brick_id) => {
+            let salt32 = (rng.next_u64() & 0x7FFF_FFFF) as u32;
+            let p1 = parse_wat(
+                &format!(
+                    r#"(module
+                      (memory (export "memory") 1 2)
+                      (data (i32.const 0) "\11\22\33\44")
+                      (func $helper (param i32) (result i32)
+                        (i32.add (local.get 0) (i32.const {salt32})))
+                      (func (export "run") (param i32) (result i32)
+                        (local i64)
+                        (local.set 1 (i64.extend_i32_u (local.get 0)))
+                        (block $b (result i32)
+                          (if (i32.eqz (local.get 0))
+                            (then (br $b (i32.load (i32.const 0)))))
+                          (call $helper (i32.wrap_i64 (local.get 1)))))
+                    )"#
+                ),
+                brick_id,
+            )?;
+            let n1 = parse_wat(
+                r#"(module (func (result i32) (i64.const 1)))"#,
+                brick_id,
+            )?;
+            let n2 = vec![0x00, 0x61, 0x73, 0x6D, 0x02, 0x00, 0x00, 0x00];
+            Ok(Stage1ProbeSpec {
+                positive_wasms: vec![p1],
+                negative_wasms: vec![n1, n2],
+                exec_smoke: Some(("run", vec![Value::I32(7)])),
                 require_floats_disabled_reject: false,
             })
         }
@@ -1920,6 +2070,57 @@ fn build_exec_probe(brick_id: &str, rng: &mut SplitMix64) -> Result<ExecProbeSpe
             }];
             Ok(spec)
         }
+        _ if DAY0_SPINE_OPEN_PROOF_BRICKS.contains(&brick_id) => {
+            let k = ((rng.next_u64() & 0xFFFF) as i32) | 1;
+            let wasm = parse_wat(
+                &format!(
+                    r#"(module
+                      (memory (export "memory") 1 2)
+                      (func $mix (param $x i32) (param $y i32) (result i32)
+                        (i32.xor
+                          (i32.rotl (i32.add (local.get $x) (i32.const {k})) (i32.const 7))
+                          (i32.div_s (local.get $x) (local.get $y))))
+                      (func (export "run") (param $a i32) (param $b i32) (result i32)
+                        (local $acc i64)
+                        (i32.store (i32.const 0) (call $mix (local.get $a) (local.get $b)))
+                        (local.set $acc (i64.add (i64.extend_i32_s (i32.load (i32.const 0))) (i64.const 13)))
+                        (i64.store (i32.const 8) (local.get $acc))
+                        (i32.wrap_i64 (i64.load (i32.const 8))))
+                      (func (export "oob") (param $off i32) (result i32)
+                        (i32.load (local.get $off)))
+                    )"#
+                ),
+                brick_id,
+            )?;
+            Ok(ExecProbeSpec {
+                wasm,
+                calls: vec![
+                    ProbeCall {
+                        export: "run",
+                        args: vec![Value::I32(12345), Value::I32(7)],
+                        expect_trap: false,
+                    },
+                    ProbeCall {
+                        export: "run",
+                        args: vec![Value::I32(-9999), Value::I32(-3)],
+                        expect_trap: false,
+                    },
+                    ProbeCall {
+                        export: "run",
+                        args: vec![Value::I32(42), Value::I32(0)],
+                        expect_trap: true,
+                    },
+                    ProbeCall {
+                        export: "oob",
+                        args: vec![Value::I32(65536)],
+                        expect_trap: true,
+                    },
+                ],
+                check_mem_bytes: 16,
+                require_exact_canon_nan: false,
+                mem_nan_mode: MemNanMode::ExactBytes,
+            })
+        }
         _ => Err(format!("unknown execution probe brick `{brick_id}`")),
     }
 }
@@ -2306,10 +2507,14 @@ pub fn run_all_56_brick_probes(
         }
     }
 
-    for &brick_id in &ALL_56_UNVERIFIED_STUB_BRICKS {
+    for &brick_id in ALL_56_UNVERIFIED_STUB_BRICKS
+        .iter()
+        .chain(DAY0_SPINE_OPEN_PROOF_BRICKS.iter())
+    {
         let must_prove = required_proved_bricks.contains(brick_id)
             || manifest_proved_swarm.contains(brick_id)
-            || DAY0_ALREADY_IN_PROVED_CORE.contains(&brick_id);
+            || DAY0_ALREADY_IN_PROVED_CORE.contains(&brick_id)
+            || DAY0_SPINE_OPEN_PROOF_BRICKS.contains(&brick_id);
         let tier = tier_for_brick(brick_id).unwrap();
         match tier {
             ClaimedTier::Stage1Validate => {
@@ -2358,7 +2563,7 @@ pub fn run_all_56_brick_probes(
     }
 
     Ok(BrickProbeSummary {
-        total_bricks_checked: ALL_56_UNVERIFIED_STUB_BRICKS.len(),
+        total_bricks_checked: ALL_56_UNVERIFIED_STUB_BRICKS.len() + DAY0_SPINE_OPEN_PROOF_BRICKS.len(),
         open_theseus_passed,
         proved_core_passed,
     })

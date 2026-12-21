@@ -136,23 +136,23 @@
     "corpus/adversarial/overlong_leb128_6byte.wasm": "9003c9fe9807452cf47d7efc4bc48ad940684d00748b98df9262b5ba4da5d0e1",
     "corpus/adversarial/stack_underflow.wasm": "3900d6fd319bd620511ab66e4498ede45f7a6b603745e8e25e33d1b37229cb37",
     "corpus/adversarial/traps.wasm": "0554d6b853cb46184cce4f79e5fe70056d1fd80497645cd1beba0316c9ecc296",
-    "verifier/verify_submission.py": "64a38be3e5df9e82d5e9fde48df4cd04711e907e832243b66b903e167f55ece1",
+    "verifier/verify_submission.py": "d0f917c16f72c735dcfbec76bbe50a824a23bb6432a3542addfe2c8018f1705e",
     "verifier/Dockerfile": "7b0c3a88415e80a8f1abe21ae99846d4fe0c252227f159f490234ad7122c74ed",
     "verifier/diff_oracle/Cargo.toml": "a339dfff750144036015638a4b98f741521374a2db048b06b7361a8fd2973ca8",
     "verifier/diff_oracle/src/main.rs": "c3e7d8ddc962cfcdb7df297574de5806d6eb04f3f0cb1496ce701f6a4e87fbfa",
-    "verifier/diff_oracle/src/brick_probes.rs": "d9f966279f74469e7ced3d099d0fb459ee780a7e21763503736ef533beb2ec0a",
+    "verifier/diff_oracle/src/brick_probes.rs": "7334e4e2eb9604f3ca1fd01ffc0adf24cfe8b1e59e8a1d03a8ba689524d75d6a",
     "verifier/spectest/control_memory_validation.wast": "cc49aeba8e2785c708caad938edda42ee9f5ceaa1cbf807230dcca2150fe3b47",
     "verifier/spectest/i32.wast": "f95a1c9111836db2119f68dfd2dbf10049c29d15655d0a5ac588e06db951c58d",
     "verifier/spectest/i64.wast": "0f696f6d427e6734467ba6d37742824b8b19541141277ab13cc5a81f0a8ccb0f",
     "verifier/spectest/ship_of_theseus_full_w3c.wast": "9540615b1080a807d991a573baca2580923f56bfc6fd46c907232d53ef9d02d2",
-    "verifier/redteam/run_redteam.py": "3c781fd45340aa4c02be732a30b89445d2f6519d3d4969c4f0f9c3fd69bb0351",
-    "verifier/redteam/day0_baseline.tar.gz": "b0112c8457fff96436bebda3172e128ed791f4c8aba4f2623c0a5ac8bc5344c4",
+    "verifier/redteam/run_redteam.py": "d7af8d99a92b8af76fe034b98103436890d80812f094758adf72138286666a6a",
+    "verifier/redteam/day0_baseline.tar.gz": "29c20ed00312e95959746205b5ba0a32ae31d95f993a91940fe4a28caea407d0",
     ".open-math/open.json": "2bcd2d934df38ffbd5082fbc09284b6b07c9fd3f74c72f9b7b3fc011709e2f84",
     ".open-math/open-policy.json": "09a388f27e74400eb9a01bc28e43c29119a37a9ec8ab45691ec26c54a88de859",
     ".open-math/open-deployment.json": "e9761532bdd1ea0b2346d26264651c3d0d7caa3010928cd73fee18b544d22911",
     "contracts/verified_wasm_merit_rubric.py": "19a4f737fe76f95fab020648e349a938da396dad89b8e19b2ffd4add89b5152b",
-    "scripts/generate_brick_dag.py": "a8d5989e42f93f105fa3a14480edb5d68a057fea50f2d6c9f6c9c1e1309a795f",
-    "scripts/build_site.py": "d313e6725822595ecb903116ca7fa17152a4f2d6a009eed82b537579c80e1c05",
+    "scripts/generate_brick_dag.py": "1d82ea9676a7105989e7a54a027476f8a90d6670f7a8aa92f6a15dd10486fd0c",
+    "scripts/build_site.py": "ccc74e84b251afc9eb89c288e24a102e9b0389be4800132c7d5699012abece5c",
     "scripts/package_rattle_sdk.sh": "ba9a4cebf2387712b65506b49aebc5f6b01349d81293b9bd0d9ded514a0037b8",
     "scripts/setup_rattle_link.sh": "d32029c19fb55117abddc68376ed86b5d6549fceff92b6337a8b395a427daaa8",
     "eval-optimise.sh": "c69cb9757b1b68f53d9f19023495a47a873821a00503a65e30254e3eabcb6765",
@@ -259,11 +259,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/leb128.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -275,8 +275,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-leb128-u32": {
       "stage": 1,
@@ -359,11 +359,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/leb128.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -375,8 +375,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-leb128-s64": {
       "stage": 1,
@@ -409,11 +409,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/leb128.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -425,8 +425,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-leb128-u64": {
       "stage": 1,
@@ -459,11 +459,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/leb128.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -475,8 +475,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-leb128-s33-blocktype": {
       "stage": 1,
@@ -509,11 +509,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -525,8 +525,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-magic-version": {
       "stage": 1,
@@ -559,11 +559,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -575,8 +575,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-section-framing": {
       "stage": 1,
@@ -610,11 +610,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -626,8 +626,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-section-ordering": {
       "stage": 1,
@@ -660,11 +660,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -676,8 +676,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-utf8-export-name": {
       "stage": 1,
@@ -710,11 +710,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -726,8 +726,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-valtype-decoder": {
       "stage": 1,
@@ -760,11 +760,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -776,8 +776,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-limits-decoder": {
       "stage": 1,
@@ -810,11 +810,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -826,8 +826,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-type-section": {
       "stage": 1,
@@ -862,11 +862,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -878,8 +878,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-import-section": {
       "stage": 1,
@@ -965,11 +965,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -981,8 +981,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-table-section": {
       "stage": 1,
@@ -1067,11 +1067,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1083,8 +1083,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-global-section": {
       "stage": 1,
@@ -1171,11 +1171,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1187,8 +1187,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-start-section": {
       "stage": 1,
@@ -1324,11 +1324,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1340,8 +1340,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-memarg-decoder": {
       "stage": 1,
@@ -1374,11 +1374,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1390,8 +1390,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-instr-core-decoder": {
       "stage": 1,
@@ -1428,11 +1428,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1444,8 +1444,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-instr-float-decoder": {
       "stage": 1,
@@ -1581,11 +1581,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1597,8 +1597,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-data-section": {
       "stage": 1,
@@ -1634,11 +1634,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/decoder.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1650,8 +1650,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-datacount-section": {
       "stage": 1,
@@ -1735,11 +1735,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/validator.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1751,8 +1751,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-ctrl-label-stack": {
       "stage": 1,
@@ -1786,11 +1786,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/validator.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1802,8 +1802,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-typecheck-alu-locals": {
       "stage": 1,
@@ -1836,11 +1836,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/validator.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1852,8 +1852,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-typecheck-memory": {
       "stage": 1,
@@ -1888,11 +1888,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/validator.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1904,8 +1904,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-typecheck-control-calls": {
       "stage": 1,
@@ -1940,11 +1940,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/validator.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -1956,8 +1956,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-typecheck-br-table-indirect": {
       "stage": 1,
@@ -2047,11 +2047,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/validator.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -2063,8 +2063,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s1-config-floats-gate": {
       "stage": 1,
@@ -2097,11 +2097,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/validator.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.Leb128Bits"
       ],
@@ -2113,8 +2113,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-fuel-meter": {
       "stage": 2,
@@ -2197,11 +2197,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2213,8 +2213,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-mem-ea-guard": {
       "stage": 2,
@@ -2297,11 +2297,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2313,8 +2313,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-mem-store-i32": {
       "stage": 2,
@@ -2347,11 +2347,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2363,8 +2363,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-mem-load8-store8": {
       "stage": 2,
@@ -2397,11 +2397,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2413,8 +2413,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-mem-load16-store16": {
       "stage": 2,
@@ -2497,11 +2497,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2513,8 +2513,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-mem-size-grow": {
       "stage": 2,
@@ -2547,11 +2547,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2563,8 +2563,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-mem-bulk-copy-fill": {
       "stage": 2,
@@ -2647,11 +2647,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2663,8 +2663,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-div-s": {
       "stage": 2,
@@ -2697,11 +2697,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2713,8 +2713,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-div-u": {
       "stage": 2,
@@ -2747,11 +2747,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2763,8 +2763,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-rem-s": {
       "stage": 2,
@@ -2797,11 +2797,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2813,8 +2813,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-rem-u": {
       "stage": 2,
@@ -2847,11 +2847,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2863,8 +2863,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-bitwise": {
       "stage": 2,
@@ -2897,11 +2897,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2913,8 +2913,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-shifts": {
       "stage": 2,
@@ -2947,11 +2947,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -2963,8 +2963,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-rotates": {
       "stage": 2,
@@ -2997,11 +2997,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3013,8 +3013,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-bitcount": {
       "stage": 2,
@@ -3047,11 +3047,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3063,8 +3063,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i32-comparisons": {
       "stage": 2,
@@ -3097,11 +3097,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3113,8 +3113,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i64-add-sub-mul": {
       "stage": 2,
@@ -3147,11 +3147,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3163,8 +3163,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i64-div-rem-s": {
       "stage": 2,
@@ -3197,11 +3197,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3213,8 +3213,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i64-div-rem-u": {
       "stage": 2,
@@ -3247,11 +3247,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3263,8 +3263,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i64-bitwise-shifts": {
       "stage": 2,
@@ -3297,11 +3297,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3313,8 +3313,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i64-bitcount": {
       "stage": 2,
@@ -3347,11 +3347,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3363,8 +3363,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-i64-comparisons": {
       "stage": 2,
@@ -3397,11 +3397,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3413,8 +3413,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-int-conversions": {
       "stage": 2,
@@ -3448,11 +3448,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3464,8 +3464,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-sign-ext-ops": {
       "stage": 2,
@@ -3548,11 +3548,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3564,8 +3564,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f64-canon-nan": {
       "stage": 2,
@@ -3598,11 +3598,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -3614,8 +3614,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-f32-abs-neg-copysign": {
       "stage": 2,
@@ -4200,11 +4200,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4216,8 +4216,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-parametric-ops": {
       "stage": 2,
@@ -4250,11 +4250,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4266,8 +4266,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-globals-store": {
       "stage": 2,
@@ -4352,11 +4352,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4368,8 +4368,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-ctrl-loop-br": {
       "stage": 2,
@@ -4402,11 +4402,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4418,8 +4418,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-ctrl-br-table": {
       "stage": 2,
@@ -4503,11 +4503,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4519,8 +4519,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-tables-call-indirect": {
       "stage": 2,
@@ -4663,11 +4663,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4679,8 +4679,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-export-lookup": {
       "stage": 2,
@@ -4714,11 +4714,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/interp.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4730,8 +4730,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-cabi-validate": {
       "stage": 2,
@@ -4764,11 +4764,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_ffi/src/lib.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4780,8 +4780,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-cabi-instantiate": {
       "stage": 2,
@@ -4815,11 +4815,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_ffi/src/lib.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4831,8 +4831,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-cabi-call-metered": {
       "stage": 2,
@@ -4867,11 +4867,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_ffi/src/lib.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4883,8 +4883,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s2-cabi-memory-slice": {
       "stage": 2,
@@ -4917,11 +4917,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_ffi/src/lib.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.FuelMonotone"
       ],
@@ -4933,8 +4933,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-reg-modrm": {
       "stage": 3,
@@ -5017,11 +5017,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5035,8 +5035,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-mov": {
       "stage": 3,
@@ -5070,11 +5070,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5088,8 +5088,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-extend-cwd": {
       "stage": 3,
@@ -5122,11 +5122,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5140,8 +5140,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-alu32": {
       "stage": 3,
@@ -5174,11 +5174,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5192,8 +5192,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-alu64": {
       "stage": 3,
@@ -5226,11 +5226,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5244,8 +5244,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-div-idiv": {
       "stage": 3,
@@ -5278,11 +5278,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5296,8 +5296,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-shift-rot": {
       "stage": 3,
@@ -5330,11 +5330,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5348,8 +5348,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-bitscan-popcnt": {
       "stage": 3,
@@ -5434,11 +5434,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5452,8 +5452,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-mem-disp32": {
       "stage": 3,
@@ -5487,11 +5487,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5505,8 +5505,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-sfi-sib": {
       "stage": 3,
@@ -5539,11 +5539,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5557,8 +5557,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-stack-branch": {
       "stage": 3,
@@ -5592,11 +5592,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/x86_enc.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5610,8 +5610,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-x86-enc-sse-avx2-scalar": {
       "stage": 3,
@@ -5696,11 +5696,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5714,8 +5714,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-sysv-prologue-epilogue": {
       "stage": 3,
@@ -5750,11 +5750,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5768,8 +5768,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-fuel-check-lowering": {
       "stage": 3,
@@ -5806,11 +5806,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5824,8 +5824,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-sfi-bounds-lowering": {
       "stage": 3,
@@ -5863,11 +5863,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5881,8 +5881,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-sfi-4gib-guard-lowering": {
       "stage": 3,
@@ -5969,11 +5969,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -5987,8 +5987,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-reloc-label-patcher": {
       "stage": 3,
@@ -6021,11 +6021,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6039,8 +6039,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-call-depth-guard-lowering": {
       "stage": 3,
@@ -6075,11 +6075,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6093,8 +6093,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-trap-landing-pads": {
       "stage": 3,
@@ -6128,11 +6128,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6146,8 +6146,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-multi-func-call-linker": {
       "stage": 3,
@@ -6181,11 +6181,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6199,8 +6199,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-const": {
       "stage": 3,
@@ -6235,11 +6235,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6253,8 +6253,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-locals": {
       "stage": 3,
@@ -6289,11 +6289,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6307,8 +6307,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-drop-select-nop": {
       "stage": 3,
@@ -6343,11 +6343,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6361,8 +6361,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i32-add-sub-mul": {
       "stage": 3,
@@ -6398,11 +6398,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6416,8 +6416,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i32-div-s": {
       "stage": 3,
@@ -6454,11 +6454,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6472,8 +6472,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i32-div-u-rem-u": {
       "stage": 3,
@@ -6510,11 +6510,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6528,8 +6528,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i32-rem-s": {
       "stage": 3,
@@ -6563,11 +6563,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6581,8 +6581,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i32-bitwise": {
       "stage": 3,
@@ -6618,11 +6618,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6636,8 +6636,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i32-shifts-rotates": {
       "stage": 3,
@@ -6674,11 +6674,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6692,8 +6692,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i32-comparisons": {
       "stage": 3,
@@ -6730,11 +6730,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6748,8 +6748,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i64-add-sub-mul": {
       "stage": 3,
@@ -6785,11 +6785,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6803,8 +6803,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i64-div-rem": {
       "stage": 3,
@@ -6842,11 +6842,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6860,8 +6860,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-i64-bitwise-shifts": {
       "stage": 3,
@@ -6898,11 +6898,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -6916,8 +6916,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-int-bitcount": {
       "stage": 3,
@@ -7008,11 +7008,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7026,8 +7026,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-int-conversions": {
       "stage": 3,
@@ -7063,11 +7063,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7081,8 +7081,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-mem-load32-store32": {
       "stage": 3,
@@ -7119,11 +7119,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7137,8 +7137,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-mem-load8-store8": {
       "stage": 3,
@@ -7172,11 +7172,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7190,8 +7190,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-mem-load16-store16": {
       "stage": 3,
@@ -7278,11 +7278,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7296,8 +7296,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-globals-mem-grow": {
       "stage": 3,
@@ -7440,11 +7440,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7458,8 +7458,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-br-br-if-return": {
       "stage": 3,
@@ -7493,11 +7493,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7511,8 +7511,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-br-table": {
       "stage": 3,
@@ -7599,11 +7599,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7617,8 +7617,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-lower-call-indirect": {
       "stage": 3,
@@ -7710,11 +7710,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7728,8 +7728,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-wx-mmap-mprotect": {
       "stage": 3,
@@ -7762,11 +7762,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_ffi/wx_runner.c",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7780,8 +7780,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-wx-native-trampoline": {
       "stage": 3,
@@ -7815,11 +7815,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_ffi/wx_runner.c",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7833,8 +7833,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s3-cabi-call-jit-metered": {
       "stage": 3,
@@ -7868,11 +7868,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_ffi/src/lib.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": false,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -7886,8 +7886,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "UNVERIFIED_STUB"
     },
     "s4-simd-v128-const-mem": {
       "stage": 4,
@@ -8972,11 +8972,11 @@
         "max_antt_check_sec": 30.0,
         "clean_code_supersede_enabled": true
       },
-      "day0_proved": true,
-      "day0_module": "crates/verified_wasm_core/src/jit.rt",
+      "day0_proved": false,
+      "day0_module": null,
       "is_ratchet": true,
       "def_author": "day0-spec",
-      "day0_impl_author": "day0-core",
+      "day0_impl_author": null,
       "recommended_lemmas": [
         "VerifiedWasmLemmas.SfiBounds",
         "VerifiedWasmLemmas.X86Frame"
@@ -8990,8 +8990,8 @@
       "day0_rung_history": [],
       "day0_standing_score": 34514,
       "is_extension": false,
-      "locked_status": "proved_day0",
-      "locked_spine_status": "PROVED_RATTLE_ANTT"
+      "locked_status": "open_bounty",
+      "locked_spine_status": "SPEED_RATCHET_TARGET"
     },
     "s4-ratchet-superblock-fuel": {
       "stage": 4,

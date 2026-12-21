@@ -39,7 +39,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "ee2e5f10d8e6e8c557937ee93d55b6f59447590cb2a7976b058a180ac89ee547"
+PINNED_LOCKS_CORE_SHA256 = "201fa95204c3347215df7e40bce5b0b0200d31db2e6e06c24f913176496564e6"
 
 UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-9w-v2"
 CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
@@ -4528,7 +4528,8 @@ def check_bricks_manifest(
             )
 
     expected_total_bricks = 180 + len(ext_brick_ids)
-    if bm.get("summary", {}).get("total_bricks") != expected_total_bricks or bm.get("summary", {}).get("proved_day0_bricks") != 113:
+    expected_day0_proved = sum(1 for _e in day0_bricks.values() if _e.get("day0_proved"))
+    if bm.get("summary", {}).get("total_bricks") != expected_total_bricks or bm.get("summary", {}).get("proved_day0_bricks") != expected_day0_proved:
         errors.append("bricks/manifest.json: `summary` brick counts tampered")
 
     return (

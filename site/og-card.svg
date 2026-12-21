@@ -8,8 +8,8 @@
   <text x="68" y="340" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">W3C Core 2.0 Decoder, Validator, Metered Interpreter</text>
   <text x="68" y="372" fill="#b0a58f" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="22">&amp; Single-Pass W^X JIT — Zero Axioms in Rattle + AnTT</text>
   <rect x="68" y="440" width="1064" height="28" rx="3" fill="#1e1c17" stroke="#343027"/>
-  <rect x="68" y="440" width="668" height="28" rx="3" fill="#4ec982"/>
-  <rect x="736" y="440" width="65" height="28" fill="#7393ef"/>
-  <text x="68" y="520" fill="#4ec982" font-family="ui-monospace, Menlo, monospace" font-size="25" font-weight="bold">113 / 180 BRICKS PROVED (62.8%)</text>
-  <text x="600" y="520" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="17" font-weight="bold">56 L2 IMPL + 124 L3 OPTIMISE (1X/2X/4X) · 0 AXIOMS</text>
+  <rect x="68" y="440" width="24" height="28" rx="3" fill="#4ec982"/>
+  <rect x="92" y="440" width="71" height="28" fill="#7393ef"/>
+  <text x="68" y="520" fill="#4ec982" font-family="ui-monospace, Menlo, monospace" font-size="25" font-weight="bold">4 / 180 BRICKS PROVED (2.2%)</text>
+  <text x="600" y="520" fill="#f1d7a9" font-family="ui-monospace, Menlo, monospace" font-size="17" font-weight="bold">164 L2 IMPL + 16 L3 OPTIMISE (1X/2X/4X) · 0 AXIOMS</text>
 </svg>

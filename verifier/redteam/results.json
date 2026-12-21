@@ -422,10 +422,10 @@
       "expected_signal": "missing required `pub record Stage2TailCallExtSocket"
     },
     {
-      "exploit": "65. Layer-3 `Optimise` claim on `s1-valtype-decoder` with governing module `decoder.rt` completely unmodified",
+      "exploit": "65. Layer-3 `Optimise` claim on `s1-leb128-u32` with governing module `leb128.rt` completely unmodified",
       "caught": true,
       "exit_code": 1,
-      "expected_signal": "governing module `crates/verified_wasm_core/src/decoder.rt` is unmodified"
+      "expected_signal": "governing module `crates/verified_wasm_core/src/leb128.rt` is unmodified"
     },
     {
       "exploit": "66. Multi-brick simultaneous `--mode optimise` double-dipping & secondary `Architectural (4.0x)` tier smuggling",

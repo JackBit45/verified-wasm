@@ -27,11 +27,11 @@
 
 | Stage | Name | Total Bricks | Layer-1 `Def` Sealed | Layer-2 `Impl` Proved | Layer-2 Open Stubs | Layer-3 `OPEN_OPTIMISE` |
 |------:|------|-------------:|---------------------:|----------------------:|-------------------:|------------------------:|
-| **1** | Verified Binary Decoder & Bytecode Validator (`wasmparser` replacement) | 37 | **37** | **28** (75.7%) | 9 | **28** |
-| **2** | Verified Deterministic Interpreter & C-ABI (`libverified_wasm.so`) | 56 | **56** | **38** (67.9%) | 18 | **38** |
-| **3** | Verified Single-Pass x86-64 Baseline JIT (`Winch` / `Liftoff` class) | 55 | **55** | **46** (83.6%) | 9 | **46** |
-| **4** | `v128` SIMD & Architectural Speed Ratchets | 32 | **32** | **1** (3.1%) | 20 SIMD | **12** (1 proved + 11 arch) |
-| **All** | **Total Compositional DAG (`max_dag_depth = 21`, `356` edges)** | **180** | **180 (+ `OPEN_DEF`)** | **113 (62.8%)** | **56** | **124** (56 `LOCKED_UNTIL_IMPL`) |
+| **1** | Verified Binary Decoder & Bytecode Validator (`wasmparser` replacement) | 37 | **37** | **1** (2.7%) | 36 | **1** |
+| **2** | Verified Deterministic Interpreter & C-ABI (`libverified_wasm.so`) | 56 | **56** | **2** (3.6%) | 54 | **2** |
+| **3** | Verified Single-Pass x86-64 Baseline JIT (`Winch` / `Liftoff` class) | 55 | **55** | **1** (1.8%) | 54 | **1** |
+| **4** | `v128` SIMD & Architectural Speed Ratchets | 32 | **32** | **0** (0.0%) | 20 SIMD | **12** (12 arch ratchets) |
+| **All** | **Total Compositional DAG (`max_dag_depth = 21`, `356` edges)** | **180** | **180 (+ `OPEN_DEF`)** | **4 (2.2%)** | **164** | **16** (164 `LOCKED_UNTIL_IMPL`) |
 
 ### Stage-2 Universal 9-Workload Realism Scoreboard (`wasm-core20-x86-64-universal-9w-v2`)
 

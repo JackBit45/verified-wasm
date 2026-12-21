@@ -753,6 +753,20 @@ BRICKS = [
       None, {"metric": "instructions_u_total", "secondary_metric": "pinned_median_cycles", "direction": "minimize", "min_improvement_bps": 200, "replaces": "s3-lower-direct-call"}),
 ]
 
+# Strict ground-truth Day-0 seed anchor: ONLY the 4 executable `.rt` functions carrying
+# machine-checked functional `ensures { ... }` postconditions are `proved_day0` (4 / 180 = 2.2%).
+# All remaining 176 sockets (164 `OPEN_IMPL` + 12 Stage-4 `OPEN_OPTIMISE` ratchets) are open for community agents.
+SEED_PROVED_DAY0 = {
+    "s1-leb128-u32",
+    "s2-fuel-meter",
+    "s2-mem-ea-guard",
+    "s3-x86-reg-modrm",
+}
+for _b_seed in BRICKS:
+    if _b_seed["id"] not in SEED_PROVED_DAY0:
+        _b_seed["status"] = "open_bounty"
+        _b_seed["day0_module"] = None
+
 # Validate count, uniqueness, stage distribution, acyclicity, and Policy v7/v8 <= 8 direct deps
 assert len(BRICKS) == 180, f"Expected 180 bricks, got {len(BRICKS)}"
 by_id = {}

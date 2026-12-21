@@ -194,8 +194,42 @@
     "run": "nanoclimb run --workers 4",
     "score_key": "NANOCLIMB_SCORE"
   },
-  "open_impl_sockets_idle_count": 56,
+  "open_impl_sockets_idle_count": 164,
   "open_impl_sockets_idle": [
+    {
+      "id": "s3-jit-module-compiler",
+      "stage": 3,
+      "category": "wx-runner",
+      "base_points": 1600,
+      "socket_id": "socket::s3-jit-module-compiler",
+      "rattle_signature": "pub fn compile_module_x86_64(mod_ref: &VerifiedModule) -> Result<CompiledJitImage, JitCompileErr>",
+      "requires": "VerifiedWasmSpec.Validation.validate_module (to_spec_mod mod_ref.now) \u2261 true",
+      "ensures": "IsOk result \u2192 SatisfiesTheorems1And2 mod_ref.now (unwrap result)",
+      "dependencies": [
+        "s3-trap-landing-pads",
+        "s3-lower-const",
+        "s3-lower-locals",
+        "s3-lower-i32-rem-s",
+        "s3-lower-i64-div-rem",
+        "s3-lower-mem-load8-store8",
+        "s3-lower-direct-call"
+      ]
+    },
+    {
+      "id": "s3-lower-block-loop-if",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 1600,
+      "socket_id": "socket::s3-lower-block-loop-if",
+      "rattle_signature": "pub fn lower_ctrl_frame(st: &mut JitFuncState, kind: JitCtrlKind, arity: u32)",
+      "requires": "ValidJitState st.old",
+      "ensures": "EquivCtrlFrameTransition kind arity st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-reloc-label-patcher",
+        "s2-ctrl-block-if"
+      ]
+    },
     {
       "id": "s3-lower-br-table",
       "stage": 3,
@@ -225,6 +259,58 @@
       ]
     },
     {
+      "id": "s3-lower-i32-div-s",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 1600,
+      "socket_id": "socket::s3-lower-i32-div-s",
+      "rattle_signature": "pub fn lower_i32_div_s(st: &mut JitFuncState)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2Instr (Instr.i32_binop I32BinOp.div_s) st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-div-idiv",
+        "s3-x86-enc-extend-cwd",
+        "s2-i32-div-s"
+      ]
+    },
+    {
+      "id": "s3-lower-i32-div-u-rem-u",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 1600,
+      "socket_id": "socket::s3-lower-i32-div-u-rem-u",
+      "rattle_signature": "pub fn lower_i32_udiv_urem(st: &mut JitFuncState, is_rem: bool)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2I32UdivUrem is_rem st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-div-idiv",
+        "s2-i32-div-u",
+        "s2-i32-rem-u"
+      ]
+    },
+    {
+      "id": "s3-lower-i64-div-rem",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 1600,
+      "socket_id": "socket::s3-lower-i64-div-rem",
+      "rattle_signature": "pub fn lower_i64_div_rem(st: &mut JitFuncState, signed: bool, is_rem: bool)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2I64DivRem signed is_rem st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-div-idiv",
+        "s3-x86-enc-extend-cwd",
+        "s2-i64-div-rem-s",
+        "s2-i64-div-rem-u"
+      ]
+    },
+    {
       "id": "s3-sfi-4gib-guard-lowering",
       "stage": 3,
       "category": "sfi-abi",
@@ -235,6 +321,109 @@
       "ensures": "FaultsOnlyInsideProtNoneGuard offset (added_bytes buf.old buf.new)",
       "dependencies": [
         "s3-sfi-bounds-lowering"
+      ]
+    },
+    {
+      "id": "s3-sfi-bounds-lowering",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 1600,
+      "socket_id": "socket::s3-sfi-bounds-lowering",
+      "rattle_signature": "pub fn emit_sfi_check(buf: &mut Vec<u8>, offset: u32, width: u32, patches: &mut Vec<TrapPatch>)",
+      "requires": "width \u2264 16",
+      "ensures": "GuaranteesSfiGuestContainment offset width (added_bytes buf.old buf.new)",
+      "dependencies": [
+        "s3-abi-vmctx-layout",
+        "s3-x86-enc-mov",
+        "s3-x86-enc-alu64",
+        "s3-x86-enc-cmp-setcc",
+        "s3-x86-enc-stack-branch",
+        "s2-mem-ea-guard"
+      ]
+    },
+    {
+      "id": "s3-wx-mmap-mprotect",
+      "stage": 3,
+      "category": "wx-runner",
+      "base_points": 1600,
+      "socket_id": "socket::s3-wx-mmap-mprotect",
+      "rattle_signature": "int verified_wasm_wx_prepare(const uint8_t *code, size_t len, void **rx_out)",
+      "requires": "len > 0",
+      "ensures": "NeverSimultaneouslyWritableAndExecutable rx_out len",
+      "dependencies": [
+        "s3-jit-module-compiler"
+      ]
+    },
+    {
+      "id": "s3-wx-native-trampoline",
+      "stage": 3,
+      "category": "wx-runner",
+      "base_points": 1600,
+      "socket_id": "socket::s3-wx-native-trampoline",
+      "rattle_signature": "int verified_wasm_wx_invoke(const void *rx_base, size_t entry_off, JitVmCtx *ctx)",
+      "requires": "ValidRxMapping rx_base",
+      "ensures": "ExactJitReceiptMatchesStage2 rx_base entry_off ctx",
+      "dependencies": [
+        "s3-wx-mmap-mprotect",
+        "s3-sysv-prologue-epilogue"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-div-idiv",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 1600,
+      "socket_id": "socket::s3-x86-enc-div-idiv",
+      "rattle_signature": "pub fn emit_div(buf: &mut Vec<u8>, is_64: bool, signed: bool, src: X86Reg)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86ModelDiv (added_bytes buf.old buf.new) is_64 signed src",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-sfi-sib",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 1600,
+      "socket_id": "socket::s3-x86-enc-sfi-sib",
+      "rattle_signature": "pub fn emit_sfi_load32(buf: &mut Vec<u8>)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86Model (added_bytes buf.old buf.new) sfi_load32_instr",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s1-module-validator",
+      "stage": 1,
+      "category": "typechecker",
+      "base_points": 1200,
+      "socket_id": "socket::s1-module-validator",
+      "rattle_signature": "pub fn decode_and_validate_module(wasm: &[u8]) -> Result<VerifiedModule, DecodeValidateErr>",
+      "requires": "\u22a4",
+      "ensures": "IsOk result \u2192 VerifiedWasmSpec.Validation.validate_module (to_spec_mod (unwrap result)) \u2261 true",
+      "dependencies": [
+        "s1-type-section",
+        "s1-func-section",
+        "s1-memory-section",
+        "s1-export-section",
+        "s1-code-section",
+        "s1-data-section",
+        "s1-typecheck-control-calls"
+      ]
+    },
+    {
+      "id": "s1-typecheck-alu-locals",
+      "stage": 1,
+      "category": "typechecker",
+      "base_points": 1200,
+      "socket_id": "socket::s1-typecheck-alu-locals",
+      "rattle_signature": "pub fn check_alu_or_local(ctx: &ValContext, ins: &WasmInstr, st: &mut PolyStack) -> bool",
+      "requires": "\u22a4",
+      "ensures": "SoundAluLocalTyping ctx.now ins.now st.old st.new result",
+      "dependencies": [
+        "s1-poly-operand-stack"
       ]
     },
     {
@@ -252,6 +441,36 @@
       ]
     },
     {
+      "id": "s1-typecheck-control-calls",
+      "stage": 1,
+      "category": "typechecker",
+      "base_points": 1200,
+      "socket_id": "socket::s1-typecheck-control-calls",
+      "rattle_signature": "pub fn check_func_body(ctx: &ValContext, body: &[WasmInstr], ret: &[WasmValType]) -> bool",
+      "requires": "\u22a4",
+      "ensures": "result \u2261 true \u2192 VerifiedWasmSpec.Validation.TypedInstrs (to_spec_ctx ctx.now) (to_spec_seq body.now) [] (to_spec_tys ret.now)",
+      "dependencies": [
+        "s1-ctrl-label-stack",
+        "s1-typecheck-alu-locals",
+        "s1-typecheck-memory"
+      ]
+    },
+    {
+      "id": "s1-typecheck-memory",
+      "stage": 1,
+      "category": "typechecker",
+      "base_points": 1200,
+      "socket_id": "socket::s1-typecheck-memory",
+      "rattle_signature": "pub fn check_mem_instr(ctx: &ValContext, ins: &WasmInstr, st: &mut PolyStack) -> bool",
+      "requires": "\u22a4",
+      "ensures": "SoundMemTyping ctx.now ins.now st.old st.new result",
+      "dependencies": [
+        "s1-poly-operand-stack",
+        "s1-memory-section",
+        "s1-memarg-decoder"
+      ]
+    },
+    {
       "id": "s2-ctrl-br-table",
       "stage": 2,
       "category": "control-calls",
@@ -263,6 +482,19 @@
       "dependencies": [
         "s2-ctrl-loop-br",
         "s1-typecheck-br-table-indirect"
+      ]
+    },
+    {
+      "id": "s2-ctrl-loop-br",
+      "stage": 2,
+      "category": "control-calls",
+      "base_points": 1200,
+      "socket_id": "socket::s2-ctrl-loop-br",
+      "rattle_signature": "pub fn unwind_br(depth: u32, stack: &mut Vec<WasmRuntimeVal>, ctrls: &mut Vec<RuntimeCtrl>) -> Option<usize>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecUnwindBranch depth stack.old ctrls.old stack.new ctrls.new result",
+      "dependencies": [
+        "s2-ctrl-block-if"
       ]
     },
     {
@@ -292,6 +524,78 @@
       ]
     },
     {
+      "id": "s2-i32-div-s",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 1200,
+      "socket_id": "socket::s2-i32-div-s",
+      "rattle_signature": "pub fn exec_i32_div_s(a: u32, b: u32) -> Result<u32, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecResult (eval_i32_binop I32BinOp.div_s (a # 32) (b # 32)) result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i32-div-u",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 1200,
+      "socket_id": "socket::s2-i32-div-u",
+      "rattle_signature": "pub fn exec_i32_div_u(a: u32, b: u32) -> Result<u32, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecResult (eval_i32_binop I32BinOp.div_u (a # 32) (b # 32)) result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i64-div-rem-s",
+      "stage": 2,
+      "category": "i64-alu",
+      "base_points": 1200,
+      "socket_id": "socket::s2-i64-div-rem-s",
+      "rattle_signature": "pub fn exec_i64_div_s(a: u64, b: u64) -> Result<u64, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecResult (eval_i64_binop I64BinOp.div_s (a # 64) (b # 64)) result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i64-div-rem-u",
+      "stage": 2,
+      "category": "i64-alu",
+      "base_points": 1200,
+      "socket_id": "socket::s2-i64-div-rem-u",
+      "rattle_signature": "pub fn exec_i64_div_u(a: u64, b: u64) -> Result<u64, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecResult (eval_i64_binop I64BinOp.div_u (a # 64) (b # 64)) result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-interp-step-engine",
+      "stage": 2,
+      "category": "control-calls",
+      "base_points": 1200,
+      "socket_id": "socket::s2-interp-step-engine",
+      "rattle_signature": "pub fn interpret_exported(inst: &mut VerifiedInstance, func_idx: usize, args: &[WasmRuntimeVal], fuel: u64) -> MeteredReceipt",
+      "requires": "ValidInstance inst.old",
+      "ensures": "MatchesSpecRunMetered fuel inst.old func_idx args.now inst.new result",
+      "dependencies": [
+        "s2-fuel-meter",
+        "s2-mem-load-i32",
+        "s2-mem-store-i32",
+        "s2-mem-load8-store8",
+        "s2-i32-div-s",
+        "s2-i32-rotates",
+        "s2-i64-div-rem-s",
+        "s2-call-frame-stack"
+      ]
+    },
+    {
       "id": "s2-tables-call-indirect",
       "stage": 2,
       "category": "control-calls",
@@ -304,6 +608,38 @@
         "s2-call-frame-stack",
         "s1-table-section",
         "s1-element-section"
+      ]
+    },
+    {
+      "id": "s1-code-section",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-code-section",
+      "rattle_signature": "pub fn decode_code_section(bytes: &[u8], start: usize, end: usize) -> Option<Vec<WasmCodeBody>>",
+      "requires": "start \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "ExactCodeSection bytes.now start end result",
+      "dependencies": [
+        "s1-section-ordering",
+        "s1-func-section",
+        "s1-locals-rle-decoder",
+        "s1-instr-core-decoder"
+      ]
+    },
+    {
+      "id": "s1-data-section",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-data-section",
+      "rattle_signature": "pub fn decode_data_section(bytes: &[u8], start: usize, end: usize) -> Option<Vec<WasmDataSeg>>",
+      "requires": "start \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "ExactDataSection bytes.now start end result",
+      "dependencies": [
+        "s1-section-ordering",
+        "s1-memory-section",
+        "s1-leb128-s32",
+        "s1-leb128-u32"
       ]
     },
     {
@@ -332,6 +668,34 @@
       "dependencies": [
         "s1-table-section",
         "s1-func-section"
+      ]
+    },
+    {
+      "id": "s1-export-section",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-export-section",
+      "rattle_signature": "pub fn decode_export_section(bytes: &[u8], start: usize, end: usize) -> Option<Vec<WasmExport>>",
+      "requires": "start \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "ExactExportSection bytes.now start end result",
+      "dependencies": [
+        "s1-section-ordering",
+        "s1-utf8-export-name"
+      ]
+    },
+    {
+      "id": "s1-func-section",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-func-section",
+      "rattle_signature": "pub fn decode_func_section(bytes: &[u8], start: usize, end: usize) -> Option<Vec<u32>>",
+      "requires": "start \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "ExactFuncSection bytes.now start end result",
+      "dependencies": [
+        "s1-section-ordering",
+        "s1-type-section"
       ]
     },
     {
@@ -366,6 +730,23 @@
       ]
     },
     {
+      "id": "s1-instr-core-decoder",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-instr-core-decoder",
+      "rattle_signature": "pub fn decode_instr_seq(bytes: &[u8], pos: usize, end: usize) -> Option<(Vec<WasmInstr>, usize)>",
+      "requires": "pos \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "DecodesToSpecInstrSeq bytes.now pos end result",
+      "dependencies": [
+        "s1-leb128-u32",
+        "s1-leb128-s32",
+        "s1-leb128-s64",
+        "s1-leb128-s33-blocktype",
+        "s1-memarg-decoder"
+      ]
+    },
+    {
       "id": "s1-instr-float-decoder",
       "stage": 1,
       "category": "sections",
@@ -389,6 +770,87 @@
       "ensures": "ValidSimdOpcode bytes.now pos result",
       "dependencies": [
         "s1-instr-core-decoder"
+      ]
+    },
+    {
+      "id": "s1-limits-decoder",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-limits-decoder",
+      "rattle_signature": "pub fn decode_limits(bytes: &[u8], pos: usize, max_bound: u32) -> Option<(WasmLimits, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "ValidSpecLimits max_bound result",
+      "dependencies": [
+        "s1-leb128-u32"
+      ]
+    },
+    {
+      "id": "s1-locals-rle-decoder",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-locals-rle-decoder",
+      "rattle_signature": "pub fn decode_CompressedLocals(bytes: &[u8], pos: usize, end: usize) -> Option<(Vec<WasmValType>, usize)>",
+      "requires": "pos \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "BoundedLocalsVec result",
+      "dependencies": [
+        "s1-leb128-u32",
+        "s1-valtype-decoder"
+      ]
+    },
+    {
+      "id": "s1-memarg-decoder",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-memarg-decoder",
+      "rattle_signature": "pub fn decode_memarg(bytes: &[u8], pos: usize, max_align: u32) -> Option<(WasmMemArg, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "ValidMemArg max_align result",
+      "dependencies": [
+        "s1-leb128-u32"
+      ]
+    },
+    {
+      "id": "s1-memory-section",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-memory-section",
+      "rattle_signature": "pub fn decode_memory_section(bytes: &[u8], start: usize, end: usize) -> Option<Vec<WasmLimits>>",
+      "requires": "start \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "ExactMemorySection bytes.now start end result",
+      "dependencies": [
+        "s1-section-ordering",
+        "s1-limits-decoder"
+      ]
+    },
+    {
+      "id": "s1-section-framing",
+      "stage": 1,
+      "category": "framing",
+      "base_points": 600,
+      "socket_id": "socket::s1-section-framing",
+      "rattle_signature": "pub fn next_section(bytes: &[u8], pos: usize) -> Option<(u8, usize, usize, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "SectionSliceInBounds bytes.now pos result",
+      "dependencies": [
+        "s1-leb128-u32",
+        "s1-magic-version"
+      ]
+    },
+    {
+      "id": "s1-section-ordering",
+      "stage": 1,
+      "category": "framing",
+      "base_points": 600,
+      "socket_id": "socket::s1-section-ordering",
+      "rattle_signature": "pub fn check_section_order(prev_id: u8, cur_id: u8) -> Option<u8>",
+      "requires": "prev_id \u2264 12",
+      "ensures": "ValidSectionOrder prev_id cur_id result",
+      "dependencies": [
+        "s1-section-framing"
       ]
     },
     {
@@ -420,6 +882,114 @@
       ]
     },
     {
+      "id": "s1-type-section",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-type-section",
+      "rattle_signature": "pub fn decode_type_section(bytes: &[u8], start: usize, end: usize) -> Option<Vec<WasmFuncType>>",
+      "requires": "start \u2264 end \u00d7 end \u2264 length bytes.now",
+      "ensures": "ExactTypeSection bytes.now start end result",
+      "dependencies": [
+        "s1-section-ordering",
+        "s1-valtype-decoder",
+        "s1-leb128-u32"
+      ]
+    },
+    {
+      "id": "s1-valtype-decoder",
+      "stage": 1,
+      "category": "sections",
+      "base_points": 600,
+      "socket_id": "socket::s1-valtype-decoder",
+      "rattle_signature": "pub fn decode_valtype(b: u8) -> Option<WasmValType>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecValType b result",
+      "dependencies": [
+        "s1-cursor-bounds"
+      ]
+    },
+    {
+      "id": "s2-cabi-call-metered",
+      "stage": 2,
+      "category": "c-abi",
+      "base_points": 600,
+      "socket_id": "socket::s2-cabi-call-metered",
+      "rattle_signature": "pub extern \"C\" fn verified_wasm_call_metered(h: *mut VerifiedHandle, name_ptr: *const u8, name_len: usize, args_ptr: *const u64, args_len: usize, fuel: u64, out: *mut CExecReceipt) -> i32",
+      "requires": "ValidHandle h",
+      "ensures": "ReceiptMatchesRunMetered h fuel out result",
+      "dependencies": [
+        "s2-interp-step-engine",
+        "s2-export-lookup",
+        "s2-cabi-instantiate"
+      ]
+    },
+    {
+      "id": "s2-call-frame-stack",
+      "stage": 2,
+      "category": "control-calls",
+      "base_points": 600,
+      "socket_id": "socket::s2-call-frame-stack",
+      "rattle_signature": "pub fn push_call_frame(depth: usize) -> Result<usize, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "(depth \u2265 64 \u2192 result \u2261 Err WasmTrap::CallStackExhausted) \u00d7 (depth < 64 \u2192 result \u2261 Ok (depth + 1))",
+      "dependencies": [
+        "s2-ctrl-loop-br"
+      ]
+    },
+    {
+      "id": "s2-f32-canon-nan",
+      "stage": 2,
+      "category": "canonical-nan-fp",
+      "base_points": 600,
+      "socket_id": "socket::s2-f32-canon-nan",
+      "rattle_signature": "pub fn canonicalize_f32_bits(bits: u32) -> u32",
+      "requires": "\u22a4",
+      "ensures": "(result # 32) \u2261 VerifiedWasmSpec.Semantics.canonicalize_f32 (bits # 32)",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-f64-canon-nan",
+      "stage": 2,
+      "category": "canonical-nan-fp",
+      "base_points": 600,
+      "socket_id": "socket::s2-f64-canon-nan",
+      "rattle_signature": "pub fn canonicalize_f64_bits(bits: u64) -> u64",
+      "requires": "\u22a4",
+      "ensures": "(result # 64) \u2261 VerifiedWasmSpec.Semantics.canonicalize_f64 (bits # 64)",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-locals-frame",
+      "stage": 2,
+      "category": "control-calls",
+      "base_points": 600,
+      "socket_id": "socket::s2-locals-frame",
+      "rattle_signature": "pub fn local_get(locals: &[WasmRuntimeVal], idx: usize) -> Option<WasmRuntimeVal>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecLocalGet locals.now idx result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-mem-alloc-init",
+      "stage": 2,
+      "category": "fuel-memory",
+      "base_points": 600,
+      "socket_id": "socket::s2-mem-alloc-init",
+      "rattle_signature": "pub fn init_linear_memory(mod_ref: &VerifiedModule, max_pages: u32) -> Result<Vec<u8>, WasmTrap>",
+      "requires": "max_pages \u2264 65536",
+      "ensures": "ValidInitialMemory mod_ref.now max_pages result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
       "id": "s2-mem-bulk-copy-fill",
       "stage": 2,
       "category": "fuel-memory",
@@ -428,6 +998,19 @@
       "rattle_signature": "pub fn exec_memory_copy(mem: &mut [u8], dst: u32, src: u32, len: u32) -> Result<(), WasmTrap>",
       "requires": "\u22a4",
       "ensures": "MatchesSpecMemoryCopy mem.old dst src len mem.new result",
+      "dependencies": [
+        "s2-mem-ea-guard"
+      ]
+    },
+    {
+      "id": "s2-mem-load-i32",
+      "stage": 2,
+      "category": "fuel-memory",
+      "base_points": 600,
+      "socket_id": "socket::s2-mem-load-i32",
+      "rattle_signature": "pub fn exec_i32_load(mem: &[u8], base: u32, offset: u32) -> Result<u32, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecMemLoad32 mem.now base offset result",
       "dependencies": [
         "s2-mem-ea-guard"
       ]
@@ -443,6 +1026,114 @@
       "ensures": "MatchesSpecMemLoad16S mem.now base offset result",
       "dependencies": [
         "s2-mem-ea-guard"
+      ]
+    },
+    {
+      "id": "s2-mem-load64-store64",
+      "stage": 2,
+      "category": "fuel-memory",
+      "base_points": 600,
+      "socket_id": "socket::s2-mem-load64-store64",
+      "rattle_signature": "pub fn exec_i64_load(mem: &[u8], base: u32, offset: u32) -> Result<u64, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecMemLoad64 mem.now base offset result",
+      "dependencies": [
+        "s2-mem-ea-guard"
+      ]
+    },
+    {
+      "id": "s2-mem-load8-store8",
+      "stage": 2,
+      "category": "fuel-memory",
+      "base_points": 600,
+      "socket_id": "socket::s2-mem-load8-store8",
+      "rattle_signature": "pub fn exec_i32_load8_u(mem: &[u8], base: u32, offset: u32) -> Result<u32, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecMemLoad8U mem.now base offset result",
+      "dependencies": [
+        "s2-mem-ea-guard"
+      ]
+    },
+    {
+      "id": "s2-mem-size-grow",
+      "stage": 2,
+      "category": "fuel-memory",
+      "base_points": 600,
+      "socket_id": "socket::s2-mem-size-grow",
+      "rattle_signature": "pub fn exec_memory_grow(mem: &mut Vec<u8>, delta_pages: u32, max_pages: u32) -> u32",
+      "requires": "max_pages \u2264 4096",
+      "ensures": "MatchesSpecMemGrow mem.old delta_pages max_pages mem.new result",
+      "dependencies": [
+        "s2-mem-alloc-init"
+      ]
+    },
+    {
+      "id": "s2-mem-store-i32",
+      "stage": 2,
+      "category": "fuel-memory",
+      "base_points": 600,
+      "socket_id": "socket::s2-mem-store-i32",
+      "rattle_signature": "pub fn exec_i32_store(mem: &mut [u8], base: u32, offset: u32, val: u32) -> Result<(), WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecMemStore32 mem.old base offset val mem.new result",
+      "dependencies": [
+        "s2-mem-ea-guard"
+      ]
+    },
+    {
+      "id": "s3-abi-vmctx-layout",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 600,
+      "socket_id": "socket::s3-abi-vmctx-layout",
+      "rattle_signature": "pub fn vmctx_offset(field: VmCtxField) -> i32",
+      "requires": "\u22a4",
+      "ensures": "ValidVmCtxOffset field result",
+      "dependencies": [
+        "s3-x86-enc-mem-disp32"
+      ]
+    },
+    {
+      "id": "s3-cabi-call-jit-metered",
+      "stage": 3,
+      "category": "wx-runner",
+      "base_points": 600,
+      "socket_id": "socket::s3-cabi-call-jit-metered",
+      "rattle_signature": "pub extern \"C\" fn verified_wasm_call_jit_metered(h: *mut VerifiedHandle, name_ptr: *const u8, name_len: usize, args_ptr: *const u64, args_len: usize, fuel: u64, out: *mut CExecReceipt) -> i32",
+      "requires": "ValidHandle h",
+      "ensures": "JitCAbiReceiptIdenticalToInterp h fuel out result",
+      "dependencies": [
+        "s3-wx-native-trampoline",
+        "s2-cabi-call-metered"
+      ]
+    },
+    {
+      "id": "s3-call-depth-guard-lowering",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 600,
+      "socket_id": "socket::s3-call-depth-guard-lowering",
+      "rattle_signature": "pub fn emit_call_depth_enter(buf: &mut Vec<u8>, frame_bytes: u32, patches: &mut Vec<TrapPatch>)",
+      "requires": "frame_bytes \u2264 4096",
+      "ensures": "BoundsCallScratchGrowth frame_bytes (added_bytes buf.old buf.new)",
+      "dependencies": [
+        "s3-abi-vmctx-layout",
+        "s3-scratch-vstack-ops",
+        "s2-call-frame-stack"
+      ]
+    },
+    {
+      "id": "s3-lower-direct-call",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 600,
+      "socket_id": "socket::s3-lower-direct-call",
+      "rattle_signature": "pub fn lower_direct_call(st: &mut JitFuncState, callee_idx: u32) -> bool",
+      "requires": "ValidJitState st.old",
+      "ensures": "SfiContainedAndEquivCall callee_idx st.old st.new result",
+      "dependencies": [
+        "s3-multi-func-call-linker",
+        "s3-lower-br-br-if-return"
       ]
     },
     {
@@ -472,6 +1163,107 @@
       "dependencies": [
         "s3-lower-mem-load32-store32",
         "s2-mem-load16-store16"
+      ]
+    },
+    {
+      "id": "s3-lower-mem-load32-store32",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 600,
+      "socket_id": "socket::s3-lower-mem-load32-store32",
+      "rattle_signature": "pub fn lower_i32_load(st: &mut JitFuncState, offset: u32)",
+      "requires": "st.old.sp \u2265 1",
+      "ensures": "SfiContainedAndEquivLoad32 offset st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-sfi-bounds-lowering",
+        "s3-x86-enc-sfi-sib",
+        "s2-mem-load-i32",
+        "s2-mem-store-i32"
+      ]
+    },
+    {
+      "id": "s3-lower-mem-load64-store64",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 600,
+      "socket_id": "socket::s3-lower-mem-load64-store64",
+      "rattle_signature": "pub fn lower_i64_load(st: &mut JitFuncState, offset: u32)",
+      "requires": "st.old.sp \u2265 1",
+      "ensures": "SfiContainedAndEquivLoad64 offset st.old st.new",
+      "dependencies": [
+        "s3-lower-mem-load32-store32",
+        "s2-mem-load64-store64"
+      ]
+    },
+    {
+      "id": "s3-lower-mem-load8-store8",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 600,
+      "socket_id": "socket::s3-lower-mem-load8-store8",
+      "rattle_signature": "pub fn lower_i32_load8_u(st: &mut JitFuncState, offset: u32)",
+      "requires": "st.old.sp \u2265 1",
+      "ensures": "SfiContainedAndEquivLoad8U offset st.old st.new",
+      "dependencies": [
+        "s3-lower-mem-load32-store32",
+        "s2-mem-load8-store8"
+      ]
+    },
+    {
+      "id": "s3-multi-func-call-linker",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 600,
+      "socket_id": "socket::s3-multi-func-call-linker",
+      "rattle_signature": "pub fn link_direct_calls(code: &mut [u8], func_offsets: &[usize], call_sites: &[CallPatch]) -> bool",
+      "requires": "\u22a4",
+      "ensures": "AllCallSitesTargetVerifiedFuncEntries code.old func_offsets.now call_sites.now code.new result",
+      "dependencies": [
+        "s3-reloc-label-patcher",
+        "s3-call-depth-guard-lowering"
+      ]
+    },
+    {
+      "id": "s3-reloc-label-patcher",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 600,
+      "socket_id": "socket::s3-reloc-label-patcher",
+      "rattle_signature": "pub fn patch_rel32(code: &mut [u8], patch_pos: usize, target_pos: usize) -> bool",
+      "requires": "patch_pos + 4 \u2264 length code.old \u00d7 target_pos \u2264 length code.old",
+      "ensures": "ValidPcRel32Target code.old patch_pos target_pos code.new result",
+      "dependencies": [
+        "s3-x86-enc-stack-branch"
+      ]
+    },
+    {
+      "id": "s3-sysv-prologue-epilogue",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 600,
+      "socket_id": "socket::s3-sysv-prologue-epilogue",
+      "rattle_signature": "pub fn emit_entry_prologue(buf: &mut Vec<u8>)",
+      "requires": "\u22a4",
+      "ensures": "PreservesSysVCalleeSavedAndRsp (added_bytes buf.old buf.new)",
+      "dependencies": [
+        "s3-x86-enc-mov",
+        "s3-x86-enc-stack-branch",
+        "s3-abi-vmctx-layout"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-mem-disp32",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 600,
+      "socket_id": "socket::s3-x86-enc-mem-disp32",
+      "rattle_signature": "pub fn emit_load64_disp32(buf: &mut Vec<u8>, dst: X86Reg, base: X86Reg, disp: i32)",
+      "requires": "base \u2262 X86Reg::Rsp",
+      "ensures": "DecodesOnX86ModelLoadDisp32 (added_bytes buf.old buf.new) dst base disp",
+      "dependencies": [
+        "s3-x86-reg-modrm",
+        "s3-x86-le-imm"
       ]
     },
     {
@@ -746,6 +1538,67 @@
       ]
     },
     {
+      "id": "s3-fuel-check-lowering",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 250,
+      "socket_id": "socket::s3-fuel-check-lowering",
+      "rattle_signature": "pub fn emit_fuel_tick(buf: &mut Vec<u8>, patches: &mut Vec<TrapPatch>)",
+      "requires": "\u22a4",
+      "ensures": "SimulatesSpecFuelTick (added_bytes buf.old buf.new)",
+      "dependencies": [
+        "s3-abi-vmctx-layout",
+        "s3-x86-enc-alu64",
+        "s3-x86-enc-cmp-setcc",
+        "s3-x86-enc-stack-branch",
+        "s2-fuel-meter"
+      ]
+    },
+    {
+      "id": "s3-lower-br-br-if-return",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-br-br-if-return",
+      "rattle_signature": "pub fn lower_branch(st: &mut JitFuncState, cond_only: bool, label_depth: u32) -> bool",
+      "requires": "ValidJitState st.old",
+      "ensures": "EquivToStage2Branch cond_only label_depth st.old st.new result",
+      "dependencies": [
+        "s3-lower-block-loop-if",
+        "s2-ctrl-loop-br"
+      ]
+    },
+    {
+      "id": "s3-lower-const",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-const",
+      "rattle_signature": "pub fn lower_i64_const(st: &mut JitFuncState, val: u64)",
+      "requires": "ValidJitState st.old",
+      "ensures": "EquivToStage2Instr (Instr.i64_const (val # 64)) st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-mov"
+      ]
+    },
+    {
+      "id": "s3-lower-drop-select-nop",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-drop-select-nop",
+      "rattle_signature": "pub fn lower_select(st: &mut JitFuncState)",
+      "requires": "st.old.sp \u2265 3",
+      "ensures": "EquivToStage2Instr Instr.select st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s2-parametric-ops"
+      ]
+    },
+    {
       "id": "s3-lower-fp-canon-ops",
       "stage": 3,
       "category": "wasm-x86-lowering",
@@ -758,6 +1611,136 @@
         "s3-x86-enc-sse-avx2-scalar",
         "s2-f32-canon-nan",
         "s2-f64-canon-nan"
+      ]
+    },
+    {
+      "id": "s3-lower-i32-add-sub-mul",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i32-add-sub-mul",
+      "rattle_signature": "pub fn lower_i32_arith(st: &mut JitFuncState, op: u8)",
+      "requires": "st.old.sp \u2265 2 \u00d7 op < 3",
+      "ensures": "EquivToStage2I32Arith op st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-alu32",
+        "s2-i32-add-sub-mul"
+      ]
+    },
+    {
+      "id": "s3-lower-i32-bitwise",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i32-bitwise",
+      "rattle_signature": "pub fn lower_i32_bitwise(st: &mut JitFuncState, op: u8)",
+      "requires": "st.old.sp \u2265 2 \u00d7 op < 3",
+      "ensures": "EquivToStage2I32Bitwise op st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-alu32",
+        "s2-i32-bitwise"
+      ]
+    },
+    {
+      "id": "s3-lower-i32-comparisons",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i32-comparisons",
+      "rattle_signature": "pub fn lower_i32_relop(st: &mut JitFuncState, cond: X86Cond)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2I32Relop cond st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-cmp-setcc",
+        "s3-x86-enc-extend-cwd",
+        "s2-i32-comparisons"
+      ]
+    },
+    {
+      "id": "s3-lower-i32-rem-s",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i32-rem-s",
+      "rattle_signature": "pub fn lower_i32_rem_s(st: &mut JitFuncState)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2Instr (Instr.i32_binop I32BinOp.rem_s) st.old st.new",
+      "dependencies": [
+        "s3-lower-i32-div-s",
+        "s2-i32-rem-s"
+      ]
+    },
+    {
+      "id": "s3-lower-i32-shifts-rotates",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i32-shifts-rotates",
+      "rattle_signature": "pub fn lower_i32_shift_rot(st: &mut JitFuncState, kind: X86ShiftKind)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2I32ShiftRot kind st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-shift-rot",
+        "s2-i32-shifts",
+        "s2-i32-rotates"
+      ]
+    },
+    {
+      "id": "s3-lower-i64-add-sub-mul",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i64-add-sub-mul",
+      "rattle_signature": "pub fn lower_i64_arith(st: &mut JitFuncState, op: I64ArithOp)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2I64Arith op st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-alu64",
+        "s2-i64-add-sub-mul"
+      ]
+    },
+    {
+      "id": "s3-lower-i64-bitwise-shifts",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i64-bitwise-shifts",
+      "rattle_signature": "pub fn lower_i64_bit_shift(st: &mut JitFuncState, op: I64BitOp)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2I64BitShift op st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-alu64",
+        "s3-x86-enc-shift-rot",
+        "s2-i64-bitwise-shifts"
+      ]
+    },
+    {
+      "id": "s3-lower-i64-comparisons",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-i64-comparisons",
+      "rattle_signature": "pub fn lower_i64_relop(st: &mut JitFuncState, cond: X86Cond)",
+      "requires": "st.old.sp \u2265 2",
+      "ensures": "EquivToStage2I64Relop cond st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-cmp-setcc",
+        "s3-x86-enc-extend-cwd",
+        "s2-i64-comparisons"
       ]
     },
     {
@@ -776,6 +1759,92 @@
       ]
     },
     {
+      "id": "s3-lower-int-conversions",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-int-conversions",
+      "rattle_signature": "pub fn lower_int_conv(st: &mut JitFuncState, kind: IntConvKind)",
+      "requires": "st.old.sp \u2265 1",
+      "ensures": "EquivToStage2IntConv kind st.old st.new",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s3-x86-enc-extend-cwd",
+        "s2-int-conversions"
+      ]
+    },
+    {
+      "id": "s3-lower-locals",
+      "stage": 3,
+      "category": "wasm-x86-lowering",
+      "base_points": 250,
+      "socket_id": "socket::s3-lower-locals",
+      "rattle_signature": "pub fn lower_local_op(st: &mut JitFuncState, kind: LocalOpKind, idx: u32) -> bool",
+      "requires": "idx < st.old.num_locals",
+      "ensures": "EquivAndScratchContainedLocal kind idx st.old st.new result",
+      "dependencies": [
+        "s3-fuel-check-lowering",
+        "s3-scratch-vstack-ops",
+        "s2-locals-frame"
+      ]
+    },
+    {
+      "id": "s3-scratch-vstack-ops",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 250,
+      "socket_id": "socket::s3-scratch-vstack-ops",
+      "rattle_signature": "pub fn emit_vpush_rax(buf: &mut Vec<u8>, slot: u32)",
+      "requires": "8 * slot + 8 \u2264 SCRATCH_CAP",
+      "ensures": "ScratchContainedAccess (8 * slot) (added_bytes buf.old buf.new)",
+      "dependencies": [
+        "s3-abi-vmctx-layout",
+        "s3-x86-enc-mem-disp32",
+        "s3-x86-enc-alu64"
+      ]
+    },
+    {
+      "id": "s3-trap-landing-pads",
+      "stage": 3,
+      "category": "sfi-abi",
+      "base_points": 250,
+      "socket_id": "socket::s3-trap-landing-pads",
+      "rattle_signature": "pub fn emit_trap_epilogues(buf: &mut Vec<u8>, patches: &[TrapPatch]) -> bool",
+      "requires": "\u22a4",
+      "ensures": "AllTrapsWriteExactCodeAndRestoreSysV buf.old patches.now buf.new result",
+      "dependencies": [
+        "s3-sysv-prologue-epilogue",
+        "s3-reloc-label-patcher"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-alu32",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-enc-alu32",
+      "rattle_signature": "pub fn emit_alu32(buf: &mut Vec<u8>, op: X86AluOp, dst: X86Reg, src: X86Reg)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86Model (added_bytes buf.old buf.new) (x86_alu32 op dst src)",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-alu64",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-enc-alu64",
+      "rattle_signature": "pub fn emit_alu64(buf: &mut Vec<u8>, op: X86AluOp, dst: X86Reg, src: X86Reg)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86Model (added_bytes buf.old buf.new) (x86_alu64 op dst src)",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
       "id": "s3-x86-enc-bitscan-popcnt",
       "stage": 3,
       "category": "x86-encoder",
@@ -784,6 +1853,59 @@
       "rattle_signature": "pub fn emit_lzcnt(buf: &mut Vec<u8>, is_64: bool, dst: X86Reg, src: X86Reg)",
       "requires": "\u22a4",
       "ensures": "DecodesOnX86ModelLzcnt (added_bytes buf.old buf.new) is_64 dst src",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-cmp-setcc",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-enc-cmp-setcc",
+      "rattle_signature": "pub fn emit_setcc_al(buf: &mut Vec<u8>, cond: X86Cond)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86Model (added_bytes buf.old buf.new) (x86_setcc_al cond)",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-extend-cwd",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-enc-extend-cwd",
+      "rattle_signature": "pub fn emit_movsxd(buf: &mut Vec<u8>, dst: X86Reg, src: X86Reg)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86Model (added_bytes buf.old buf.new) (x86_movsxd dst src)",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-mov",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-enc-mov",
+      "rattle_signature": "pub fn emit_mov64(buf: &mut Vec<u8>, dst: X86Reg, src: X86Reg)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86Model (added_bytes buf.old buf.new) (x86_mov64 dst src)",
+      "dependencies": [
+        "s3-x86-reg-modrm",
+        "s3-x86-le-imm"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-shift-rot",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-enc-shift-rot",
+      "rattle_signature": "pub fn emit_shift_cl(buf: &mut Vec<u8>, is_64: bool, kind: X86ShiftKind, dst: X86Reg)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86ModelShift (added_bytes buf.old buf.new) is_64 kind dst",
       "dependencies": [
         "s3-x86-reg-modrm"
       ]
@@ -799,6 +1921,230 @@
       "ensures": "DecodesOnX86ModelSimdFloat (added_bytes buf.old buf.new) is_f64 op dst_xmm src_xmm",
       "dependencies": [
         "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s3-x86-enc-stack-branch",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-enc-stack-branch",
+      "rattle_signature": "pub fn emit_jcc_rel32(buf: &mut Vec<u8>, cond: X86Cond, rel32: i32)",
+      "requires": "\u22a4",
+      "ensures": "DecodesOnX86Model (added_bytes buf.old buf.new) (x86_jcc_rel32 cond rel32)",
+      "dependencies": [
+        "s3-x86-reg-modrm",
+        "s3-x86-le-imm"
+      ]
+    },
+    {
+      "id": "s3-x86-le-imm",
+      "stage": 3,
+      "category": "x86-encoder",
+      "base_points": 250,
+      "socket_id": "socket::s3-x86-le-imm",
+      "rattle_signature": "pub fn emit_u32_le(buf: &mut Vec<u8>, val: u32)",
+      "requires": "\u22a4",
+      "ensures": "AppendsLittleEndian32 buf.old val buf.new",
+      "dependencies": [
+        "s3-x86-reg-modrm"
+      ]
+    },
+    {
+      "id": "s1-config-floats-gate",
+      "stage": 1,
+      "category": "typechecker",
+      "base_points": 100,
+      "socket_id": "socket::s1-config-floats-gate",
+      "rattle_signature": "pub fn validate_module_with_config(cfg: &EngineConfig, m: &DecodedModule) -> Result<(), DecodeValidateErr>",
+      "requires": "cfg.max_memory_pages <= 65536",
+      "ensures": "result.is_ok() == validate_module_cfg (to_spec_cfg cfg) (to_spec_mod m)",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s1-ctrl-label-stack",
+      "stage": 1,
+      "category": "typechecker",
+      "base_points": 100,
+      "socket_id": "socket::s1-ctrl-label-stack",
+      "rattle_signature": "pub fn resolve_label_arity(labels: &[Vec<WasmValType>], depth: u32) -> Option<&[WasmValType]>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecLabelLookup labels.now depth result",
+      "dependencies": [
+        "s1-poly-operand-stack",
+        "s1-leb128-s33-blocktype"
+      ]
+    },
+    {
+      "id": "s1-cursor-bounds",
+      "stage": 1,
+      "category": "framing",
+      "base_points": 100,
+      "socket_id": "socket::s1-cursor-bounds",
+      "rattle_signature": "pub fn read_byte(bytes: &[u8], pos: usize) -> Option<(u8, usize)>",
+      "requires": "\u22a4",
+      "ensures": "pos < length bytes.now \u2194 result \u2262 None",
+      "dependencies": []
+    },
+    {
+      "id": "s1-leb128-s32",
+      "stage": 1,
+      "category": "leb128",
+      "base_points": 100,
+      "socket_id": "socket::s1-leb128-s32",
+      "rattle_signature": "pub fn decode_s32_leb(bytes: &[u8], pos: usize) -> Option<(i32, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "MatchesSleb32 bytes.now pos result",
+      "dependencies": [
+        "s1-cursor-bounds"
+      ]
+    },
+    {
+      "id": "s1-leb128-s33-blocktype",
+      "stage": 1,
+      "category": "leb128",
+      "base_points": 100,
+      "socket_id": "socket::s1-leb128-s33-blocktype",
+      "rattle_signature": "pub fn decode_blocktype(bytes: &[u8], pos: usize) -> Option<(WasmBlockType, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "ValidBlockTypeEncoding bytes.now pos result",
+      "dependencies": [
+        "s1-leb128-s64"
+      ]
+    },
+    {
+      "id": "s1-leb128-s64",
+      "stage": 1,
+      "category": "leb128",
+      "base_points": 100,
+      "socket_id": "socket::s1-leb128-s64",
+      "rattle_signature": "pub fn decode_s64_leb(bytes: &[u8], pos: usize) -> Option<(i64, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "MatchesSleb64 bytes.now pos result",
+      "dependencies": [
+        "s1-cursor-bounds"
+      ]
+    },
+    {
+      "id": "s1-leb128-u64",
+      "stage": 1,
+      "category": "leb128",
+      "base_points": 100,
+      "socket_id": "socket::s1-leb128-u64",
+      "rattle_signature": "pub fn decode_u64_leb(bytes: &[u8], pos: usize) -> Option<(u64, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "MatchesUleb64 bytes.now pos result",
+      "dependencies": [
+        "s1-cursor-bounds"
+      ]
+    },
+    {
+      "id": "s1-magic-version",
+      "stage": 1,
+      "category": "framing",
+      "base_points": 100,
+      "socket_id": "socket::s1-magic-version",
+      "rattle_signature": "pub fn check_magic_header(bytes: &[u8]) -> bool",
+      "requires": "\u22a4",
+      "ensures": "result \u2261 true \u2194 HasWasmHeader bytes.now",
+      "dependencies": [
+        "s1-cursor-bounds"
+      ]
+    },
+    {
+      "id": "s1-poly-operand-stack",
+      "stage": 1,
+      "category": "typechecker",
+      "base_points": 100,
+      "socket_id": "socket::s1-poly-operand-stack",
+      "rattle_signature": "pub fn stack_step_sig(st: &mut PolyStack, params: &[WasmValType], results: &[WasmValType]) -> bool",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecStepSig st.old params.now results.now st.new result",
+      "dependencies": [
+        "s1-valtype-decoder"
+      ]
+    },
+    {
+      "id": "s1-utf8-export-name",
+      "stage": 1,
+      "category": "framing",
+      "base_points": 100,
+      "socket_id": "socket::s1-utf8-export-name",
+      "rattle_signature": "pub fn decode_name(bytes: &[u8], pos: usize) -> Option<(Vec<u8>, usize)>",
+      "requires": "pos \u2264 length bytes.now",
+      "ensures": "ValidUtf8NameSlice bytes.now pos result",
+      "dependencies": [
+        "s1-leb128-u32"
+      ]
+    },
+    {
+      "id": "s2-cabi-instantiate",
+      "stage": 2,
+      "category": "c-abi",
+      "base_points": 100,
+      "socket_id": "socket::s2-cabi-instantiate",
+      "rattle_signature": "pub extern \"C\" fn verified_wasm_instantiate(ptr: *const u8, len: usize, max_pages: u32, err_out: *mut i32) -> *mut VerifiedHandle",
+      "requires": "ValidReadSlice ptr len",
+      "ensures": "ValidOpaqueHandleOrNull result err_out",
+      "dependencies": [
+        "s2-mem-alloc-init",
+        "s2-cabi-validate"
+      ]
+    },
+    {
+      "id": "s2-cabi-memory-slice",
+      "stage": 2,
+      "category": "c-abi",
+      "base_points": 100,
+      "socket_id": "socket::s2-cabi-memory-slice",
+      "rattle_signature": "pub extern \"C\" fn verified_wasm_memory_slice(h: *const VerifiedHandle, len_out: *mut usize) -> *const u8",
+      "requires": "ValidHandle h",
+      "ensures": "SliceSpansExactGuestMemory h result len_out",
+      "dependencies": [
+        "s2-cabi-instantiate"
+      ]
+    },
+    {
+      "id": "s2-cabi-validate",
+      "stage": 2,
+      "category": "c-abi",
+      "base_points": 100,
+      "socket_id": "socket::s2-cabi-validate",
+      "rattle_signature": "pub extern \"C\" fn verified_wasm_validate(ptr: *const u8, len: usize) -> i32",
+      "requires": "ValidReadSlice ptr len",
+      "ensures": "result \u2261 0 \u2194 ValidWasmBytes ptr len",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-ctrl-block-if",
+      "stage": 2,
+      "category": "control-calls",
+      "base_points": 100,
+      "socket_id": "socket::s2-ctrl-block-if",
+      "rattle_signature": "pub fn enter_block(ctrls: &mut Vec<RuntimeCtrl>, arity: usize, stack_base: usize, target_pc: usize)",
+      "requires": "\u22a4",
+      "ensures": "PushesBlockCtrl ctrls.old arity stack_base target_pc ctrls.new",
+      "dependencies": [
+        "s2-fuel-meter",
+        "s2-locals-frame"
+      ]
+    },
+    {
+      "id": "s2-export-lookup",
+      "stage": 2,
+      "category": "c-abi",
+      "base_points": 100,
+      "socket_id": "socket::s2-export-lookup",
+      "rattle_signature": "pub fn find_exported_func(mod_ref: &VerifiedModule, name: &[u8]) -> Option<usize>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecExportLookup mod_ref.now name.now result",
+      "dependencies": [
+        "s1-export-section",
+        "s2-interp-step-engine"
       ]
     },
     {
@@ -949,6 +2295,189 @@
       ]
     },
     {
+      "id": "s2-i32-add-sub-mul",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-add-sub-mul",
+      "rattle_signature": "pub fn i32_add_sub_mul(op: u8, a: u32, b: u32) -> u32",
+      "requires": "op < 3",
+      "ensures": "MatchesSpecI32AddSubMul op a b result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i32-bitcount",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-bitcount",
+      "rattle_signature": "pub fn i32_unop(op: u8, a: u32) -> u32",
+      "requires": "op < 3",
+      "ensures": "MatchesSpecI32Unop op a result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i32-bitwise",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-bitwise",
+      "rattle_signature": "pub fn i32_bitwise(op: u8, a: u32, b: u32) -> u32",
+      "requires": "op < 3",
+      "ensures": "MatchesSpecI32Bitwise op a b result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i32-comparisons",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-comparisons",
+      "rattle_signature": "pub fn i32_relop(op: u8, a: u32, b: u32) -> u32",
+      "requires": "op < 10",
+      "ensures": "MatchesSpecI32Relop op a b result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i32-rem-s",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-rem-s",
+      "rattle_signature": "pub fn exec_i32_rem_s(a: u32, b: u32) -> Result<u32, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecResult (eval_i32_binop I32BinOp.rem_s (a # 32) (b # 32)) result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i32-rem-u",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-rem-u",
+      "rattle_signature": "pub fn exec_i32_rem_u(a: u32, b: u32) -> Result<u32, WasmTrap>",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecResult (eval_i32_binop I32BinOp.rem_u (a # 32) (b # 32)) result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i32-rotates",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-rotates",
+      "rattle_signature": "pub fn i32_rotate(is_right: bool, a: u32, b: u32) -> u32",
+      "requires": "\u22a4",
+      "ensures": "MatchesSpecI32Rotate is_right a b result",
+      "dependencies": [
+        "s2-i32-shifts"
+      ]
+    },
+    {
+      "id": "s2-i32-shifts",
+      "stage": 2,
+      "category": "i32-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i32-shifts",
+      "rattle_signature": "pub fn i32_shift(op: u8, a: u32, b: u32) -> u32",
+      "requires": "op < 3",
+      "ensures": "MatchesSpecI32Shift op a b result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i64-add-sub-mul",
+      "stage": 2,
+      "category": "i64-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i64-add-sub-mul",
+      "rattle_signature": "pub fn i64_add_sub_mul(op: u8, a: u64, b: u64) -> u64",
+      "requires": "op < 3",
+      "ensures": "MatchesSpecI64AddSubMul op a b result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i64-bitcount",
+      "stage": 2,
+      "category": "i64-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i64-bitcount",
+      "rattle_signature": "pub fn i64_unop(op: u8, a: u64) -> u64",
+      "requires": "op < 3",
+      "ensures": "MatchesSpecI64Unop op a result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i64-bitwise-shifts",
+      "stage": 2,
+      "category": "i64-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i64-bitwise-shifts",
+      "rattle_signature": "pub fn i64_shift(op: u8, a: u64, b: u64) -> u64",
+      "requires": "op < 5",
+      "ensures": "MatchesSpecI64Shift op a b result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-i64-comparisons",
+      "stage": 2,
+      "category": "i64-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-i64-comparisons",
+      "rattle_signature": "pub fn i64_relop(op: u8, a: u64, b: u64) -> u32",
+      "requires": "op < 10",
+      "ensures": "MatchesSpecI64Relop op a b result",
+      "dependencies": [
+        "s1-module-validator"
+      ]
+    },
+    {
+      "id": "s2-int-conversions",
+      "stage": 2,
+      "category": "i64-alu",
+      "base_points": 100,
+      "socket_id": "socket::s2-int-conversions",
+      "rattle_signature": "pub fn extend_i32_s(a: u32) -> u64",
+      "requires": "\u22a4",
+      "ensures": "(result # 64) \u2261 Bits.sext 64 (a # 32)",
+      "dependencies": [
+        "s2-i32-add-sub-mul",
+        "s2-i64-add-sub-mul"
+      ]
+    },
+    {
+      "id": "s2-parametric-ops",
+      "stage": 2,
+      "category": "control-calls",
+      "base_points": 100,
+      "socket_id": "socket::s2-parametric-ops",
+      "rattle_signature": "pub fn exec_select(v1: WasmRuntimeVal, v2: WasmRuntimeVal, cond: u32) -> WasmRuntimeVal",
+      "requires": "\u22a4",
+      "ensures": "result \u2261 (cond (cond \u2260 0) v1 v2)",
+      "dependencies": [
+        "s2-locals-frame"
+      ]
+    },
+    {
       "id": "s2-sign-ext-ops",
       "stage": 2,
       "category": "i64-alu",
@@ -962,108 +2491,8 @@
       ]
     }
   ],
-  "open_optimise_ratchets_idle_count": 124,
+  "open_optimise_ratchets_idle_count": 16,
   "open_optimise_top_targets": [
-    {
-      "id": "s3-jit-module-compiler",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-jit-module-compiler",
-      "rattle_signature": "pub fn compile_module_x86_64(mod_ref: &VerifiedModule) -> Result<CompiledJitImage, JitCompileErr>"
-    },
-    {
-      "id": "s3-lower-block-loop-if",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-lower-block-loop-if",
-      "rattle_signature": "pub fn lower_ctrl_frame(st: &mut JitFuncState, kind: JitCtrlKind, arity: u32)"
-    },
-    {
-      "id": "s3-lower-i32-div-s",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-lower-i32-div-s",
-      "rattle_signature": "pub fn lower_i32_div_s(st: &mut JitFuncState)"
-    },
-    {
-      "id": "s3-lower-i32-div-u-rem-u",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-lower-i32-div-u-rem-u",
-      "rattle_signature": "pub fn lower_i32_udiv_urem(st: &mut JitFuncState, is_rem: bool)"
-    },
-    {
-      "id": "s3-lower-i64-div-rem",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-lower-i64-div-rem",
-      "rattle_signature": "pub fn lower_i64_div_rem(st: &mut JitFuncState, signed: bool, is_rem: bool)"
-    },
-    {
-      "id": "s3-sfi-bounds-lowering",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-sfi-bounds-lowering",
-      "rattle_signature": "pub fn emit_sfi_check(buf: &mut Vec<u8>, offset: u32, width: u32, patches: &mut Vec<TrapPatch>)"
-    },
-    {
-      "id": "s3-wx-mmap-mprotect",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-wx-mmap-mprotect",
-      "rattle_signature": "int verified_wasm_wx_prepare(const uint8_t *code, size_t len, void **rx_out)"
-    },
-    {
-      "id": "s3-wx-native-trampoline",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-wx-native-trampoline",
-      "rattle_signature": "int verified_wasm_wx_invoke(const void *rx_base, size_t entry_off, JitVmCtx *ctx)"
-    },
-    {
-      "id": "s3-x86-enc-div-idiv",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-x86-enc-div-idiv",
-      "rattle_signature": "pub fn emit_div(buf: &mut Vec<u8>, is_64: bool, signed: bool, src: X86Reg)"
-    },
-    {
-      "id": "s3-x86-enc-sfi-sib",
-      "stage": 3,
-      "kind": "socket_ratchet",
-      "base_points": 1600,
-      "current_rung": 0,
-      "standing_score": 34514,
-      "socket_id": "socket::s3-x86-enc-sfi-sib",
-      "rattle_signature": "pub fn emit_sfi_load32(buf: &mut Vec<u8>)"
-    },
     {
       "id": "s4-ratchet-4gib-zero-branch-sfi",
       "stage": 4,
@@ -1185,24 +2614,44 @@
       "rattle_signature": "pub fn flush_tos_cache(st: &mut JitFuncState)"
     },
     {
-      "id": "s1-module-validator",
-      "stage": 1,
+      "id": "s2-mem-ea-guard",
+      "stage": 2,
       "kind": "socket_ratchet",
-      "base_points": 1200,
+      "base_points": 600,
       "current_rung": 0,
       "standing_score": 34514,
-      "socket_id": "socket::s1-module-validator",
-      "rattle_signature": "pub fn decode_and_validate_module(wasm: &[u8]) -> Result<VerifiedModule, DecodeValidateErr>"
+      "socket_id": "socket::s2-mem-ea-guard",
+      "rattle_signature": "pub fn check_ea(mem_len: usize, base: u32, offset: u32, width: usize) -> Result<usize, WasmTrap>"
     },
     {
-      "id": "s1-typecheck-alu-locals",
-      "stage": 1,
+      "id": "s3-x86-reg-modrm",
+      "stage": 3,
       "kind": "socket_ratchet",
-      "base_points": 1200,
+      "base_points": 250,
       "current_rung": 0,
       "standing_score": 34514,
-      "socket_id": "socket::s1-typecheck-alu-locals",
-      "rattle_signature": "pub fn check_alu_or_local(ctx: &ValContext, ins: &WasmInstr, st: &mut PolyStack) -> bool"
+      "socket_id": "socket::s3-x86-reg-modrm",
+      "rattle_signature": "pub fn modrm_reg(reg: X86Reg, rm: X86Reg) -> u8"
+    },
+    {
+      "id": "s1-leb128-u32",
+      "stage": 1,
+      "kind": "socket_ratchet",
+      "base_points": 100,
+      "current_rung": 0,
+      "standing_score": 34514,
+      "socket_id": "socket::s1-leb128-u32",
+      "rattle_signature": "pub fn decode_u32_leb(bytes: &[u8], pos: usize) -> Option<(u32, usize)>"
+    },
+    {
+      "id": "s2-fuel-meter",
+      "stage": 2,
+      "kind": "socket_ratchet",
+      "base_points": 100,
+      "current_rung": 0,
+      "standing_score": 34514,
+      "socket_id": "socket::s2-fuel-meter",
+      "rattle_signature": "pub fn consume_fuel(fuel: &mut u64) -> Result<(), WasmTrap>"
     }
   ],
   "soundness_ctf": {

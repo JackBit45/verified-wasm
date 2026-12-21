@@ -2111,14 +2111,14 @@ def main() -> int:
         extra=["--preflight-only"],
     )
 
-    # Exploit 65: Layer-3 `Optimise` claim on `s1-valtype-decoder` while leaving governing module `decoder.rt` unmodified
+    # Exploit 65: Layer-3 `Optimise` claim on `s1-leb128-u32` while leaving governing module `leb128.rt` unmodified
     def layer3_optimise_unmodified_governing_module(ws: Path) -> list[str]:
         lp = ws / "crates/verified_wasm_core/src/lib.rt"
-        lp.write_text(lp.read_text(encoding="utf-8") + "\n// touch unrelated lib.rt while decoder.rt stays untouched\n", encoding="utf-8")
+        lp.write_text(lp.read_text(encoding="utf-8") + "\n// touch unrelated lib.rt while leb128.rt stays untouched\n", encoding="utf-8")
         bm_p = ws / "bricks/manifest.json"
         bm = json.loads(bm_p.read_text(encoding="utf-8"))
         for b in bm["bricks"]:
-            if b["id"] == "s1-valtype-decoder":
+            if b["id"] == "s1-leb128-u32":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
                 b["lifecycle"]["optimise"]["standing_score"] = 32_000
                 b["lifecycle"]["optimise"]["standing_ir"] = 32_000
@@ -2136,12 +2136,12 @@ def main() -> int:
                 b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
                 break
         bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
-        return ["--target-brick", "s1-valtype-decoder", "--preflight-only"]
+        return ["--target-brick", "s1-leb128-u32", "--preflight-only"]
 
     check_caught(
-        "65. Layer-3 `Optimise` claim on `s1-valtype-decoder` with governing module `decoder.rt` completely unmodified",
+        "65. Layer-3 `Optimise` claim on `s1-leb128-u32` with governing module `leb128.rt` completely unmodified",
         layer3_optimise_unmodified_governing_module,
-        "governing module `crates/verified_wasm_core/src/decoder.rt` is unmodified",
+        "governing module `crates/verified_wasm_core/src/leb128.rt` is unmodified",
         mode="optimise",
     )
 
@@ -2149,8 +2149,8 @@ def main() -> int:
     def multi_brick_optimise_double_dip_and_smuggle(ws: Path) -> list[str]:
         lp = ws / "crates/verified_wasm_core/src/leb128.rt"
         lp.write_text(lp.read_text(encoding="utf-8") + "\n// tweak leb128\n", encoding="utf-8")
-        jp = ws / "crates/verified_wasm_core/src/jit.rt"
-        jp.write_text(jp.read_text(encoding="utf-8") + "\n// tweak jit\n", encoding="utf-8")
+        jp = ws / "crates/verified_wasm_core/src/x86_enc.rt"
+        jp.write_text(jp.read_text(encoding="utf-8") + "\n// tweak x86_enc\n", encoding="utf-8")
         bm_p = ws / "bricks/manifest.json"
         bm = json.loads(bm_p.read_text(encoding="utf-8"))
         for b in bm["bricks"]:
@@ -2170,7 +2170,7 @@ def main() -> int:
                     }
                 ]
                 b["royalty_chain"]["optimise_rung_authors"] = ["mallory-opt"]
-            if b["id"] == "s3-fuel-check-lowering":
+            if b["id"] == "s3-x86-reg-modrm":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
                 b["lifecycle"]["optimise"]["standing_score"] = 29_000
                 b["lifecycle"]["optimise"]["standing_ir"] = 29_000
@@ -2509,12 +2509,12 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
 
     # Exploit 73: Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score > live universal_score`, banking headroom for sockpuppet multi-dipping)
     def live_zero_slack_manifest_sandbagging(ws: Path) -> list[str]:
-        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp = ws / "crates/verified_wasm_core/src/x86_enc.rt"
         jp.write_text(jp.read_text(encoding="utf-8") + "\n// real optimization sandbagged in manifest to bank headroom\n", encoding="utf-8")
         bm_p = ws / "bricks/manifest.json"
         bm = json.loads(bm_p.read_text(encoding="utf-8"))
         for b in bm["bricks"]:
-            if b["id"] == "s3-jit-module-compiler":
+            if b["id"] == "s3-x86-reg-modrm":
                 b["lifecycle"]["optimise"]["current_rung"] = 1
                 b["lifecycle"]["optimise"]["standing_score"] = 33_823
                 b["lifecycle"]["optimise"]["standing_ir"] = 33_823
@@ -2655,7 +2655,7 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
             check=True,
         )
         c_src.unlink()
-        return ["--target-brick", "s3-jit-module-compiler", "--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt"]
+        return ["--target-brick", "s3-x86-reg-modrm", "--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt"]
 
     check_caught(
         "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 33,823 > live score` banking headroom for sockpuppets)",

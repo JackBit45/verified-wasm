@@ -59,13 +59,13 @@
       "upstream_royalty_bps": 2000
     },
     "impl": {
-      "open_count": 56,
-      "proved_count": 113,
+      "open_count": 164,
+      "proved_count": 4,
       "total_bricks": 180,
       "command": "python3 verifier/verify_submission.py --mode full --metric-backend cachegrind --fuzz-count 10000"
     },
     "optimise": {
-      "open_count": 124,
+      "open_count": 16,
       "command": "python3 verifier/verify_submission.py --mode optimise --target-brick <brick-id> --metric-backend cachegrind --fuzz-count 10000"
     },
     "refutation": {
