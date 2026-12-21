@@ -3985,6 +3985,82 @@ Assignment: Layer 2 — Build Impl (Dissolve the highest-EV idle open UNVERIFIED
       copyCliBtn.textContent = "Copied!";
       setTimeout(() => { copyCliBtn.textContent = prev; }, 1800);
     });
+
+    // Live auto-hydration from orphan `badges/live-state.json` (updates wafer tiles, dial, & in-flight PR radar after every merged PR)
+    (async function hydrateLiveSwarmState() {
+      try {
+        const res = await fetch(`https://raw.githubusercontent.com/${REPO}/refs/heads/badges/live-state.json`, { cache: "no-store" });
+        if (!res.ok) return;
+        const live = await res.json();
+        if (!live || live.schema !== "verifiedwasm-live-state-v1") return;
+        let mutated = false;
+        const swarmSet = new Set(Array.isArray(live.swarm_proved_brick_ids) ? live.swarm_proved_brick_ids : []);
+        const refSet = new Set(Array.isArray(live.refuted_brick_ids) ? live.refuted_brick_ids : []);
+        const inFlight = (live.in_flight_by_brick && typeof live.in_flight_by_brick === "object") ? live.in_flight_by_brick : {};
+
+        for (const b of BRICKS) {
+          if (swarmSet.has(b.id) && b.status !== "proved_day0" && b.status !== "proved_swarm") {
+            b.status = "proved_swarm";
+            b.spine_status = "PROVED_RATTLE_ANTT";
+            if (b.lifecycle && b.lifecycle.impl) b.lifecycle.impl.status = "PROVED_IMPL";
+            if (b.lifecycle && b.lifecycle.optimise) b.lifecycle.optimise.status = "OPEN_OPTIMISE";
+            mutated = true;
+          } else if (refSet.has(b.id) && b.status !== "proved_day0" && b.status !== "refuted_spec_bug") {
+            b.status = "refuted_spec_bug";
+            mutated = true;
+          }
+          if (Array.isArray(inFlight[b.id]) && inFlight[b.id].length > 0 && brickKind(b) !== "proved" && brickKind(b) !== "refuted") {
+            b.inFlightPRs = inFlight[b.id].map(n => `PR #${n}`);
+            mutated = true;
+          }
+        }
+
+        for (const b of BRICKS) {
+          const cell = waferByBrick.get(b.id);
+          if (!cell) continue;
+          const k = brickKind(b);
+          cell.classList.remove("is-proved", "is-stub", "is-ratchet", "is-refuted");
+          cell.classList.add(k === "proved" ? "is-proved" : (k === "ratchet" ? "is-ratchet" : (k === "refuted" ? "is-refuted" : "is-stub")));
+        }
+
+        const totalCnt = Number(live.total_bricks) || BRICKS.length;
+        const provedCnt = Number(live.proved_count);
+        const pctStr = typeof live.pct_proved === "string" ? live.pct_proved : null;
+        if (Number.isFinite(provedCnt) && provedCnt >= 4 && pctStr) {
+          const pill = document.querySelector(".bp-live-pill");
+          if (pill) pill.textContent = `${pctStr}% Proved`;
+          const dialTexts = document.querySelectorAll(".bp-dial-svg text");
+          if (dialTexts.length >= 2) {
+            dialTexts[0].textContent = `${pctStr}%`;
+            dialTexts[1].textContent = `${provedCnt} / ${totalCnt} PROVED`;
+          }
+          const dialPaths = document.querySelectorAll(".bp-dial-svg path");
+          if (dialPaths.length >= 4) {
+            const arcC = 301.59;
+            const arcProved = ((provedCnt / Math.max(1, totalCnt)) * arcC).toFixed(2);
+            const ratCnt = Number(live.stage4_ratchets) || 12;
+            const arcTotal = (((provedCnt + ratCnt) / Math.max(1, totalCnt)) * arcC).toFixed(2);
+            dialPaths[2].setAttribute("stroke-dasharray", `${arcTotal} ${(arcC + 10).toFixed(2)}`);
+            dialPaths[3].setAttribute("stroke-dasharray", `${arcProved} ${(arcC + 10).toFixed(2)}`);
+          }
+          const bandHdrCounts = document.querySelectorAll(".wafer-band .wafer-band-count");
+          if (live.stage_counts && bandHdrCounts.length === 4) {
+            [1, 2, 3, 4].forEach((sNum, idx) => {
+              const sc = live.stage_counts[String(sNum)];
+              if (sc) {
+                const openCnt = Number(sc.ratchets || 0) + Number(sc.stubs || 0);
+                const note = openCnt === 0 ? "100% sealed" : (sNum === 4 && sc.ratchets > 0 && sc.stubs > 0 ? `${sc.ratchets} ratchets + ${sc.stubs} SIMD` : `${openCnt} open`);
+                bandHdrCounts[idx].innerHTML = `${sc.proved}/${sc.total} proved · <em>${esc(note)}</em>`;
+              }
+            });
+          }
+        }
+        if (mutated) {
+          renderDAG();
+          refreshAgentPrompt();
+        }
+      } catch {}
+    })();
 """
 
 js_filled = (

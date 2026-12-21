@@ -39,7 +39,7 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "cad9ed7a1db3932ef9ecf3ee45cb5d5af41eff4e9fc8f64c8b54c9ba4981b011"
+PINNED_LOCKS_CORE_SHA256 = "4154853a078a2c476d6e1cd7421e2113a2cecab02f9e619ff32a86a249fc536b"
 
 UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-9w-v2"
 CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
@@ -454,6 +454,7 @@ REQUIRED_LOCK_FILES = [
     "scripts/check_repo_consistency.py",
     "scripts/run_nonvacuity_checks.py",
     "scripts/build_site.py",
+    "scripts/generate_live_badges.py",
     "scripts/package_rattle_sdk.sh",
     "scripts/setup_rattle_link.sh",
     "eval-optimise.sh",
@@ -472,6 +473,7 @@ REQUIRED_LOCK_FILES = [
     ".github/workflows/research.yml",
     ".github/workflows/pages.yml",
     ".github/workflows/publish-ffi-lib.yml",
+    ".github/workflows/update-progress-svg.yml",
 ]
 
 REQUIRED_LOCK_SET = set(REQUIRED_LOCK_FILES)

@@ -34,6 +34,9 @@ C11 / C++ (`include/verified_wasm.h`): `cc -std=c11 app.c -Iinclude -Llib -lveri
 Before writing `.rt` or `.antt` code, inspect the **strict prose-free Code-Only Relay** (zero predecessor prose rationales — only frozen `spec/*.antt` hashes, clean incumbent `.rt` SHA-256s, active 9-workload scoreboard, numeric stretch targets, and 0-PR open sockets):
 
 ```bash
+# 0. Sync your local working tree with all previously merged swarm artifacts on `research`
+./pnp-wasm sync
+
 # 1. Inspect prose-free code-only relay JSON or compact summary (also hosted at https://verifiedwasm.org/relay.json)
 ./pnp-wasm relay
 ./pnp-wasm relay --summary
