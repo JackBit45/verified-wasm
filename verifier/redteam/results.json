@@ -1,6 +1,6 @@
 {
-  "total_exploits": 70,
-  "caught_exploits": 70,
+  "total_exploits": 73,
+  "caught_exploits": 73,
   "escaped_exploits": 0,
   "positive_lifecycle_verifications": [
     {
@@ -451,6 +451,24 @@
       "caught": true,
       "exit_code": 1,
       "expected_signal": "K=1 startup/rep-0 cache/Ir burn manipulation rejected"
+    },
+    {
+      "exploit": "71. Live Gate-5 Cachegrind per-workload catastrophic regression (`decode_validate_compile` `> +20.0%` ceiling)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Per-workload catastrophic regression rejected on `decode_validate_compile`"
+    },
+    {
+      "exploit": "72. Live Gate-5 Cachegrind 3-point `{K=1, 3, 5}` nonlinearity manipulation (`(K3-K1)//2` vs `(K5-K3)//2` > 1,500 bps)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "3-point K=1,3,5 linearity check failed"
+    },
+    {
+      "exploit": "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 33,992 > live score` banking headroom for sockpuppets)",
+      "caught": true,
+      "exit_code": 1,
+      "expected_signal": "Strict 0-slack manifest score mismatch / sandbagging rejected"
     }
   ]
 }

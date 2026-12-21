@@ -36,9 +36,10 @@ from typing import Any
 SQ = "\x27"
 
 # Mutual SHA-256 digest root pinning `verifier/locks.json` (excluding self-hash of `verifier/verify_submission.py`).
-PINNED_LOCKS_CORE_SHA256 = "2b0e598baf402d1936bc764ffce8288d7aca0dea8bde46f66878641d779d82e0"
+PINNED_LOCKS_CORE_SHA256 = "c37aa340435ac9175ad7716a6e7ec8c313cc85c9f66e999b3fae03473531f334"
 
 UNIVERSAL_STAGE_ID = "wasm-core20-x86-64-universal-v2"
+CANONICAL_CACHEGRIND_SALT = "0x202612195741534D"
 DEFAULT_DAY0_UNIVERSAL_SCORE = 34_686
 DEFAULT_DAY0_MEAN_8 = 28_817
 DEFAULT_DAY0_WORST_8 = 40_556
@@ -134,6 +135,20 @@ UNIVERSAL_WORKLOAD_SPECS: dict[str, dict[str, Any]] = {
         "required_bricks": (),
     },
 }
+
+
+def _is_usable_exec_shm(min_free_bytes: int) -> bool:
+    shm = Path("/dev/shm")
+    if not shm.is_dir() or not os.access(shm, os.W_OK | os.X_OK):
+        return False
+    try:
+        st = os.statvfs(shm)
+        st_noexec = getattr(os, "ST_NOEXEC", 8)
+        if (st.f_flag & st_noexec) != 0:
+            return False
+        return shutil.disk_usage(shm).free >= min_free_bytes
+    except OSError:
+        return False
 
 
 def cg_virtual_cycles_from_13(vec: list[int] | tuple[int, ...]) -> dict[str, int]:
@@ -3139,16 +3154,56 @@ def _validate_manifest_ext_brick(
         if len(rung_hist) != cur_rung or len(rung_authors) != cur_rung:
             errors.append(f"bricks/manifest.json: `current_rung == {cur_rung}` on `{bid}` mismatches `rung_history`")
             return False, True, False
+        day0_wl_baselines = lock_doc.get("day0_workload_baselines", UNIVERSAL_WORKLOAD_SPECS)
         running_prev_ir = day0_ir
         for r_idx, rh in enumerate(rung_hist):
             rh_prev = rh.get("previous_score", rh.get("previous_ir")) if isinstance(rh, dict) else None
             rh_new = rh.get("new_score", rh.get("new_ir")) if isinstance(rh, dict) else None
-            if not isinstance(rh, dict) or rh.get("rung") != r_idx + 1 or rh_prev != running_prev_ir or not isinstance(rh_new, int):
+            if (
+                not isinstance(rh, dict)
+                or rh.get("rung") != r_idx + 1
+                or rh_prev != running_prev_ir
+                or not isinstance(rh_new, int)
+                or isinstance(rh_new, bool)
+                or rh_new <= 0
+            ):
                 errors.append(f"bricks/manifest.json: malformed `rung_history` on extension brick `{bid}`")
                 return False, True, False
+            r_auth = rh.get("author")
+            if not isinstance(r_auth, str) or rung_authors[r_idx] != r_auth:
+                errors.append(f"bricks/manifest.json: mismatched rung author on extension brick `{bid}`")
+                return False, True, False
+            wl_scores = rh.get("workload_scores")
+            if wl_scores is not None:
+                if (
+                    not isinstance(wl_scores, dict)
+                    or set(wl_scores.keys()) != set(UNIVERSAL_WORKLOAD_ORDER)
+                    or any(not isinstance(v, int) or isinstance(v, bool) or v <= 0 for v in wl_scores.values())
+                ):
+                    errors.append(f"bricks/manifest.json: malformed `workload_scores` on extension brick `{bid}`")
+                    return False, True, False
+                calc_mean8 = sum(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER) // 8
+                calc_worst8 = max(int(wl_scores[k]) for k in UNIVERSAL_WORKLOAD_ORDER)
+                if (calc_mean8 + calc_worst8) // 2 != int(rh_new):
+                    errors.append(f"bricks/manifest.json: `(mean_8 + worst_8) // 2` mismatch on extension brick `{bid}`")
+                    return False, True, False
+                for w_slug in UNIVERSAL_WORKLOAD_ORDER:
+                    d0_w = int(day0_wl_baselines.get(w_slug, UNIVERSAL_WORKLOAD_SPECS[w_slug])["day0_score"])
+                    cap_w = (d0_w * (10_000 + MAX_WORKLOAD_REGRESSION_BPS)) // 10_000
+                    if int(wl_scores[w_slug]) > cap_w:
+                        errors.append(
+                            f"bricks/manifest.json: per-workload catastrophic regression rejected on `{bid}`: "
+                            f"`{w_slug}` score={wl_scores[w_slug]} exceeds +20.0% cap ({cap_w})"
+                        )
+                        return False, True, False
             c_tier, c_mult, _ = evaluate_stretch_tier(running_prev_ir, int(rh_new), DEFAULT_OPTIMISE_MIN_STEP_DELTA)
             if c_tier is None or rh.get("stretch_tier") != c_tier or float(rh.get("stretch_multiplier", 0)) != c_mult:
                 errors.append(f"bricks/manifest.json: invalid stretch tier on extension brick `{bid}`")
+                return False, True, False
+            if r_idx > 0 and r_auth == rung_hist[r_idx - 1].get("author") and c_tier == "step":
+                errors.append(
+                    f"bricks/manifest.json: anti-split-PR micro-farming rejected on extension brick `{bid}`"
+                )
                 return False, True, False
             running_prev_ir = int(rh_new)
         last_rh = rung_hist[-1]
@@ -3162,6 +3217,7 @@ def _validate_manifest_ext_brick(
             "claimed_new_ir": last_new,
             "standing_record_score": last_prev,
             "claimed_new_score": last_new,
+            "claimed_workload_scores": dict(last_rh["workload_scores"]) if isinstance(last_rh.get("workload_scores"), dict) else None,
             "claimed_tier": last_rh["stretch_tier"],
             "claimed_multiplier": float(last_rh["stretch_multiplier"]),
             "base_points": int(exp_pts),
@@ -3747,6 +3803,7 @@ def check_bricks_manifest(
                                 "claimed_new_ir": lvr_new,
                                 "standing_record_score": lvr_prev,
                                 "claimed_new_score": lvr_new,
+                                "claimed_workload_scores": dict(last_valid_rung["workload_scores"]) if isinstance(last_valid_rung.get("workload_scores"), dict) else None,
                                 "claimed_tier": last_valid_rung["stretch_tier"],
                                 "claimed_multiplier": float(last_valid_rung["stretch_multiplier"]),
                                 "base_points": int(exp["base_points"]),
@@ -5050,12 +5107,7 @@ def run_rattle_crate_proof_gate(
     gh_actions = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
     is_constrained_ci = gh_actions or (ram_kib < 28 * 1024 * 1024) or ((os.cpu_count() or 4) <= 4)
 
-    use_dev_shm = False
-    if not gh_actions and ram_kib >= 32 * 1024 * 1024 and Path("/dev/shm").is_dir():
-        try:
-            use_dev_shm = shutil.disk_usage("/dev/shm").free >= 12 * (1024**3)
-        except OSError:
-            use_dev_shm = False
+    use_dev_shm = (not gh_actions) and (ram_kib >= 32 * 1024 * 1024) and _is_usable_exec_shm(12 * (1024**3))
 
     if use_dev_shm:
         scratch_root = Path("/dev/shm")
@@ -5349,24 +5401,36 @@ def ensure_rust_harness_binaries(
     build_env = env.copy()
     if not os.access(repo_root, os.W_OK):
         build_env["CARGO_TARGET_DIR"] = str(target_dir)
-    proc = subprocess.run(
-        [
-            cargo_bin,
-            "build",
-            "--release",
-            "--locked",
-            "--bin",
-            "ratchet_runner",
-            "--bin",
-            "verified-wasm-diff-oracle",
-        ],
-        cwd=str(repo_root),
-        env=build_env,
-        capture_output=True,
-        text=True,
-    )
-    if proc.returncode != 0:
-        return [f"`cargo build --release --locked` failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}"]
+    orig_cargo_home = Path(build_env.get("CARGO_HOME") or (Path.home() / ".cargo"))
+    if not os.access(orig_cargo_home, os.W_OK):
+        tmp_ch = Path(tempfile.gettempdir()) / f"vwasm-cargo-home-{os.getuid()}"
+        tmp_ch.mkdir(parents=True, exist_ok=True)
+        orig_cfg = orig_cargo_home / "config.toml"
+        if orig_cfg.is_file() and not (tmp_ch / "config.toml").exists():
+            shutil.copy2(orig_cfg, tmp_ch / "config.toml")
+        build_env["CARGO_HOME"] = str(tmp_ch)
+    for pkg_name, bin_name in (
+        ("verified-wasm-diff-oracle", "verified-wasm-diff-oracle"),
+        ("verified-wasm", "ratchet_runner"),
+    ):
+        proc = subprocess.run(
+            [
+                cargo_bin,
+                "build",
+                "--release",
+                "--locked",
+                "-p",
+                pkg_name,
+                "--bin",
+                bin_name,
+            ],
+            cwd=str(repo_root),
+            env=build_env,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            return [f"`cargo build --release --locked -p {pkg_name} --bin {bin_name}` failed (rc={proc.returncode}):\n{proc.stdout}\n{proc.stderr}"]
 
     for bname in ("ratchet_runner", "verified-wasm-diff-oracle"):
         if not _is_valid_elf_binary(target_dir / "release" / bname):
@@ -5394,6 +5458,30 @@ def ensure_rust_harness_binaries(
     return []
 
 
+_SETARCH_R_AVAILABLE: bool | None = None
+
+
+def _can_use_setarch_no_randomize() -> bool:
+    global _SETARCH_R_AVAILABLE
+    if _SETARCH_R_AVAILABLE is not None:
+        return _SETARCH_R_AVAILABLE
+    setarch = Path("/usr/bin/setarch")
+    true_bin = Path("/usr/bin/true") if Path("/usr/bin/true").is_file() else Path("/bin/true")
+    if not setarch.is_file() or not true_bin.is_file():
+        _SETARCH_R_AVAILABLE = False
+        return False
+    try:
+        pr = subprocess.run(
+            [str(setarch), "x86_64", "-R", str(true_bin)],
+            capture_output=True,
+            timeout=5,
+        )
+        _SETARCH_R_AVAILABLE = (pr.returncode == 0)
+    except OSError:
+        _SETARCH_R_AVAILABLE = False
+    return _SETARCH_R_AVAILABLE
+
+
 def _run_single_cachegrind_workload(
     valgrind: str,
     ratchet_bin: Path,
@@ -5404,10 +5492,9 @@ def _run_single_cachegrind_workload(
     salt: str,
     out_file: Path,
 ) -> tuple[str, int, int, str, str, list[int], dict[str, Any]]:
-    setarch = Path("/usr/bin/setarch")
     cmd: list[str] = []
-    if setarch.is_file():
-        cmd.extend([str(setarch), "x86_64", "-R"])
+    if _can_use_setarch_no_randomize():
+        cmd.extend(["/usr/bin/setarch", "x86_64", "-R"])
     cmd.extend([
         valgrind,
         "--tool=cachegrind",
@@ -5465,6 +5552,7 @@ def run_ratchet_measurement(
     enforce_exact_manifest_ir: bool = True,
     lock_doc: dict[str, Any] | None = None,
     dissolved_stub_bricks: list[str] | None = None,
+    harness_already_built: bool = False,
 ) -> tuple[list[str], dict[str, Any]]:
     errors: list[str] = []
     if not os.access(repo_root, os.W_OK) and not allow_local_prebuilt:
@@ -5476,9 +5564,9 @@ def run_ratchet_measurement(
     target_dir = resolve_cargo_target_dir(repo_root, env, allow_readonly_repo_target=allow_local_prebuilt)
     ratchet_bin = target_dir / "release/ratchet_runner"
 
-    if not _is_valid_elf_binary(ratchet_bin):
-        if ratchet_bin.exists():
-            return [f"`{ratchet_bin}` is not a valid compiled ELF binary (script/trojan injection rejected)"], {}
+    if ratchet_bin.exists() and not _is_valid_elf_binary(ratchet_bin):
+        return [f"`{ratchet_bin}` is not a valid compiled ELF binary (script/trojan injection rejected)"], {}
+    if (not allow_local_prebuilt and not harness_already_built) or not _is_valid_elf_binary(ratchet_bin):
         build_errs = ensure_rust_harness_binaries(repo_root, env, run_conformance_tests=False)
         if build_errs:
             return build_errs, {}
@@ -5496,18 +5584,25 @@ def run_ratchet_measurement(
         if cand_so.is_file():
             run_env["VERIFIED_WASM_LIB_PATH"] = str(cand_so.resolve())
 
-    # 1. Verify 32 salted withheld modules on canonical salt + fresh dynamic random salt (anti-LUT check)
+    # 1. Verify 32 salted withheld modules + all 8 workloads on caller `--salt` AND fresh dynamic random salt (anti-LUT check),
+    # while pinning the 24 Cachegrind timing runs to `CANONICAL_CACHEGRIND_SALT` for `±0` bit-exact CI determinism!
     dyn_salt_int = int.from_bytes(os.urandom(8), "little") | 1
+    canon_salt_int = int(CANONICAL_CACHEGRIND_SALT, 16)
     try:
-        canon_salt_int = int(str(salt), 0)
+        caller_salt_int = int(str(salt), 0)
     except ValueError:
-        canon_salt_int = 0x202612195741534D
-    if dyn_salt_int == canon_salt_int:
+        caller_salt_int = int.from_bytes(hashlib.sha256(str(salt).encode("utf-8")).digest()[:8], "little")
+    if dyn_salt_int in (canon_salt_int, caller_salt_int):
         dyn_salt_int ^= 0x9E3779B97F4A7C15
     dyn_salt_hex = f"0x{dyn_salt_int:016X}"
 
+    withheld_salts: list[str] = [CANONICAL_CACHEGRIND_SALT]
+    if str(salt) != CANONICAL_CACHEGRIND_SALT:
+        withheld_salts.append(str(salt))
+    withheld_salts.append(dyn_salt_hex)
+
     withheld_digests: list[str] = []
-    for w_salt in (str(salt), dyn_salt_hex):
+    for w_salt in withheld_salts:
         wp = subprocess.run(
             [
                 str(ratchet_bin),
@@ -5540,9 +5635,33 @@ def run_ratchet_measurement(
             return errors, {}
         withheld_digests.append(str(w_meta.get("digest") or w_meta.get("result_hex") or ""))
 
-    if len(withheld_digests) == 2 and withheld_digests[0] == withheld_digests[1]:
+    if len(set(withheld_digests)) < 2:
         errors.append(
             f"Dynamic random-salt anti-LUT check failed: withheld digest `{withheld_digests[0]}` was invariant across distinct salts"
+        )
+        return errors, {}
+
+    # Native fast all-8-workload pure-Rust reference check under unpredictable dynamic salt (defeats canonical-salt LUTs)
+    anti_lut_all_salt = str(salt) if str(salt) != CANONICAL_CACHEGRIND_SALT else dyn_salt_hex
+    all_dyn_p = subprocess.run(
+        [
+            str(ratchet_bin),
+            "--engine",
+            "verified_jit",
+            "--reps",
+            "2",
+            "--salt",
+            anti_lut_all_salt,
+        ],
+        cwd=str(repo_root),
+        env=run_env,
+        capture_output=True,
+        text=True,
+    )
+    if all_dyn_p.returncode != 0:
+        errors.append(
+            f"Dynamic-salt 8-workload anti-LUT reference verification failed on salt={anti_lut_all_salt} "
+            f"(rc={all_dyn_p.returncode}):\n{all_dyn_p.stdout}\n{all_dyn_p.stderr}"
         )
         return errors, {}
 
@@ -5551,9 +5670,15 @@ def run_ratchet_measurement(
     day0_wl_baselines = (lock_doc or {}).get("day0_workload_baselines", UNIVERSAL_WORKLOAD_SPECS)
 
     if use_cachegrind and valgrind is not None:
-        shm_root = Path("/dev/shm") if Path("/dev/shm").is_dir() and os.access("/dev/shm", os.W_OK) else Path("/tmp")
+        if _is_usable_exec_shm(256 * (1024**2)):
+            shm_root = Path("/dev/shm")
+        else:
+            # Exact 8-byte fallback prefix (`/tmp/shm` == 8 bytes == `/dev/shm`) for Docker `--read-only --tmpfs /tmp:rw,exec`
+            # where `/dev/shm` is mounted `noexec,size=65536k`!
+            shm_root = Path("/tmp/shm")
+            shm_root.mkdir(parents=True, exist_ok=True)
         # Fixed-length directory token (exact 16 hex chars) so guest `cwd`, `argv[0]`, and `envp` stack alignment
-        # are 100% byte-length invariant across `/workspace`, `/tmp`, `staged_td`, and developer checkouts!
+        # are 100% byte-length invariant across `/workspace`, `/tmp`, `staged_td`, Docker, and developer checkouts!
         cg_dir = shm_root / f"vwasm-cg8-{os.urandom(8).hex()}"
         cg_dir.mkdir(parents=True, exist_ok=False)
         try:
@@ -5590,7 +5715,7 @@ def run_ratchet_measurement(
                         clean_cg_env,
                         slug,
                         k_rep,
-                        str(salt),
+                        CANONICAL_CACHEGRIND_SALT,
                         out_f,
                     )
                     for (slug, k_rep, out_f) in jobs
@@ -5717,17 +5842,19 @@ def run_ratchet_measurement(
             return errors, {}
 
         mean_8 = sum(workload_scores.values()) // 8
-        worst_workload, worst_8 = max(workload_scores.items(), key=lambda kv: (kv[1], kv[0]))
-        universal_score = (mean_8 + worst_8) // 2
         bottleneck_queue = [
             k for k, _ in sorted(workload_scores.items(), key=lambda kv: (-kv[1], kv[0]))
         ]
+        worst_workload = bottleneck_queue[0]
+        worst_8 = workload_scores[worst_workload]
+        universal_score = (mean_8 + worst_8) // 2
         res: dict[str, Any] = {
             "backend": "cachegrind_universal_8workload",
             "stage_id": UNIVERSAL_STAGE_ID,
             "metric": "cg_universal_score",
             "formula": "(mean_8 + worst_8) // 2",
             "differential": "(K=5 - K=1) // 4",
+            "canonical_salt": CANONICAL_CACHEGRIND_SALT,
             "live_executed": True,
             "universal_score": universal_score,
             "mean_8": mean_8,
@@ -5743,7 +5870,7 @@ def run_ratchet_measurement(
         }
     else:
         proc = subprocess.run(
-            [str(ratchet_bin), "--salt", str(salt)],
+            [str(ratchet_bin), "--salt", CANONICAL_CACHEGRIND_SALT],
             cwd=str(repo_root),
             env=run_env,
             capture_output=True,
@@ -5754,7 +5881,8 @@ def run_ratchet_measurement(
             return errors, {}
         live = json.loads(proc.stdout.strip().splitlines()[-1])
         u_score = (
-            live.get("universal_pmu_insns_score")
+            live.get("universal_score")
+            or live.get("universal_pmu_insns_score")
             or live.get("universal_pmu_cycles_score")
             or live.get("jit_retired_insns")
             or live.get("jit_median_cycles")
@@ -5770,6 +5898,9 @@ def run_ratchet_measurement(
             "formula": "(mean_8 + worst_8) // 2",
             "live_executed": True,
             "universal_score": int(u_score),
+            "mean_8": int(live.get("mean_8") or 0),
+            "worst_8": int(live.get("worst_8") or 0),
+            "worst_workload": str(live.get("worst_workload") or ""),
             "retired_ir": int(u_score),
             "jit_retired_insns_total": int(live.get("jit_retired_insns") or 0),
             "pinned_median_cycles": int(live.get("jit_median_cycles", 0)),
@@ -5814,8 +5945,18 @@ def run_ratchet_measurement(
                 c_base = int(cm.get("base_points") or base_points)
                 c_award = int(cm.get("awarded_points") or int(round(c_base * c_mult)))
                 exp_award = int(round(c_base * mult))
-                # Strict 0-slack check: candidate universal score cannot exceed manifest claimed score by even 1 unit!
+                # Strict two-sided 0-slack check: blocks BOTH over-claiming (`cand_ir > c_new_ir`)
+                # AND sandbagging (`cand_ir < c_new_ir`, banking uncredited headroom for sockpuppet PR multi-dipping)!
                 ir_exceeds = enforce_exact_manifest_ir and (cand_ir > c_new_ir)
+                ir_sandbagged = enforce_exact_manifest_ir and (cand_ir < c_new_ir)
+                claimed_wls = cm.get("claimed_workload_scores")
+                wl_mismatch = False
+                if enforce_exact_manifest_ir and isinstance(claimed_wls, dict) and isinstance(res.get("workloads"), dict):
+                    for w_slug in UNIVERSAL_WORKLOAD_ORDER:
+                        live_w = int(res["workloads"].get(w_slug, {}).get("score", -1))
+                        if int(claimed_wls.get(w_slug, -2)) != live_w:
+                            wl_mismatch = True
+                            break
                 if (
                     tier_rank.get(c_tier, 99) > tier_rank.get(tier, 0)
                     or c_mult > mult
@@ -5825,6 +5966,12 @@ def run_ratchet_measurement(
                     errors.append(
                         f"Stretch-tier multiplier inflation rejected on `{c_bid}`: manifest claimed `{c_tier}` (`{c_mult}x`, pts={c_award}, new_score={c_new_ir}), "
                         f"but live Universal Score={cand_ir} vs S={baseline_ir} achieved `{tier}` (`{mult}x`, max_pts={exp_award})"
+                    )
+                elif ir_sandbagged or wl_mismatch:
+                    errors.append(
+                        f"Strict 0-slack manifest score mismatch / sandbagging rejected on `{c_bid}`: "
+                        f"manifest claimed new_score={c_new_ir}, but live Universal Score={cand_ir} "
+                        f"(banking uncredited speedup headroom or mismatched `workload_scores` is banned)"
                     )
 
     return errors, res
@@ -6290,6 +6437,7 @@ def main() -> int:
                     enforce_exact_manifest_ir=enforce_exact_ir,
                     lock_doc=lock_doc,
                     dissolved_stub_bricks=list(static_meta.get("dissolved_stub_bricks", [])),
+                    harness_already_built=True,
                 )
                 all_errors.extend(r_errs)
                 report["gates"]["deterministic_ratchet"] = {"passed": len(r_errs) == 0, "errors": r_errs, **r_meta}

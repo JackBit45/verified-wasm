@@ -77,9 +77,10 @@ jobs:
           chmod +x /tmp/bazel
           sudo mv /tmp/bazel /usr/local/bin/bazel
 
-      - name: Install Rust Toolchain (stable + clippy + x86_64-unknown-linux-musl)
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install Pinned Rust Toolchain (1.94.0 + clippy + x86_64-unknown-linux-musl)
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: "1.94.0"
           components: clippy
           targets: x86_64-unknown-linux-musl
 
@@ -218,7 +219,9 @@ jobs:
         run: |
           cargo build --release --workspace --features verified-wasm/bench-engines
           ./target/release/gen_corpus
-          cargo test --release -p verified-wasm
+          cargo test --release --locked -p verified-wasm
+          cargo build --release --locked -p verified-wasm-diff-oracle --bin verified-wasm-diff-oracle
+          cargo build --release --locked -p verified-wasm --bin ratchet_runner
 
       - name: Run Full 5-Gate Adversarial Verifier (Live Cachegrind Deterministic Backend)
         run: |
@@ -233,7 +236,7 @@ jobs:
             --fuzz-count 10000 \
             --salt "$SALT"
 
-      - name: Run 66-Exploit Adversarial Red-Team Self-Test
+      - name: Run 73-Exploit Adversarial Red-Team Self-Test
         run: |
           python3 verifier/redteam/run_redteam.py
 

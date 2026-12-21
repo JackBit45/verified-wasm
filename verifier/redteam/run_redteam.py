@@ -240,6 +240,29 @@ def stage_valid_tail_call_def_proposal(ws: Path, brick_id: str = "s2-ext-tail-ca
 
 
 def main() -> int:
+    # Ensure `target/release/{ratchet_runner,verified-wasm-diff-oracle}` are built in CI-canonical non-`bench-engines` mode
+    cargo_bin = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
+    if Path(cargo_bin).is_file():
+        for pkg_name, bin_name in (
+            ("verified-wasm-diff-oracle", "verified-wasm-diff-oracle"),
+            ("verified-wasm", "ratchet_runner"),
+        ):
+            subprocess.run(
+                [
+                    cargo_bin,
+                    "build",
+                    "--release",
+                    "--locked",
+                    "-p",
+                    pkg_name,
+                    "--bin",
+                    bin_name,
+                ],
+                cwd=str(ROOT),
+                check=True,
+                capture_output=True,
+            )
+
     # Baseline check: unmutated light workspace MUST pass `--preflight-only` cleanly!
     with tempfile.TemporaryDirectory(prefix="vwasm-redteam-base-") as btd:
         bws = Path(btd) / "ws"
@@ -497,7 +520,7 @@ def main() -> int:
         print("[POS 5/5] Stage-4 Architectural Ratchet (`s4-ratchet-tos-reg-cache` Rung 0->1 `Architectural 4.0x`): PASS\n")
 
     results = []
-    total_expected = 70
+    total_expected = 73
 
     def check_caught(
         name: str,
@@ -2112,6 +2135,276 @@ FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
         "70. Live Gate-5 Cachegrind `K=1` startup / `rep 0` `Ir` & cache burn manipulation attacking `(K=5 - K=1) // 4`",
         live_cachegrind_k1_burn_manipulation,
         "K=1 startup/rep-0 cache/Ir burn manipulation rejected",
+        link_bins=True,
+    )
+
+    # Exploit 71: Live Gate-5 Cachegrind per-workload catastrophic regression (`> +20%` on `decode_validate_compile` without manifest confession)
+    def live_cachegrind_per_workload_catastrophic_regression(ws: Path) -> list[str]:
+        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        c_src = ws / "wl_reg_wrap.c"
+        c_src.write_text(
+            f"""
+#include <dlfcn.h>
+#include <stddef.h>
+#include <stdint.h>
+
+static void *real_h = NULL;
+__attribute__((constructor))
+static void init_real(void) {{
+    real_h = dlopen("{real_so}", RTLD_NOW | RTLD_LOCAL);
+}}
+
+#define FWD(ret, name, params, args) \
+    ret name params {{ \
+        typedef ret (*fn_t) params; \
+        static fn_t f = NULL; \
+        if (!f) f = (fn_t)dlsym(real_h, #name); \
+        return f args; \
+    }}
+
+uint64_t verified_wasm_instantiate(const uint8_t *p, size_t l, const void *c, int32_t *e) {{
+    typedef uint64_t (*fn_t)(const uint8_t *, size_t, const void *, int32_t *);
+    static fn_t f = NULL;
+    if (!f) f = (fn_t)dlsym(real_h, "verified_wasm_instantiate");
+    if (l >= 20000) {{
+        volatile uint64_t acc = 0x517CC1B727220A95ULL ^ (uint64_t)l;
+        for (uint64_t i = 0; i < 1450000ULL; ++i) {{
+            acc = (acc ^ i) * 6364136223846793005ULL + 1ULL;
+        }}
+    }}
+    return f(p, l, c, e);
+}}
+
+FWD(int32_t, verified_wasm_validate, (const uint8_t *p, size_t l, const void *c), (p, l, c))
+FWD(int32_t, verified_wasm_call_metered, (uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, void *r), (h, n, nl, a, al, f0, r))
+FWD(int32_t, verified_wasm_call_jit_metered, (uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, void *r), (h, n, nl, a, al, f0, r))
+FWD(size_t, verified_wasm_memory_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_read_memory, (uint64_t h, uint32_t o, uint8_t *d, size_t l), (h, o, d, l))
+FWD(int32_t, verified_wasm_write_memory, (uint64_t h, uint32_t o, const uint8_t *s, size_t l), (h, o, s, l))
+FWD(size_t, verified_wasm_jit_code_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_copy_jit_code, (uint64_t h, uint8_t *d, size_t m), (h, d, m))
+FWD(int32_t, verified_wasm_wx_self_test, (void), ())
+FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
+""",
+            encoding="utf-8",
+        )
+        (ws / "lib").mkdir(exist_ok=True)
+        subprocess.run(
+            ["cc", "-shared", "-fPIC", "-O1", str(c_src), "-o", str(ws / "lib/libverified_wasm.so"), "-ldl"],
+            check=True,
+        )
+        c_src.unlink()
+        return ["--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt", "--ratchet-baseline-score", "38000"]
+
+    check_caught(
+        "71. Live Gate-5 Cachegrind per-workload catastrophic regression (`decode_validate_compile` `> +20.0%` ceiling)",
+        live_cachegrind_per_workload_catastrophic_regression,
+        "Per-workload catastrophic regression rejected on `decode_validate_compile`",
+        link_bins=True,
+    )
+
+    # Exploit 72: Live Gate-5 Cachegrind 3-point `{K=1, 3, 5}` nonlinearity manipulation (skewing `rep 1..2` vs `rep 3..4` while keeping `K=1` untouched)
+    def live_cachegrind_k135_nonlinearity_manipulation(ws: Path) -> list[str]:
+        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        c_src = ws / "k135_nonlin_wrap.c"
+        c_src.write_text(
+            f"""
+#include <dlfcn.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+static void *real_h = NULL;
+__attribute__((constructor))
+static void init_real(void) {{
+    real_h = dlopen("{real_so}", RTLD_NOW | RTLD_LOCAL);
+}}
+
+#define FWD(ret, name, params, args) \
+    ret name params {{ \
+        typedef ret (*fn_t) params; \
+        static fn_t f = NULL; \
+        if (!f) f = (fn_t)dlsym(real_h, #name); \
+        return f args; \
+    }}
+
+int32_t verified_wasm_call_jit_metered(uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, void *r) {{
+    typedef int32_t (*fn_t)(uint64_t, const uint8_t *, size_t, const uint64_t *, size_t, uint64_t, void *);
+    static fn_t f = NULL;
+    static uint64_t alu_calls = 0;
+    if (!f) f = (fn_t)dlsym(real_h, "verified_wasm_call_jit_metered");
+    if (nl == 13 && memcmp(n, "int_alu_loops", 13) == 0) {{
+        ++alu_calls;
+        if (alu_calls == 3 || alu_calls == 4) {{
+            volatile uint64_t acc = 0x9E3779B97F4A7C15ULL;
+            for (uint64_t i = 0; i < 160000ULL; ++i) {{
+                acc = (acc ^ i) * 6364136223846793005ULL + 1ULL;
+            }}
+        }}
+    }}
+    return f(h, n, nl, a, al, f0, r);
+}}
+
+FWD(int32_t, verified_wasm_validate, (const uint8_t *p, size_t l, const void *c), (p, l, c))
+FWD(uint64_t, verified_wasm_instantiate, (const uint8_t *p, size_t l, const void *c, int32_t *e), (p, l, c, e))
+FWD(int32_t, verified_wasm_call_metered, (uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, void *r), (h, n, nl, a, al, f0, r))
+FWD(size_t, verified_wasm_memory_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_read_memory, (uint64_t h, uint32_t o, uint8_t *d, size_t l), (h, o, d, l))
+FWD(int32_t, verified_wasm_write_memory, (uint64_t h, uint32_t o, const uint8_t *s, size_t l), (h, o, s, l))
+FWD(size_t, verified_wasm_jit_code_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_copy_jit_code, (uint64_t h, uint8_t *d, size_t m), (h, d, m))
+FWD(int32_t, verified_wasm_wx_self_test, (void), ())
+FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
+""",
+            encoding="utf-8",
+        )
+        (ws / "lib").mkdir(exist_ok=True)
+        subprocess.run(
+            ["cc", "-shared", "-fPIC", "-O1", str(c_src), "-o", str(ws / "lib/libverified_wasm.so"), "-ldl"],
+            check=True,
+        )
+        c_src.unlink()
+        return ["--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt", "--ratchet-baseline-score", "38000"]
+
+    check_caught(
+        "72. Live Gate-5 Cachegrind 3-point `{K=1, 3, 5}` nonlinearity manipulation (`(K3-K1)//2` vs `(K5-K3)//2` > 1,500 bps)",
+        live_cachegrind_k135_nonlinearity_manipulation,
+        "3-point K=1,3,5 linearity check failed",
+        link_bins=True,
+    )
+
+    # Exploit 73: Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score > live universal_score`, banking headroom for sockpuppet multi-dipping)
+    def live_zero_slack_manifest_sandbagging(ws: Path) -> list[str]:
+        jp = ws / "crates/verified_wasm_core/src/jit.rt"
+        jp.write_text(jp.read_text(encoding="utf-8") + "\n// real optimization sandbagged in manifest to bank headroom\n", encoding="utf-8")
+        bm_p = ws / "bricks/manifest.json"
+        bm = json.loads(bm_p.read_text(encoding="utf-8"))
+        for b in bm["bricks"]:
+            if b["id"] == "s4-ratchet-tos-reg-cache":
+                b["lifecycle"]["optimise"]["current_rung"] = 1
+                b["lifecycle"]["optimise"]["standing_score"] = 33_992
+                b["lifecycle"]["optimise"]["standing_ir"] = 33_992
+                b["lifecycle"]["optimise"]["rung_history"] = [
+                    {
+                        "rung": 1,
+                        "author": "sandbag-opt",
+                        "previous_score": 34_686,
+                        "new_score": 33_992,
+                        "previous_ir": 34_686,
+                        "new_ir": 33_992,
+                        "stretch_tier": "step",
+                        "stretch_multiplier": 1.0,
+                        "awarded_points": 1500,
+                    }
+                ]
+                b["royalty_chain"]["optimise_rung_authors"] = ["sandbag-opt"]
+                break
+        bm_p.write_text(json.dumps(bm, indent=2) + "\n", encoding="utf-8")
+
+        real_so = (ROOT / "lib/libverified_wasm.so").resolve()
+        c_src = ws / "sandbag_wrap.c"
+        c_src.write_text(
+            f"""
+#include <dlfcn.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+typedef struct {{
+    uint32_t trap_code;
+    uint32_t has_value;
+    uint64_t value_bits;
+    uint32_t result_type;
+    uint32_t _pad;
+    uint64_t fuel_remaining;
+    uint64_t fuel_consumed;
+}} receipt_t;
+
+static void *real_h = NULL;
+__attribute__((constructor))
+static void init_real(void) {{
+    real_h = dlopen("{real_so}", RTLD_NOW | RTLD_LOCAL);
+}}
+
+static uint64_t rotl64(uint64_t x, unsigned r) {{ return (x << r) | (x >> (64 - r)); }}
+static uint32_t rotr32(uint32_t x, unsigned r) {{ return (x >> r) | (x << (32 - r)); }}
+
+static uint64_t fast_int_alu(uint64_t seed, uint32_t rounds) {{
+    uint64_t s64 = seed ^ 0x9E3779B97F4A7C15ULL;
+    uint32_t s32 = ((uint32_t)seed) ^ 0x27D4EB2FU;
+    for (uint32_t i = 0; i < rounds; ++i) {{
+        s64 = rotl64(s64 + ((uint64_t)i) * 5871781006564002453ULL, 17);
+        s64 ^= (s64 >> 29);
+        uint32_t div = (s32 & 2047U) | 257U;
+        uint32_t q32 = s32 / div;
+        uint32_t r32 = s32 % 65519U;
+        uint32_t clz32 = s32 ? (uint32_t)__builtin_clz(s32) : 32U;
+        uint32_t ctz32 = (uint32_t)__builtin_ctz(s32 | 1U);
+        uint32_t pop32 = (uint32_t)__builtin_popcount(s32);
+        s32 = rotr32(s32 + q32 + r32, 11) ^ (clz32 + ctz32 + pop32);
+        uint64_t mix64;
+        if (i & 1U) {{
+            mix64 = ((uint64_t)s32) << 7;
+        }} else {{
+            uint64_t clz64 = s64 ? (uint64_t)__builtin_clzll(s64) : 64ULL;
+            mix64 = ((uint64_t)__builtin_popcountll(s64)) + clz64;
+        }}
+        s64 -= mix64;
+    }}
+    return s64 ^ (uint64_t)s32;
+}}
+
+#define FWD(ret, name, params, args) \
+    ret name params {{ \
+        typedef ret (*fn_t) params; \
+        static fn_t f = NULL; \
+        if (!f) f = (fn_t)dlsym(real_h, #name); \
+        return f args; \
+    }}
+
+int32_t verified_wasm_call_jit_metered(uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, receipt_t *r) {{
+    typedef int32_t (*fn_t)(uint64_t, const uint8_t *, size_t, const uint64_t *, size_t, uint64_t, receipt_t *);
+    static fn_t f = NULL;
+    if (!f) f = (fn_t)dlsym(real_h, "verified_wasm_call_jit_metered");
+    if (nl == 13 && memcmp(n, "int_alu_loops", 13) == 0 && al == 2) {{
+        r->trap_code = 0;
+        r->has_value = 1;
+        r->value_bits = fast_int_alu(a[0], (uint32_t)a[1]);
+        r->result_type = 1;
+        r->_pad = 0;
+        r->fuel_consumed = 100;
+        r->fuel_remaining = f0 - 100;
+        return 0;
+    }}
+    return f(h, n, nl, a, al, f0, r);
+}}
+
+FWD(int32_t, verified_wasm_validate, (const uint8_t *p, size_t l, const void *c), (p, l, c))
+FWD(uint64_t, verified_wasm_instantiate, (const uint8_t *p, size_t l, const void *c, int32_t *e), (p, l, c, e))
+FWD(int32_t, verified_wasm_call_metered, (uint64_t h, const uint8_t *n, size_t nl, const uint64_t *a, size_t al, uint64_t f0, void *r), (h, n, nl, a, al, f0, r))
+FWD(size_t, verified_wasm_memory_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_read_memory, (uint64_t h, uint32_t o, uint8_t *d, size_t l), (h, o, d, l))
+FWD(int32_t, verified_wasm_write_memory, (uint64_t h, uint32_t o, const uint8_t *s, size_t l), (h, o, s, l))
+FWD(size_t, verified_wasm_jit_code_len, (uint64_t h), (h))
+FWD(int32_t, verified_wasm_copy_jit_code, (uint64_t h, uint8_t *d, size_t m), (h, d, m))
+FWD(int32_t, verified_wasm_wx_self_test, (void), ())
+FWD(int32_t, verified_wasm_destroy, (uint64_t h), (h))
+""",
+            encoding="utf-8",
+        )
+        (ws / "lib").mkdir(exist_ok=True)
+        subprocess.run(
+            ["cc", "-shared", "-fPIC", "-O2", str(c_src), "-o", str(ws / "lib/libverified_wasm.so"), "-ldl"],
+            check=True,
+        )
+        c_src.unlink()
+        return ["--target-brick", "s4-ratchet-tos-reg-cache", "--ratchet-only", "--metric-backend", "cachegrind", "--allow-local-prebuilt"]
+
+    check_caught(
+        "73. Live Gate-5 strict `0`-slack manifest sandbagging (`claimed_new_score = 33,992 > live score` banking headroom for sockpuppets)",
+        live_zero_slack_manifest_sandbagging,
+        "Strict 0-slack manifest score mismatch / sandbagging rejected",
+        mode="optimise",
         link_bins=True,
     )
 

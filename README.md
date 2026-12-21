@@ -52,7 +52,7 @@
 | `crates/verified_wasm_ffi/` | `libverified_wasm.so` C-ABI shared library + strict `W^X` (`mmap` RW -> `mprotect` RX) code runner |
 | `include/verified_wasm.h` | Pure standard W3C WebAssembly C-ABI header |
 | `verified-wasm/` | Generic Rust embedding crate, Ship-of-Theseus spine, 8 Universal Realism `.wasm` workloads & head-to-head benchmarks |
-| `verifier/` | 5-gate adversarial CI verifier (`--mode full / def / optimise / refutation` + 8-workload Cachegrind + `wasm-smith` + 70-exploit red-team) |
+| `verifier/` | 5-gate adversarial CI verifier (`--mode full / def / optimise / refutation` + 8-workload Cachegrind + `wasm-smith` + 73-exploit red-team) |
 | `.open-math/` | `pnp.fun` `schemaVersion: 6` / `Policy v10` Stage-2 Universal Ratchet & 3-layer lifecycle configuration |
 | `site/` | Interactive 3-layer lifecycle, 8-workload Universal Scoreboard & 180-brick DAG explorer (`verifiedwasm.org`, `site/CNAME`) |
 

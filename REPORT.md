@@ -46,7 +46,7 @@
 
 ---
 
-## 3. W3C Conformance, 8 Universal Workloads, 12,000-Module `wasm-smith` Fuzzing & 70-Exploit Red-Team
+## 3. W3C Conformance, 8 Universal Workloads, 12,000-Module `wasm-smith` Fuzzing & 73-Exploit Red-Team
 
 - **8 Universal Realism `.wasm` Workloads + Conformance & Trap Suite (`cargo test --release --locked -p verified-wasm`):**
   - Exact Stage-2 Proved Interpreter vs Stage-3 Proved x86-64 JIT value, memory, trap, and single-instruction remaining-fuel parity verified across `int_alu_loops`, `call_frames_recursion`, `sfi_mem_streaming`, `blake2s_rot_spill`, and `decode_validate_compile` (`24,454`-byte 65-function canonical LEB128 `.wasm` bundle with `executed_by_proved_core == true`), plus pure-Rust reference & guest-memory parity across `cfg_branch_sort`, `ieee754_float_kernel`, and `simd_v128_kernel` (including bit-exact parity of the Winch 29 scalar-lane fallback).
@@ -55,7 +55,7 @@
   - `.wast` suites passed: **4 / 4** (**66 / 66** assertions).
   - Salted runtime-synthesized withheld modules passed: **32 / 32** (verified across both canonical salt and fresh `os.urandom(8)` dynamic salt with `proved_core == true`).
   - `wasm-smith` differential fuzzing vs `wasmtime` across 3 waves (`10,000` Core Day-0 + `1,000` Extended Float/Bulk/Table + `1,000` `v128` SIMD): **12,000 / 12,000 modules passed** (**0 mismatches**).
-- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **70 / 70 adversarial exploits deterministically caught** (all 66 proof/lexer/sandbox/anchor/3-layer lifecycle exploits + 4 dedicated `(mean_8 + worst_8) // 2` single-workload overfitting, per-workload `> +20%` catastrophic regression tradeoff, 8-workload export-name/`AtomicUsize` rep-counter sniffing, and live Valgrind Cachegrind `K=1` `Ir`/cache burn manipulation exploits, plus 5 positive end-to-end 3-layer lifecycle checks).
+- **Adversarial Red-Team Suite (`verifier/redteam/run_redteam.py`):** **73 / 73 adversarial exploits deterministically caught** (all 66 proof/lexer/sandbox/anchor/3-layer lifecycle exploits + 7 dedicated `(mean_8 + worst_8) // 2` single-workload overfitting, static & live Valgrind Cachegrind per-workload `> +20%` catastrophic regression, 8-workload export-name/`AtomicUsize` rep-counter sniffing, live Cachegrind `K=1` `Ir`/cache burn manipulation, live Cachegrind `{K=1, 3, 5}` 3-point nonlinearity manipulation, and strict `0`-slack manifest sandbagging exploits, plus 5 positive end-to-end 3-layer lifecycle checks).
 
 ---
 

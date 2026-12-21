@@ -184,7 +184,7 @@ boss_markers: dict[str, int] = dict(
     }
 )
 lock_count = len((locks_doc or {}).get("locked_sha256", {})) or 80
-redteam_total = int((redteam_doc or {}).get("total_exploits", 70))
+redteam_total = int((redteam_doc or {}).get("total_exploits", 73))
 redteam_caught = int((redteam_doc or {}).get("caught_exploits", redteam_total))
 
 # 3-Layer Lifecycle (`1. Build Def -> 2. Build Impl -> 3. Optimise`) live socket counts

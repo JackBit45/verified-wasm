@@ -57,16 +57,19 @@ python3 -c '
 import json
 m = json.loads(open("bricks/manifest.json").read())
 u = m["universal_ratchet_stage2"]
-print(f"Active Universal Score S = {u["day0_universal_score"]:,} (mean_8={u["day0_mean_8"]:,}, worst_8={u["day0_worst_8"]:,} on {u["day0_worst_workload"]})")
-print("Bottleneck Queue:", " -> ".join(f"{k}:{u["day0_workload_scores"][k]:,}" for k in u["day0_bottleneck_queue"][:4]))
+s0, m8, w8, ww = u["day0_universal_score"], u["day0_mean_8"], u["day0_worst_8"], u["day0_worst_workload"]
+ws = u["day0_workload_scores"]
+print(f"Active Universal Score S = {s0:,} (mean_8={m8:,}, worst_8={w8:,} on {ww})")
+print("Bottleneck Queue:", " -> ".join(f"{k}:{ws[k]:,}" for k in u["day0_bottleneck_queue"][:4]))
 open_impl = [b for b in m["bricks"] if b["lifecycle"]["impl"]["status"] == "OPEN_IMPL" and not b["inFlightPRs"]]
 open_opt = [b for b in m["bricks"] if b["lifecycle"]["optimise"]["status"] == "OPEN_OPTIMISE" and not b["inFlightPRs"]]
 print(f"Layer 2 Open Impl: {len(open_impl)} | Layer 3 Open Optimise: {len(open_opt)}")
 for b in sorted(open_impl, key=lambda x: -x["base_points"])[:6]:
-    print(f"  [L2 IMPL]     {b["id"]:36s} stage={b["stage"]} pts={b["base_points"]}")
+    bid, stg, pts = b["id"], b["stage"], b["base_points"]
+    print(f"  [L2 IMPL]     {bid:36s} stage={stg} pts={pts}")
 for b in sorted(open_opt, key=lambda x: -x["base_points"])[:6]:
-    r = b["lifecycle"]["optimise"]["current_rung"]
-    print(f"  [L3 OPTIMISE] {b["id"]:36s} stage={b["stage"]} rung={r} pts={b["base_points"]} (up to 4.0x = {b["base_points"]*4} pts)")
+    bid, stg, pts, r = b["id"], b["stage"], b["base_points"], b["lifecycle"]["optimise"]["current_rung"]
+    print(f"  [L3 OPTIMISE] {bid:36s} stage={stg} rung={r} pts={pts} (up to 4.0x = {pts*4} pts)")
 '
 ```
 

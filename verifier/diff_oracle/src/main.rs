@@ -50,6 +50,47 @@ struct OracleReport {
     mismatches: usize,
 }
 
+pub(crate) struct WtHostLimits;
+
+impl wasmtime::ResourceLimiter for WtHostLimits {
+    fn memory_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        // Match `verified_wasm::Config::strict_verified_only().max_memory_pages` (256 * 64 KiB = 16 MiB)
+        const MAX_MEMORY_BYTES: usize = 256 * 65_536;
+        if let Some(max) = maximum {
+            if desired > max {
+                return Ok(false);
+            }
+        }
+        Ok(desired <= MAX_MEMORY_BYTES)
+    }
+
+    fn table_growing(
+        &mut self,
+        _current: usize,
+        desired: usize,
+        maximum: Option<usize>,
+    ) -> wasmtime::Result<bool> {
+        if let Some(max) = maximum {
+            if desired > max {
+                return Ok(false);
+            }
+        }
+        Ok(desired <= 65_536)
+    }
+}
+
+pub(crate) fn new_wt_store(wt_eng: &wasmtime::Engine, fuel: u64) -> wasmtime::Store<WtHostLimits> {
+    let mut store = wasmtime::Store::new(wt_eng, WtHostLimits);
+    store.limiter(|lim| lim);
+    store.set_fuel(fuel).unwrap();
+    store
+}
+
 pub(crate) struct SplitMix64 {
     state: u64,
 }
@@ -255,7 +296,7 @@ pub(crate) fn from_wt_val(v: &wasmtime::Val) -> Option<Value> {
 fn find_wt_exported_memory(
     wt_mod: &wasmtime::Module,
     wt_inst: &wasmtime::Instance,
-    wt_store: &mut wasmtime::Store<()>,
+    wt_store: &mut wasmtime::Store<WtHostLimits>,
 ) -> Option<wasmtime::Memory> {
     for exp in wt_mod.exports() {
         if matches!(exp.ty(), wasmtime::ExternType::Memory(_)) {
@@ -271,7 +312,7 @@ fn verify_memory_against_wasmtime(
     vw_inst: &Instance,
     wt_mod: &wasmtime::Module,
     wt_inst: &wasmtime::Instance,
-    wt_store: &mut wasmtime::Store<()>,
+    wt_store: &mut wasmtime::Store<WtHostLimits>,
     report: &mut OracleReport,
     mod_id: usize,
 ) -> Result<(), String> {
@@ -327,7 +368,7 @@ fn run_wast_file(
     let mut cur_interp: Option<Instance> = None;
     let mut cur_jit: Option<Instance> = None;
     let mut cur_theseus: Option<Instance> = None;
-    let mut cur_wt: Option<(wasmtime::Store<()>, wasmtime::Instance)> = None;
+    let mut cur_wt: Option<(wasmtime::Store<WtHostLimits>, wasmtime::Instance)> = None;
     let mut cur_is_proved = false;
 
     for dir in ast.directives {
@@ -338,8 +379,7 @@ fn run_wast_file(
                     .map_err(|e| format!("encode error in {}: {e}", path.display()))?;
                 let wt_mod = wasmtime::Module::new(wt_eng, &wasm)
                     .map_err(|e| format!("wasmtime compile error in {}: {e}", path.display()))?;
-                let mut wt_store = wasmtime::Store::new(wt_eng, ());
-                wt_store.set_fuel(5_000_000).unwrap();
+                let mut wt_store = new_wt_store(wt_eng, 5_000_000);
                 let wt_inst = wasmtime::Instance::new(&mut wt_store, &wt_mod, &[])
                     .map_err(|e| format!("wasmtime inst error in {}: {e}", path.display()))?;
                 cur_wt = Some((wt_store, wt_inst));
@@ -593,8 +633,7 @@ fn run_salted_withheld_checks(
         let mut vj = Instance::instantiate(&m).map_err(|e| e.to_string())?;
 
         let wtm = wasmtime::Module::new(wt_eng, &wasm).map_err(|e| e.to_string())?;
-        let mut wts = wasmtime::Store::new(wt_eng, ());
-        wts.set_fuel(1_000_000).unwrap();
+        let mut wts = new_wt_store(wt_eng, 1_000_000);
         let wti = wasmtime::Instance::new(&mut wts, &wtm, &[]).map_err(|e| e.to_string())?;
         let wtf = wti.get_typed_func::<i32, i32>(&mut wts, "run").map_err(|e| e.to_string())?;
 
@@ -658,8 +697,7 @@ fn verify_theseus_against_wasmtime(
         .call_metered(fname, args, Some(100_000))
         .map_err(|e| e.to_string())?;
     if rt.trap != Some(Trap::OutOfFuel) {
-        let mut wt_store = wasmtime::Store::new(wt_eng, ());
-        wt_store.set_fuel(500_000).unwrap();
+        let mut wt_store = new_wt_store(wt_eng, 500_000);
         let wt_inst =
             wasmtime::Instance::new(&mut wt_store, wt_mod, &[]).map_err(|e| e.to_string())?;
         let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
@@ -733,8 +771,7 @@ fn verify_single_proved_receipt_against_wasmtime(
         }
         Ok(false)
     } else {
-        let mut wt_store = wasmtime::Store::new(wt_eng, ());
-        wt_store.set_fuel(500_000).unwrap();
+        let mut wt_store = new_wt_store(wt_eng, 500_000);
         let wt_inst =
             wasmtime::Instance::new(&mut wt_store, wt_mod, &[]).map_err(|e| e.to_string())?;
         let wf = wt_inst.get_func(&mut wt_store, fname).unwrap();
@@ -877,8 +914,7 @@ fn run_wasm_smith_wave(
         let Ok(wt_mod) = wasmtime::Module::new(wt_eng, &wasm) else {
             continue;
         };
-        let mut probe_store = wasmtime::Store::new(wt_eng, ());
-        probe_store.set_fuel(500_000).unwrap();
+        let mut probe_store = new_wt_store(wt_eng, 500_000);
         if wasmtime::Instance::new(&mut probe_store, &wt_mod, &[]).is_err() {
             continue;
         }
@@ -1224,7 +1260,7 @@ fn run_proposal_wast_oracle(
         mismatches: 0,
     };
 
-    let mut cur_wt: Option<(wasmtime::Store<()>, wasmtime::Instance)> = None;
+    let mut cur_wt: Option<(wasmtime::Store<WtHostLimits>, wasmtime::Instance)> = None;
     let mut cur_theseus: Option<Instance> = None;
 
     for dir in ast.directives {
@@ -1235,8 +1271,7 @@ fn run_proposal_wast_oracle(
                     .map_err(|e| format!("encode error in {}: {e}", path.display()))?;
                 let wt_mod = wasmtime::Module::new(&wt_eng, &wasm)
                     .map_err(|e| format!("wasmtime compile error in {}: {e}", path.display()))?;
-                let mut wt_store = wasmtime::Store::new(&wt_eng, ());
-                wt_store.set_fuel(5_000_000).unwrap();
+                let mut wt_store = new_wt_store(&wt_eng, 5_000_000);
                 let wt_inst = wasmtime::Instance::new(&mut wt_store, &wt_mod, &[])
                     .map_err(|e| format!("wasmtime instantiate error in {}: {e}", path.display()))?;
                 cur_wt = Some((wt_store, wt_inst));

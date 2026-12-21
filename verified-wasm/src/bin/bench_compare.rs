@@ -324,7 +324,13 @@ fn run_cachegrind_13(
 ) -> ([i64; 13], bool, bool) {
     let (vg, vg_lib) = find_valgrind();
     let setarch = Path::new("/usr/bin/setarch");
-    let mut cmd = if setarch.is_file() {
+    let setarch_ok = setarch.is_file()
+        && Command::new(setarch)
+            .args(["x86_64", "-R", "/bin/true"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    let mut cmd = if setarch_ok {
         let mut c = Command::new(setarch);
         c.arg("x86_64").arg("-R").arg(&vg);
         c
@@ -431,10 +437,30 @@ fn measure_all_cachegrind(
     assert!(st.success(), "cargo build CI-canonical ratchet_runner failed");
     let ci_rr_src = ci_target.join("release/ratchet_runner");
 
-    let tmp_base = if Path::new("/dev/shm").is_dir() {
+    let usable_shm = {
+        #[cfg(target_os = "linux")]
+        {
+            let c_shm = std::ffi::CString::new("/dev/shm").unwrap();
+            let mut vfs: libc::statvfs = unsafe { std::mem::zeroed() };
+            if Path::new("/dev/shm").is_dir() && unsafe { libc::statvfs(c_shm.as_ptr(), &mut vfs) } == 0 {
+                let noexec = (vfs.f_flag & (libc::ST_NOEXEC as libc::c_ulong)) != 0;
+                let free_b = (vfs.f_bavail as u128).saturating_mul(vfs.f_frsize as u128);
+                !noexec && free_b >= (256u128 * 1024 * 1024)
+            } else {
+                false
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            false
+        }
+    };
+    let tmp_base = if usable_shm {
         PathBuf::from("/dev/shm")
     } else {
-        env::temp_dir()
+        let fb = PathBuf::from("/tmp/shm");
+        let _ = fs::create_dir_all(&fb);
+        if fb.is_dir() { fb } else { env::temp_dir() }
     };
     let work_dir = tmp_base.join(format!("vwasm-cg8-{:016x}", 0x2026_1220u64 ^ u64::from(std::process::id())));
     let _ = fs::remove_dir_all(&work_dir);
@@ -536,14 +562,10 @@ fn measure_all_cachegrind(
             );
         }
         let mean_8 = scores.iter().map(|(_, s)| *s).sum::<u64>() / 8;
-        let (worst_workload, worst_8) = scores
-            .iter()
-            .max_by_key(|(_, s)| *s)
-            .map(|(w, s)| (w.clone(), *s))
-            .unwrap();
-        let universal_score = (mean_8 + worst_8) / 2;
         let mut sorted_q = scores.clone();
         sorted_q.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        let (worst_workload, worst_8) = sorted_q[0].clone();
+        let universal_score = (mean_8 + worst_8) / 2;
         let bottleneck_queue = sorted_q.into_iter().map(|(w, _)| w).collect();
         out_map.insert(
             e.to_string(),

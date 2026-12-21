@@ -50,7 +50,7 @@
       "dual_kernel_passed": true,
       "modules_checked": 423,
       "kernel_items_checked": 32007,
-      "elapsed_sec": 5.143
+      "elapsed_sec": 8.564
     },
     "rattle_crate_proofs": {
       "passed": true,
@@ -62,7 +62,7 @@
         "//crates/verified_wasm_verdict",
         "//crates/verified_wasm_ffi:libverified_wasm.so"
       ],
-      "elapsed_sec": 439.219,
+      "elapsed_sec": 0.418,
       "closure_caches_checked": 21,
       "closure_modules_checked": 7339,
       "closure_kernel_items_checked": 1442335,
@@ -87,9 +87,9 @@
         "fuzz_simd_ops_observed": 53054,
         "fuzz_proved_core_modules": 7467,
         "fuzz_theseus_stub_modules": 4533,
-        "fuzz_invocations_checked": 7368,
+        "fuzz_invocations_checked": 7366,
         "fuzz_non_oof_verified": 2931,
-        "fuzz_memory_snapshots_verified": 873,
+        "fuzz_memory_snapshots_verified": 874,
         "salted_withheld_checks_passed": 32,
         "mismatches": 0
       }
@@ -102,6 +102,7 @@
       "metric": "cg_universal_score",
       "formula": "(mean_8 + worst_8) // 2",
       "differential": "(K=5 - K=1) // 4",
+      "canonical_salt": "0x202612195741534D",
       "live_executed": true,
       "universal_score": 34686,
       "mean_8": 28817,
@@ -245,8 +246,8 @@
           "l1_misses_per_rep": 95913,
           "ll_misses_per_rep": 0,
           "branch_mispreds_per_rep": 93298,
-          "k1_ir": 44020104,
-          "k1_vcycles": 50700944,
+          "k1_ir": 44020100,
+          "k1_vcycles": 50700950,
           "k135_nonlinearity_bps": 0,
           "work_units": 2600,
           "proved_core": true
