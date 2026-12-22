@@ -6,3 +6,4 @@ pub mod LogicalOps
 pub mod Multiply
 pub mod CountCL
 pub mod SignedShift32
+pub mod RelativeJump
