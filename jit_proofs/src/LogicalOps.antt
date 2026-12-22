@@ -62,7 +62,7 @@ step_register_wp {sb} {bytes} cpu st _ vsb fits nonempty h_rip dec run =
       rw h_rip (BitVec.ext _ _ (omega only bound)) in
     rw (neq_stop, in_range, zero_off, dec.out (st.regs.cr4.osxsave && st.regs.xcr0.apx), step_sub, add_rip) run
 
-abbrev WritesRax : Instr → (U64 → U64 → U64) → Type 1
+abbrev pub WritesRax : Instr → (U64 → U64 → U64) → Type 1
 WritesRax ins f =
     (cpu : CpuModel) (r : Regs) (next : U64)
     (sb : SandboxRegions) (bytes : List Byte) (mem : Contents)
@@ -107,10 +107,10 @@ low32 : (x : U32) → Bits.zext 32 (Bits.zext 64 x) ≡ x
 unfolding Bits.zext BitVec.setWidth BitVec.ofNat BitVec.toNat
 low32 x = BitVec.ext _ _ (omega (BitVec.toNat_lt x))
 
-abbrev lift32 : (U32 → U32 → U32) → U64 → U64 → U64
+abbrev pub lift32 : (U32 → U32 → U32) → U64 → U64 → U64
 lift32 f x y = Bits.zext 64 (f (Bits.zext 32 x) (Bits.zext 32 y))
 
-socket32 :
+pub socket32 :
     (op : I32BinOp) (f : U32 → U32 → U32) (bytes : List Byte) (ins : Instr)
     → ((a b : U32) → eval_i32_binop op a b ≡ Result.ok (f a b))
     → 0 < List.length bytes
@@ -126,7 +126,7 @@ socket32 op f bytes ins semantics positive decode run = record {
         (rw (low32 a, low32 b) (ap (Bits.zext 64) eq));
 }
 
-socket64 :
+pub socket64 :
     (op : I64BinOp) (f : U64 → U64 → U64) (bytes : List Byte) (ins : Instr)
     → ((a b : U64) → eval_i64_binop op a b ≡ Result.ok (f a b))
     → 0 < List.length bytes
@@ -141,7 +141,7 @@ socket64 op f bytes ins semantics positive decode run = record {
 }
 
 -- The model either uses the chip's own AF or picks an arbitrary bit.
-flag_cases : {P : Bool → Type 0} → P false → P true → (free : Bool) → P free
+pub flag_cases : {P : Bool → Type 0} → P false → P true → (free : Bool) → P free
 flag_cases own _ false = own
 flag_cases _ any true = any
 
