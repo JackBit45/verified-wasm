@@ -21,9 +21,8 @@
       "dependencies": [],
       "report": "reports/pr-36-424f6061ae14-5a284288b017.json",
       "run": "https://github.com/MuncleUscles/verified-wasm/actions/runs/50989958632",
-      "updatedAt": "2026-12-22T08:09:20.619Z",
+      "updatedAt": "2026-12-22T08:09:24.321Z",
       "commentId": 7941965282,
-      "creditDueAt": 1797926951603,
       "githubAuthorId": 69322289,
       "prCreatedAt": "2026-12-22T07:16:11Z",
       "needsResume": true
